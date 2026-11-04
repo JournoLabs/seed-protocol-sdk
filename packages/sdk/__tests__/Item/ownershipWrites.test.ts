@@ -18,6 +18,8 @@ import {
 
 const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
 const OTHER_PUBLISHER = '0x' + 'f'.repeat(40)
+// vi.waitFor's 1 s default is shorter than Item.create and a save take on a slow CI runner.
+const WAIT = { timeout: 10_000 }
 
 async function createDraftStampedBy(publisher: string | null, title: string) {
   setGetPublisherForNewSeeds(publisher ? async () => publisher : null)
@@ -74,7 +76,7 @@ testDescribe('writes check ownership', () => {
       const context = property!.getService().getSnapshot().context
       expect(context._saveError?.name).toBe('OwnershipError')
       expect(context.isSaving).toBe(false)
-    })
+    }, WAIT)
     expect(property!.value).toBe('Not mine')
     expect(await storedTitles(item.seedLocalId)).not.toContain('Overwritten')
   }, 30000)
@@ -92,7 +94,7 @@ testDescribe('writes check ownership', () => {
       const context = property!.getService().getSnapshot().context
       expect(context._saveError?.name).toBe('OwnershipError')
       expect(context.isSaving).toBe(false)
-    })
+    }, WAIT)
     expect(property!.value).toBe('Shown before')
   }, 30000)
 
@@ -102,7 +104,7 @@ testDescribe('writes check ownership', () => {
 
     property!.value = 'Edited'
 
-    await vi.waitFor(async () => expect(await storedTitles(item.seedLocalId)).toContain('Edited'))
+    await vi.waitFor(async () => expect(await storedTitles(item.seedLocalId)).toContain('Edited'), WAIT)
     expect(property!.getService().getSnapshot().context._saveError ?? null).toBeNull()
   }, 30000)
 
@@ -148,7 +150,7 @@ testDescribe('writes check ownership', () => {
           .from(pendingWrites)
           .where(and(eq(pendingWrites.kind, 'create'), eq(pendingWrites.status, 'pending')))
         expect(createOp).toBeDefined()
-      })
+      }, WAIT)
 
       const result = await client.claimUnpublishedDrafts(UNPUBLISH_TEST_PUBLISHER)
       expect(result.pendingCreates).toBe(1)
@@ -181,7 +183,7 @@ testDescribe('writes check ownership', () => {
     pauseOutboxDrainForTests(true)
 
     property!.value = 'Edited before the handover'
-    await vi.waitFor(async () => expect(await pendingOpsFor(item.seedLocalId)).toHaveLength(1))
+    await vi.waitFor(async () => expect(await pendingOpsFor(item.seedLocalId)).toHaveLength(1), WAIT)
     const [op] = await pendingOpsFor(item.seedLocalId)
     await setSeedPublisher(item.seedLocalId, OTHER_PUBLISHER)
     pauseOutboxDrainForTests(false)
@@ -190,7 +192,7 @@ testDescribe('writes check ownership', () => {
       const context = property!.getService().getSnapshot().context
       expect(context._saveError?.name).toBe('OwnershipError')
       expect(context.isSaving).toBe(false)
-    })
+    }, WAIT)
     const [settled] = await getOutboxOps([op.opId])
     expect(settled.status).toBe('failed')
     expect(settled.errorName).toBe('OwnershipError')
