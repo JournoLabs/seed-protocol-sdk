@@ -79,7 +79,11 @@ When using the publish package with `ConnectButton` and its publish flow:
    published and the item not yet; if a part fails, those Seeds stay published and a retry, a
    restore or a new publish carries on with what is left. `snapshot.context.expectedPublishTransactions`
    says, after `checking`, how many parts the local estimate expects; the RPC estimates can raise
-   it. `ManagedAccountPublishError` with code `PUBLISH_TOO_LARGE` now means one item, or one cycle,
+   it. `snapshot.context.partsSent` counts the parts of the publish recorded so far, including those
+   an earlier try recorded, and `expectedParts` the parts it is expected to take in all: `partsSent`
+   at `checking` plus `expectedPublishTransactions`, one more than `partsSent` when the parts outrun
+   the estimate, and equal to `partsSent` once the item's part records. `useItemPublishStatus`
+   returns both. `ManagedAccountPublishError` with code `PUBLISH_TOO_LARGE` now means one item, or one cycle,
    is too large for a transaction on its own; `checking` refuses it before anything is uploaded.
 
    Direct EAS attests requests in order, so a link must target its own request or a later one; it
@@ -299,6 +303,70 @@ publishes when `setPublishWallet` registers that wallet.
 
 A publish whose tab closes doesn't wait for a reload: an open tab of the app whose wallet publishes as
 that address takes it over and resumes it the same way. See [Multiple tabs](MULTI_TAB.md).
+
+## Resuming a publish on a server
+
+A server host that publishes under its own `nonceKey` and restarts between tries, or ends a try that
+runs too long, can finish a split publish from the next try, as long as every try of a job uses the
+same Seed database. Parts are matched to the database's rows: the next part's key comes from the
+`publish_attempts` rows recorded under the job's key, and the Seeds earlier parts published are
+referenced by uid instead of being sent again. A try on a new database finds part 1's key spent with
+no row to explain it and fails with `PublishNonceKeyError` `NONCE_KEY_SPENT`.
+
+Keep the database in a directory named for the job (`filesDir`), from the first try until the job
+succeeds or is given up. Each process of a try then does this, in this order:
+
+```ts
+import { client, Item } from '@seedprotocol/sdk'
+import { initPublish, PublishManager, setPublishWallet } from '@seedprotocol/publish'
+
+initPublish({ ...publishConfig, dataItemSigner: dataItemWallet.signer, onPublished })
+await client.init({ config: { filesDir: `jobs/${jobId}/seed`, schema } })
+// Restore waits for a wallet that publishes as the run's address.
+await setPublishWallet(onChainWallet)
+// Node doesn't start the publish manager on its own; this runs restore.
+await PublishManager.ready()
+
+if (!PublishManager.getPublish(postLocalId)) {
+  // The item the first try created, found again: a new item would be a new Seed.
+  const post = await Item.find({ seedLocalId: postLocalId })
+  if (!(post instanceof Item)) throw new Error(`Job ${jobId}: item ${postLocalId} isn't in its database`)
+  await PublishManager.createPublish(post, managedAddress, onChainWallet, { nonceKey: `job:${jobId}` })
+}
+```
+
+Save the item's `seedLocalId` with the job on the first try, which creates it.
+
+`dataItemSigner` and `onPublished` go in the config because a saved publish keeps no functions: a run
+that restore brings back signs its uploads with `PublishConfig.dataItemSigner` and calls
+`PublishConfig.onPublished`, never the ones an earlier process passed to `createPublish`. Without the
+wallet registered, restore leaves the run's row `in_progress` and nothing runs it.
+
+What the try finds depends on how the last one ended:
+
+- **The process ended during attestation.** Restore brings the run back, reads a part it left open
+  from the chain, and sends the parts left. `PublishManager.getPublish` returns it; wait for it to finish
+  rather than starting another (`createPublish` resolves `undefined` while it runs, and
+  `publishBlocker` says `'running'`).
+- **The host stopped the run** (`PublishManager.stopPublish`). Its row is `interrupted` and restore
+  leaves it. `createPublish` with the same `nonceKey` starts a run whose `checking` counts the parts
+  recorded under the key, uploads again what no part has published, and sends the next part under
+  the next part's key.
+- **A part failed and the run waits for a retry.** Restore brings it back waiting, and `createPublish`
+  replaces it, reusing its uploads.
+- **A part was sent and not settled.** A restored run that can't read the part from the chain stops at
+  `attestationOutcomeUnknown`, and `createPublish` resolves `undefined` while the attempt is open.
+  `retryAttestations` settles it for a run in this process, `settleAttestationAttempt` with none (see
+  [Interrupted publishes](#interrupted-publishes)).
+
+`onPublished`'s `attestationUids` lists every part's uids, those an earlier try recorded included.
+While a try runs, `snapshot.context.partsSent` rises as parts record, so a host can extend its wait
+while parts are landing; `expectedParts` is the total expected.
+
+`findPublishByNonceKey` reads what landed under a key from EntryPoint, with no local rows. With the
+database kept it isn't needed to resume. It is still how a host checks a job whose database is lost,
+or whose first try ran on another machine: its `parts` say what is on chain, and the Seeds it lists
+can't be continued from a new database.
 
 ## Arweave upload tags
 
