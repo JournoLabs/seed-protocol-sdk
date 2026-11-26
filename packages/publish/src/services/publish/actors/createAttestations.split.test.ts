@@ -213,8 +213,8 @@ beforeEach(() => {
   openAttempts = []
   spentKeys = new Set()
   txCount = 0
-  // Forces a split at small sizes: four new author seeds fit (1.94M with headroom), the Post doesn't.
-  publishConfig = { maxPublishGas: 2_000_000n }
+  // Forces a split at small sizes: four new author seeds fit (2.67M with headroom), the Post doesn't (3.48M).
+  publishConfig = { maxPublishGas: 2_700_000n }
   estimateGas.mockReset()
   estimateGas.mockImplementation(async () => 1_000_000n)
   sendTransaction.mockClear()

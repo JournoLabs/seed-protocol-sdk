@@ -95,7 +95,7 @@ describe('estimatePublishCost expectedPublishTransactions', () => {
   })
 
   test('counts the parts of a graph over one transaction, as checking does', async () => {
-    // 50 new seeds need 17.5M gas, over 16M: 35 fit in a transaction with headroom.
+    // 50 new seeds with one attestation each need 24.5M gas, over 16M: 25 fit in a transaction with headroom.
     harness.payload = Array.from({ length: 50 }, (_, i) => request(`item${String(i).padStart(4, '0')}`))
     expect((await estimatePublishCost(item, { rates })).expectedPublishTransactions).toBe(2)
   })
@@ -105,9 +105,9 @@ describe('estimatePublishCost expectedPublishTransactions', () => {
   // loose; the printed times are the measurement.
   test('counts a graph of hundreds of items in a fraction of a second', async () => {
     for (const [size, parts, limitMs] of [
-      [200, 6, 500],
-      [500, 15, 1000],
-      [2000, 58, 10_000],
+      [200, 8, 500],
+      [500, 20, 1000],
+      [2000, 80, 10_000],
     ] as const) {
       harness.payload = Array.from({ length: size }, (_, i) => request(`item${String(i).padStart(5, '0')}`))
       const started = performance.now()
