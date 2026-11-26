@@ -104,7 +104,9 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
       ...(options?.arweaveUploadTags ?? []),
     ]
 
-    const wallet = coerceWallet(account) ?? getPublishWallet() ?? undefined
+    const own = coerceWallet(account)
+    const registered = getPublishWallet() ?? undefined
+    const wallet = own ?? registered
 
     const publishProcess = spawn(publishMachine, {
       input: {
@@ -112,6 +114,8 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
         address: address as string,
         wallet,
         account: wallet,
+        // The registered wallet, even when passed in: it attests only while it publishes as `address`.
+        walletFromRegistry: wallet !== undefined && wallet === registered,
         modelName: item.modelName,
         schemaId: item.schemaUid,
         signDataItems: options?.signDataItems,

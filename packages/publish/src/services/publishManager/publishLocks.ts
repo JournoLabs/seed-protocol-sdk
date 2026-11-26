@@ -17,6 +17,14 @@ type LockManagerLike = Pick<LockManager, 'request' | 'query'>
 let getLockManager = (): LockManagerLike | undefined =>
   typeof navigator !== 'undefined' ? navigator.locks : undefined
 
+/**
+ * Whether this tab has Web Locks. Without them (Bun, old browsers) a publish this tab lets go of
+ * isn't taken over, by this tab or another.
+ */
+export function hasPublishLocks(): boolean {
+  return getLockManager() !== undefined
+}
+
 /** seedLocalId → releases this tab's lock */
 const held = new Map<string, () => void>()
 /**

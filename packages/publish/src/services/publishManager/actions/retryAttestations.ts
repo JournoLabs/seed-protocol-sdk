@@ -2,7 +2,6 @@ import {
   isPublishWallet,
   type PublishWallet,
 } from '~/helpers/seedSigner'
-import { getPublishWallet } from '~/helpers/publishWalletRegistry'
 
 export const retryAttestations = ({
   context,
@@ -23,12 +22,9 @@ export const retryAttestations = ({
     console.warn(`Publish process with seedLocalId "${seedLocalId}" does not exist.`)
     return
   }
-  const wallet =
-    account == null
-      ? getPublishWallet() ?? undefined
-      : isPublishWallet(account)
-        ? account
-        : undefined
+  // With no account the run keeps its wallet, and attests with the registered one only while that
+  // publishes as the run's address (#89).
+  const wallet = account != null && isPublishWallet(account) ? account : undefined
   if (account != null && !wallet) {
     console.warn(
       '[retryAttestations] account must be a PublishWallet. Use fromThirdwebAccount / fromEip1193Provider / fromEthersWallet.',

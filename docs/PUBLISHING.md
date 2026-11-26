@@ -295,6 +295,14 @@ as the address the publish runs as (the row's `context.address`). Until then its
 `in_progress` and nothing runs it; a page that restores before its wallet reconnects resumes its
 publishes when `setPublishWallet` registers that wallet.
 
+A running publish attests with the registered wallet only while it publishes as that address. If the
+account changes partway (without `PublishManager.stopAll()`), or `retryAttestations` runs with no
+wallet registered, nothing is sent: the run stops at the attestation step with its row `in_progress`,
+`publishLockHolder` answers `'none'`, and the publish resumes, reconciling first, once a wallet that
+publishes as the address registers. A wallet passed to `createPublish` or `retryAttestations` is used as
+given, and `retryAttestations(seedLocalId)` with no account keeps the run's wallet rather than picking
+up the registered one.
+
 A publish whose tab closes doesn't wait for a reload: an open tab of the app whose wallet publishes as
 that address takes it over and resumes it the same way. See [Multiple tabs](MULTI_TAB.md).
 

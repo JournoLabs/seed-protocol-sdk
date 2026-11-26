@@ -68,6 +68,16 @@ export function publishAddressesOf(wallet: PublishWalletSession | null | undefin
   return addresses
 }
 
+/**
+ * Whether a publish that runs as `address` may attest with `wallet`: `address` is one of
+ * {@link publishAddressesOf}, in any letter case. A publish with no address passes, since no wallet
+ * can attest as it anyway.
+ */
+export function publishesAs(wallet: PublishWalletSession | null | undefined, address: unknown): boolean {
+  if (typeof address !== 'string' || !address.trim()) return true
+  return publishAddressesOf(wallet).has(address.trim().toLowerCase())
+}
+
 const publishAddressListeners = new Set<() => void>()
 let lastPublishAddresses = ''
 

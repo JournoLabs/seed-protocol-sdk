@@ -80,6 +80,20 @@ export function readPublishRow(record: PublishRowForRestore): ReadPublishRow | u
   return { parsed, seedLocalId }
 }
 
+/**
+ * Run ids of runs started from their rows here. Restore and a takeover hand such a run to the manager
+ * only after it starts, so its attestation step may ask about it first (#89, attestingWallet.ts).
+ */
+const restoredRunIds = new Set<string>()
+
+export function isRestoredRunId(publishRunId: string): boolean {
+  return restoredRunIds.has(publishRunId)
+}
+
+export function forgetRestoredRunId(publishRunId: string | undefined): void {
+  if (publishRunId) restoredRunIds.delete(publishRunId)
+}
+
 export type RestoredRun = {
   publishProcess: import('xstate').ActorRef<any, any>
   subscription: import('xstate').ActorRef<any, EventObject>
@@ -119,6 +133,8 @@ export async function startRestoredRun(
   })
   const subscription = createActor(subscribe, { input: { publishProcess, seedLocalId } })
 
+  const publishRunId = (parsed.context as { publishRunId?: unknown } | undefined)?.publishRunId
+  if (typeof publishRunId === 'string') restoredRunIds.add(publishRunId)
   publishProcess.start()
   subscription.start()
   if (reconcile) publishProcess.send({ type: 'retry' })

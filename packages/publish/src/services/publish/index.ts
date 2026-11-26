@@ -24,6 +24,7 @@ import {
   PublishMachineStates,
 } from '~/helpers/constants'
 import { getPublishConfig } from '~/config'
+import { getPublishWallet } from '~/helpers/publishWalletRegistry'
 import { AttestationRecordError } from '~/errors'
 
 
@@ -133,15 +134,12 @@ export const publishMachine = setup({
       resumeAttemptId : ( { event, }, ) =>
         ((event as unknown as { output: Extract<ReconcileResult, { outcome: 'send' }> }).output).resumeAttemptId,
     },),
-    assignAccountFromRetry : assign({
-      wallet : ( { event, }, ) => {
-        const ev = event as { wallet?: import('~/helpers/seedSigner').PublishWallet; account?: import('~/helpers/seedSigner').PublishWallet }
-        return ev.wallet ?? ev.account
-      },
-      account : ( { event, }, ) => {
-        const ev = event as { wallet?: import('~/helpers/seedSigner').PublishWallet; account?: import('~/helpers/seedSigner').PublishWallet }
-        return ev.wallet ?? ev.account
-      },
+    // A retry with an account sends with it; one without keeps the run's wallet (#89).
+    assignAccountFromRetry : assign(( { event, }, ) => {
+      const ev = event as { wallet?: import('~/helpers/seedSigner').PublishWallet; account?: import('~/helpers/seedSigner').PublishWallet }
+      const wallet = ev.wallet ?? ev.account
+      if (!wallet) return {}
+      return { wallet, account : wallet, walletFromRegistry : wallet === getPublishWallet() }
     },),
     assignErrorNotOwner : assign({
       error     : () => new Error('Item is read-only: you do not own this item. Only the publisher can publish.'),

@@ -1,4 +1,4 @@
-import { getPublishWallet, onPublishAddressChange, publishAddressesOf } from '~/helpers/publishWalletRegistry'
+import { getPublishWallet, onPublishAddressChange, publishAddressesOf, publishesAs } from '~/helpers/publishWalletRegistry'
 
 /**
  * Publishes this tab doesn't run because its publish wallet doesn't publish as their address, or it
@@ -26,8 +26,7 @@ export function setWalletRequeue(next: (seedLocalId: string) => void): void {
  * resumes it, so it passes.
  */
 export function walletPublishesAs(address: unknown): boolean {
-  if (typeof address !== 'string' || !address.trim()) return true
-  return publishAddressesOf(getPublishWallet()).has(address.trim().toLowerCase())
+  return publishesAs(getPublishWallet(), address)
 }
 
 /** Re-checks the seed's publish once this tab's wallet publishes as `address` (any wallet if unset). */

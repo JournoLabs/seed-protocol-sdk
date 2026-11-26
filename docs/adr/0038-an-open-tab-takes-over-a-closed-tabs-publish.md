@@ -1,7 +1,7 @@
 # 0038. An open tab takes over a closed tab's publish
 
 - **Status:** Accepted
-- **Date:** 2026-11-23, amended 2026-11-25 (the taking tab's wallet)
+- **Date:** 2026-11-23, amended 2026-11-25 (the taking tab's wallet) and 2026-11-26 (the wallet at the send)
 - **Scope:** `@seedprotocol/publish` (`PublishManager`, restore, `publishLocks`, `useItemPublishStatus`),
   `@seedprotocol/sdk` tab messages. Amends [ADR 0012](0012-tabs-coordinate-through-web-locks.md).
 
@@ -97,7 +97,46 @@ it lasts until one does; a host can read the row's `context.address` to say whic
 connect. A page reloaded before its wallet reconnects shows `'none'` until it does. A host that passes
 a wallet only to `createPublish` or `retryAttestations` must register it, or its rows never resume.
 
-Not covered: a run resumed here, like any run, picks the registered wallet again when it attests (a
-retry with no account, and a restored run whose saved wallet didn't survive the row). A host that
-registers another account without calling `stopAll` can still attest a running publish under it.
-Closing that means checking the wallet against `context.address` at the send.
+The check at the send is the next amendment.
+
+## Amendment, 2026-11-26: the wallet at the send
+
+A run read the registered wallet again when it attested: a run restored from its row has no wallet of
+its own, a retry with no account took whichever was registered, and a host that registered another
+account without `stopAll` changed the wallet under a running publish. So the attestation step itself
+now checks. Both attestation actors ask, before anything else, which wallet they send with: a wallet
+the host passed the run is used as given; otherwise the registered wallet, if it is the one the run
+started with or publishes as the run's `context.address` (`publishesAs`, the takeover's comparison). A
+run records whether its wallet came from the registry (`walletFromRegistry`), so the registered wallet
+passed back to `createPublish` counts as registered. `retryAttestations` with no account keeps the run's
+wallet instead of taking the registered one, so the check sees the change.
+
+With no such wallet the run stops and lets its lock go; it doesn't wait in place. The publish manager
+saves the run's snapshot as it stands (the attestation state, before any attempt is claimed), stops the
+run, notes the seed in the wallet wait with its address, and then lets the lock go, under
+`decidePublishLock` so a Publish of the seed in this tab waits for the release. Waiting in place was
+rejected for three reasons. It holds the lock, so a tab whose wallet does publish as the address can't
+take the publish, which is what the first amendment set up. Stopping here leaves the state a closed tab
+leaves, a run in an attesting state with its row `in_progress`, and restore already handles that: it
+parks the run and retries, and the retry reconciles open attempts before it sends, so a split publish
+stopped between parts goes on from the right part and nothing is sent twice. And a host already reads
+`'none'` with the row's `context.address` as "connect that account".
+
+Order matters at three points. The actor yields once before it checks, so the save the subscriber asks
+for on entering the state is queued before the manager stops the run, and no later save puts the run
+back. The manager matches the run's `publishRunId`, so a leave from a run already replaced does nothing.
+And the wait is noted before the lock goes; a wallet that changed while the row was being written is
+checked once more after the release, since the wait didn't hear it.
+
+Without Web Locks (Bun, old browsers) no tab takes over a released publish, so the run waits in
+place, sending nothing, until the registered wallet's addresses change to ones that pass. Stopping the
+run ends the wait. A run restore or a takeover has started but not yet handed to the manager waits
+until it has. An attestation actor run outside the publish manager has no row to resume
+from and isn't checked. The wallet is chosen once, before the first send, and every part of a split
+publish goes out with it.
+
+Consequences: a wallet change mid-publish no longer attests under the new account, and a retry with no
+wallet no longer fails with "no PublishWallet available"; both leave the publish to the matching wallet,
+and `item.publish` rejects as after `stopAll`. A host that passes a wallet itself picks the account, as
+before. Transactions outside attestation (EAS schema registration in `checking`, the retraction revokes
+after it) still use the registered wallet without this check.

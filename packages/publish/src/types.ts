@@ -52,6 +52,12 @@ export interface PublishMachineContext {
   wallet?: PublishWallet
   /** @deprecated Prefer `wallet`. Kept for snapshot restore during transition. */
   account?: PublishWallet | SeedSigner
+  /**
+   * `wallet` is the registered publish wallet the run took when it started, not one its host passed
+   * it: the attestation then uses the registered wallet, and only one that publishes as `address`
+   * (#89).
+   */
+  walletFromRegistry?: boolean
   seedId?: string
   existingSeedUid?: string
   arweaveTransactions?: ArweaveTransactionInfo[]

@@ -45,6 +45,14 @@ When that tab's wallet changes to one that publishes as the publish's address, i
 the publish over. A page that restores before its wallet reconnects resumes its publishes once the
 wallet registers.
 
+The same holds while a publish runs. When it is about to attest with the registered wallet and that
+wallet no longer publishes as its address (the host registered another account without calling
+`stopAll`, or cleared the wallet), or a retry finds no wallet, nothing is sent: the run stops, its row
+stays `in_progress` at the attestation step, and its lock goes. Whichever tab's wallet publishes as that
+address takes it over, this tab included once its wallet changes back, and reconciles before it sends.
+A wallet the host passed to `createPublish` or `retryAttestations` itself is used as given. Without Web
+Locks there is no one to hand the publish to, so the run waits in place until the wallet changes.
+
 `PublishManager.stopAll()` (called on wallet disconnect and by `endPublishSession`) also lets this
 tab's locks go and leaves the rows `in_progress`, so another open tab takes those publishes over too.
 It stops this tab's waits for other tabs' locks; the next change of its wallet's addresses queues it

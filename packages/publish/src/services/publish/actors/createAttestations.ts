@@ -24,6 +24,7 @@ import { assertPublishFits, localPublishGas } from '~/helpers/publishSize'
 import { assertMultiPublishRouted } from '~/helpers/multiPublishRoute'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
+import { walletForAttestation } from '../helpers/attestingWallet'
 import { sendsAsManagedAccount, type PublishWallet, type SeedTxSender } from '~/helpers/seedSigner'
 import type { Address, Hash, Hex, TransactionReceipt } from 'viem'
 import { persistSeedUidFromPublishResult, persistSeedUidSafely } from './persistSeedUid'
@@ -112,11 +113,13 @@ type CreateAttestationsResult = {
 }
 
 export const createAttestations = fromPromise(
-  async ({ input: { context } }: PublishInput): Promise<CreateAttestationsResult> => {
+  async ({ input: { context }, signal }: PublishInput & { signal: AbortSignal }): Promise<CreateAttestationsResult> => {
     // Items this actor loads itself (a restored publish record carries the item as plain data)
     const loaded: IItem<any>[] = []
     try {
-      return await executeCreateAttestations(context, loaded)
+      // Sends only as the run's address (#89): with no such wallet nothing is sent.
+      const wallet = await walletForAttestation(context, signal)
+      return await executeCreateAttestations(wallet ? { ...context, wallet, account: wallet } : context, loaded)
     } finally {
       for (const item of loaded) item.unload()
     }

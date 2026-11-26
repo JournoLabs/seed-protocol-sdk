@@ -23,6 +23,7 @@ import { getBlobStore } from '~/blobStore'
 import { enqueueArweaveL1FinalizeJobsFromPublishContext } from '../../arweaveL1Finalize/enqueue'
 import { assertPublishFits } from '~/helpers/publishSize'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
+import { walletForAttestation } from '../helpers/attestingWallet'
 import {
   prepareEasAttest,
   prepareEasMultiAttest,
@@ -144,11 +145,13 @@ type CreateAttestationsDirectToEasResult = {
 }
 
 export const createAttestationsDirectToEas = fromPromise(
-  async ({ input: { context } }: PublishInput): Promise<CreateAttestationsDirectToEasResult> => {
+  async ({ input: { context }, signal }: PublishInput & { signal: AbortSignal }): Promise<CreateAttestationsDirectToEasResult> => {
     // Items this actor loads itself (a restored publish record carries the item as plain data)
     const loaded: IItem<any>[] = []
     try {
-      return await executeCreateAttestationsDirectToEas(context, loaded)
+      // Sends only as the run's address (#89): with no such wallet nothing is sent.
+      const wallet = await walletForAttestation(context, signal)
+      return await executeCreateAttestationsDirectToEas(wallet ? { ...context, wallet, account: wallet } : context, loaded)
     } finally {
       for (const item of loaded) item.unload()
     }

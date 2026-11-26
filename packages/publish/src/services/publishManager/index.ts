@@ -17,6 +17,7 @@ import { retryAttestations } from './actions/retryAttestations'
 import { stopPublish } from './actions/stopPublish'
 import { giveUpPublish } from './actions/giveUpPublish'
 import { stopAll } from './actions/stopAll'
+import { leaveForWallet } from './actions/leaveForWallet'
 import { addSubscription } from './actions/addSubscription'
 import { requestSavePublish } from './actions/requestSavePublish'
 import { publishDone } from './actions/publishDone'
@@ -28,6 +29,7 @@ import { registerCreatePublishResolver } from './createPublishResult'
 import { setPublishManagerRef } from './publishManagerRef'
 import {
   emitPublishLockHolderChange,
+  hasPublishLocks,
   isDecidingPublishLock,
   isHoldingPublishLock,
   publishLockDecided,
@@ -36,7 +38,7 @@ import {
   tryHoldPublishLock,
 } from './publishLocks'
 import { setTakeoverTarget, stopWatchingForTakeovers, watchForTakeover } from './takeover'
-import type { RestoredRun } from './actors/restoreRun'
+import { forgetRestoredRunId, isRestoredRunId, type RestoredRun } from './actors/restoreRun'
 import { settleAttestationAttempt, type AttestationSettleResult } from './settleAttestationAttempt'
 import debug from 'debug'
 
@@ -90,6 +92,7 @@ type PublishManagerEvent =
   | { type: 'STOP_PUBLISH'; seedLocalId: string }
   | { type: 'GIVE_UP'; seedLocalId: string }
   | { type: 'STOP_ALL' }
+  | { type: 'LEAVE_FOR_WALLET'; seedLocalId: string }
 
 export const publishManagerMachine = setup({
   types: {
@@ -125,6 +128,7 @@ export const publishManagerMachine = setup({
     stopPublish,
     giveUpPublish,
     stopAll,
+    leaveForWallet,
   } as unknown as Record<string, (args: unknown) => void>,
 }).createMachine({
   id: 'publishManager',
@@ -198,6 +202,9 @@ export const publishManagerMachine = setup({
         STOP_ALL: {
           actions: ['stopAll'],
         },
+        LEAVE_FOR_WALLET: {
+          actions: ['leaveForWallet'],
+        },
       },
     },
   },
@@ -267,6 +274,18 @@ setPublishManagerRef({
   },
   removeSubscription: (seedLocalId) => {
     publishManager.send({ type: 'REMOVE_SUBSCRIPTION', seedLocalId })
+  },
+  leaveForWallet: (seedLocalId, publishRunId) => {
+    // Only a run this manager holds is resumed from its row, and only Web Locks hand it over.
+    const run = publishManager.getSnapshot().context.publishProcesses.get(seedLocalId)
+    const runId = (run?.getSnapshot() as { context?: { publishRunId?: string } } | undefined)?.context?.publishRunId
+    if (!run || runId !== publishRunId) {
+      return publishRunId !== undefined && isRestoredRunId(publishRunId) ? 'pending' : 'not_held'
+    }
+    forgetRestoredRunId(runId)
+    if (!hasPublishLocks()) return 'wait_here'
+    publishManager.send({ type: 'LEAVE_FOR_WALLET', seedLocalId })
+    return 'left'
   },
 })
 

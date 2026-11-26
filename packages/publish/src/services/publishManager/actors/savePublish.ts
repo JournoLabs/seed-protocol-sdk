@@ -146,11 +146,11 @@ export function markInProgressPublishInterrupted(seedLocalId: string): Promise<v
   })
 }
 
-export const savePublish = fromCallback<
-  EventObject & { seedLocalId?: string; triggerPublishDone?: boolean },
-  { persistedSnapshot: unknown; seedLocalId: string; triggerPublishDone?: boolean }
->(({ sendBack, input: { persistedSnapshot, seedLocalId, triggerPublishDone } }) => {
-  logger('savePublish seedLocalId', seedLocalId)
+/**
+ * Writes a run's persisted snapshot to the seed's `in_progress` row (a new row for a run's first
+ * save). Writes for a seed go one at a time, in the order they were asked for.
+ */
+export function writePublishSnapshot(seedLocalId: string, persistedSnapshot: unknown): Promise<void> {
   const snapshot = persistedSnapshot as {
     status?: string
     value?: unknown
@@ -168,7 +168,6 @@ export const savePublish = fromCallback<
     const db = BaseDb.getAppDb()
     if (!db) {
       logger('savePublish: DB not ready, skipping')
-      sendBack({ type: 'SAVE_PUBLISH_DONE', seedLocalId, triggerPublishDone })
       return
     }
 
@@ -244,7 +243,15 @@ export const savePublish = fromCallback<
     }
   }
 
-  enqueueSaveWrite(seedLocalId, _save)
+  return enqueueSaveWrite(seedLocalId, _save)
+}
+
+export const savePublish = fromCallback<
+  EventObject & { seedLocalId?: string; triggerPublishDone?: boolean },
+  { persistedSnapshot: unknown; seedLocalId: string; triggerPublishDone?: boolean }
+>(({ sendBack, input: { persistedSnapshot, seedLocalId, triggerPublishDone } }) => {
+  logger('savePublish seedLocalId', seedLocalId)
+  writePublishSnapshot(seedLocalId, persistedSnapshot)
     .then(() => {
       sendBack({ type: 'SAVE_PUBLISH_DONE', seedLocalId, triggerPublishDone })
     })
