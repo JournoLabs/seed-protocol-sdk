@@ -22,6 +22,10 @@ const state = {
   readFailuresLeft: 0,
   /** Thirdweb account the connected in-app wallet resolves to for revoking (null: none connected). */
   thirdwebRevokeAccount: null as string | null,
+  /** The registered wallet's sender when it isn't its signer (a ManagedAccount sender); null: the signer. */
+  sender: null as string | null,
+  /** Whether the revoke looked for a connected Thirdweb account. */
+  thirdwebAsked: false,
   revokedAt: null as number | null,
   revokedMetadataUids: null as string[] | null,
   revokedVersionUids: null as string[] | null,
@@ -96,8 +100,10 @@ function sendAs(from: string) {
 }
 
 mock.module('~/helpers/thirdweb', () => ({
-  getConnectedAccount: async () =>
-    state.thirdwebRevokeAccount ? { address: state.signer } : null,
+  getConnectedAccount: async () => {
+    state.thirdwebAsked = true
+    return state.thirdwebRevokeAccount ? { address: state.signer } : null
+  },
 }))
 
 mock.module('~/helpers/resolveRevokeAccount', () => ({
@@ -118,7 +124,7 @@ mock.module('~/helpers/ensureAutomationSessionKey', () => ({
 mock.module('~/helpers/publishWalletRegistry', () => ({
   getPublishWallet: () => ({
     signer: { address: state.signer },
-    txSender: { address: state.signer, sendTransaction: sendAs(state.signer) },
+    txSender: { address: state.sender ?? state.signer, sendTransaction: sendAs(state.sender ?? state.signer) },
   }),
 }))
 
@@ -140,6 +146,8 @@ afterEach(() => {
   state.readsFail = false
   state.readFailuresLeft = 0
   state.thirdwebRevokeAccount = null
+  state.sender = null
+  state.thirdwebAsked = false
   state.revokedAt = null
   state.revokedMetadataUids = null
   state.revokedVersionUids = null
@@ -209,6 +217,17 @@ describe('revokeAttestations', () => {
     await revokeAttestations(params)
     expect(state.sent).toHaveLength(1)
     expect(state.sent[0]?.from).toBe(MANAGED)
+    expect(state.revokedAt).not.toBeNull()
+  })
+
+  test('a registered wallet that sends as the attesting ManagedAccount revokes through its own sender', async () => {
+    // An external admin EOA signing for its ManagedAccount (createManagedAccountTxSender): no in-app wallet.
+    state.signer = ADMIN_EOA
+    state.sender = MANAGED
+    await revokeAttestations(params)
+    expect(state.sent).toHaveLength(1)
+    expect(state.sent[0]?.from).toBe(MANAGED)
+    expect(state.thirdwebAsked).toBe(false)
     expect(state.revokedAt).not.toBeNull()
   })
 
