@@ -20,7 +20,7 @@ import { explainUserOpError } from '~/helpers/describeRevert'
 import { estimatePublishGas, publishGasCeiling, publishGasLimit, type PublishGasEstimate } from '~/helpers/publishGas'
 import { fitPublishPart, partRequests, publishUnits } from '~/helpers/publishParts'
 import { partsSentUnderNonceKey } from '~/helpers/nonceKeyParts'
-import { assertPublishFits, localPublishGas } from '~/helpers/publishSize'
+import { assertPublishFits } from '~/helpers/publishSize'
 import { assertMultiPublishRouted } from '~/helpers/multiPublishRoute'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
@@ -272,7 +272,7 @@ export async function resolveMultiPublishSender(source: {
             codeOverride,
           },
     )
-    const tx = { ...unsized, gas: await publishGasLimit(from, unsized, localPublishGas(requests), { codeOverride }) }
+    const tx = { ...unsized, gas: await publishGasLimit(from, unsized, { codeOverride }) }
     const send: SendTx = async (nonceKey, onNonceKeyIgnored) => {
       try {
         return await activeWallet.txSender.sendTransaction(

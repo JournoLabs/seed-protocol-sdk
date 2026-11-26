@@ -237,10 +237,16 @@ export type PublishGasErrorCode =
   /** The sponsor declined and `payment.confirmSelfPay` resolved `false` or threw. */
   | 'SELF_PAY_REFUSED'
   /** The sponsor declined and the user's account can't pay the UserOp's prefund (`AA21`). */
+  /**
+   * The node couldn't estimate the transaction's gas (a timeout, a rate limit, an error it words
+   * its own way). The run stops before sending rather than guess a limit that may revert.
+   */
+  | 'GAS_ESTIMATE_UNAVAILABLE'
   | 'SELF_PAY_INSUFFICIENT_FUNDS'
 
 /**
- * A publish transaction wasn't sent because nobody could pay its gas. Nothing reached the chain,
+ * A publish transaction wasn't sent because nobody could pay its gas, or its gas couldn't be
+ * estimated (`GAS_ESTIMATE_UNAVAILABLE`). Nothing reached the chain,
  * so a retry sends again; uploads already made are reused.
  */
 export class PublishGasError extends Error {

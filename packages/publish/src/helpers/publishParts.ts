@@ -173,10 +173,10 @@ export function expectedPartCount(requests: MultiPublishRequest[], from?: string
 /**
  * The number of leading units to send as the next part: the longest prefix the local estimate
  * allows ({@link localPrefixLength}), shortened by bisection until `estimate` (gas with headroom)
- * is at most `ceiling`. An estimate over the node's own cap (`'over_cap'`) doesn't fit. An estimate
- * that can't be made (`undefined`) accepts its prefix, which is then sent with `publishGasLimit`'s
- * fallback gas.
+ * is at most `ceiling`. An estimate over the node's own cap (`'over_cap'`) doesn't fit.
  * @throws ManagedAccountPublishError `PUBLISH_TOO_LARGE` when the first unit doesn't fit on its own
+ * @throws what `estimate` throws: `estimatePublishGas`'s `GAS_ESTIMATE_UNAVAILABLE` stops the part
+ *   before anything is sent
  */
 export async function fitPublishPart(
   units: PublishUnit[],
@@ -189,8 +189,7 @@ export async function fitPublishPart(
   }
   const fits = async (count: number) => {
     const gas = await estimate(partRequests(units, count))
-    if (gas === 'over_cap') return false
-    return gas === undefined || gas <= ceiling
+    return gas !== 'over_cap' && gas <= ceiling
   }
   if (await fits(local)) return local
   // Largest count known to fit (0: none yet), and largest still possible.

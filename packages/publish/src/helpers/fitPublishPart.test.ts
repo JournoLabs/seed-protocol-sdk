@@ -27,8 +27,12 @@ describe('fitPublishPart', () => {
     expect(estimate.mock.calls.length).toBeLessThanOrEqual(4)
   })
 
-  test('an estimate that cannot be made keeps the local prefix', async () => {
-    expect(await fitPublishPart(units, async () => undefined, 10_000_000n)).toBe(8)
+  test('an estimate that cannot be made stops the fit', async () => {
+    const unavailable = Object.assign(new Error('estimate unavailable'), { code: 'GAS_ESTIMATE_UNAVAILABLE' })
+    const estimate = async () => {
+      throw unavailable
+    }
+    await expect(fitPublishPart(units, estimate, 10_000_000n)).rejects.toBe(unavailable)
   })
 
   test('a prefix over the node gas cap does not fit', async () => {

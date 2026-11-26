@@ -73,7 +73,7 @@ mock.module('../../../helpers/publishGas', () => ({
   ...realPublishGas,
   publishGasLimit: async () => 1_234_567n,
   publishGasCeiling: async () => 16_000_000n,
-  estimatePublishGas: async () => undefined,
+  estimatePublishGas: async () => 1_000_000n,
 }))
 mock.module('../../../helpers/ensureAutomationSessionKey', () => ({ isAutomationSessionActive: async () => false }))
 const prep = mock(async () => ({ ok: false, error: new Error('Thirdweb in-app wallet prep ran') }))

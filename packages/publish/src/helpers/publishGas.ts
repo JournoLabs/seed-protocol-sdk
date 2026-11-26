@@ -1,25 +1,25 @@
 import { BaseError, parseEther, type Address, type Hex } from 'viem'
 import { getPublishPublicClient } from './chainClient'
-import { ManagedAccountPublishError } from '../errors'
+import { ManagedAccountPublishError, PublishGasError } from '../errors'
 import { maxPublishGas } from './publishSize'
 import type { SeedTxRequest } from './seedSigner'
 
-/** The gas a publish is sent with when its estimate can't be made (the fixed limit before estimates). */
-export const PUBLISH_GAS_FALLBACK = 5_000_000n
 /** Headroom on the estimate, in basis points: state can change between estimate and inclusion. */
 export const PUBLISH_GAS_HEADROOM_BPS = 13_000n
 
 const errorText = (err: unknown) =>
   err instanceof BaseError ? `${err.shortMessage} ${err.details} ${err.message}` : String(err)
-const isInsufficientFunds = (err: unknown): boolean => /insufficient funds|insufficient balance/i.test(errorText(err))
+/** Geth and most nodes say "insufficient funds"; Hardhat says "doesn't have enough funds". */
+const isInsufficientFunds = (err: unknown): boolean =>
+  /insufficient funds|insufficient balance|doesn't have enough funds/i.test(errorText(err))
 /** The node ran the call out of gas at the most it allows: its cap, or what the balance pays for. */
 const exceedsAllowance = (err: unknown): boolean => /gas required exceeds allowance/i.test(errorText(err))
 
 /**
- * A gas estimate with headroom; `'over_cap'` when the node runs the call out of gas at the most it
- * allows, even with a funded sender; `undefined` when it can't be made.
+ * A gas estimate with headroom, or `'over_cap'` when the node runs the call out of gas at the most
+ * it allows, even with a funded sender.
  */
-export type PublishGasEstimate = bigint | 'over_cap' | undefined
+export type PublishGasEstimate = bigint | 'over_cap'
 
 /**
  * The state override for `from`: a balance (an unfunded sender on OP chains, which charge the L1 data
@@ -63,8 +63,12 @@ export async function publishGasCeiling(): Promise<bigint> {
  * estimated again with a balance override: OP chains charge the L1 data fee up front, as in
  * simulateCallFromAccount. "gas required exceeds allowance" can mean a low balance too, so it is
  * estimated again the same way, and is `'over_cap'` only when that fails the same way.
- * `undefined` when the estimate can't be made for any other reason. `codeOverride` runs that code at
- * `from`: the Seed delegate's, for an EOA that delegates to it on this send (ADR 0040).
+ * `codeOverride` runs that code at `from`: the Seed delegate's, for an EOA that delegates to it on
+ * this send (ADR 0040).
+ * @throws PublishGasError `GAS_ESTIMATE_UNAVAILABLE` when the estimate can't be made for any other
+ *   reason (a timeout, a rate limit, an error the node words its own way), with that error as
+ *   `cause`. Nothing has been sent: a limit guessed without the node's estimate can be below the
+ *   real cost, and a transaction sent with it reverts and still pays for its gas.
  */
 export async function estimatePublishGas(
   from: string,
@@ -82,19 +86,27 @@ export async function estimatePublishGas(
   try {
     return withHeadroom(await estimate(false))
   } catch (err) {
-    if (!isInsufficientFunds(err) && !exceedsAllowance(err)) return undefined
+    if (!isInsufficientFunds(err) && !exceedsAllowance(err)) throw estimateUnavailable(from, err)
   }
   try {
     return withHeadroom(await estimate(true))
   } catch (err) {
-    return exceedsAllowance(err) ? 'over_cap' : undefined
+    if (exceedsAllowance(err)) return 'over_cap'
+    throw estimateUnavailable(from, err)
   }
 }
 
+const estimateUnavailable = (from: string, cause: unknown) =>
+  new PublishGasError(
+    "The node couldn't estimate this publish transaction's gas; nothing was sent. Retry, or give the publish RPC longer with PublishConfig.rpcTimeoutMs.",
+    'GAS_ESTIMATE_UNAVAILABLE',
+    from,
+    cause,
+  )
+
 /**
- * The gas limit to send `tx` from `from` with: {@link estimatePublishGas}. When the estimate can't
- * be made it is {@link PUBLISH_GAS_FALLBACK}, or `localEstimate` with headroom when that is higher,
- * never above {@link maxPublishGas}. An estimate over {@link publishGasCeiling}, or over the node's
+ * The gas limit to send `tx` from `from` with: {@link estimatePublishGas}, which throws
+ * `GAS_ESTIMATE_UNAVAILABLE` when the estimate can't be made. An estimate over {@link publishGasCeiling}, or over the node's
  * own cap (`'over_cap'`), throws `PUBLISH_TOO_LARGE` before anything is sent; the part was fitted
  * to the ceiling already, so this is the last check. Call it after the transaction's simulation passed: a revert here is not
  * reported as one.
@@ -102,7 +114,6 @@ export async function estimatePublishGas(
 export async function publishGasLimit(
   from: string,
   tx: SeedTxRequest,
-  localEstimate = 0n,
   options: { codeOverride?: Hex } = {},
 ): Promise<bigint> {
   const gas = await estimatePublishGas(from, tx, options)
@@ -112,10 +123,6 @@ export async function publishGasLimit(
       'PUBLISH_TOO_LARGE',
       from,
     )
-  }
-  if (gas === undefined) {
-    const local = withHeadroom(localEstimate)
-    return lower(local > PUBLISH_GAS_FALLBACK ? local : PUBLISH_GAS_FALLBACK, maxPublishGas())
   }
   const limit = await publishGasCeiling()
   if (gas > limit) {
