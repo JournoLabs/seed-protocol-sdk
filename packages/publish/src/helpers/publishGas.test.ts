@@ -82,6 +82,21 @@ describe('publishGasLimit', () => {
     expect(err).toMatchObject({ code: 'GAS_ESTIMATE_UNAVAILABLE', address: FROM, cause: timeout })
   })
 
+  // Review: a reverting call read as "can't estimate" hid the revert the send's simulation names.
+  test('a call that reverts is reported as reverted, not as an estimate that cannot be made', async () => {
+    estimateGas.mockImplementation(async () => {
+      throw new Error('execution reverted: Router: unknown selector')
+    })
+    expect(await estimatePublishGas(FROM, TX)).toBe('reverted')
+  })
+
+  test('refuses to send a call whose estimate reverts', async () => {
+    estimateGas.mockImplementation(async () => {
+      throw new Error('execution reverted')
+    })
+    await expect(publishGasLimit(FROM, TX)).rejects.toMatchObject({ code: 'GAS_ESTIMATE_UNAVAILABLE' })
+  })
+
   test('a node that says the sender lacks funds in its own words is estimated with a balance override', async () => {
     estimateGas.mockImplementationOnce(async () => {
       throw new Error("Sender doesn't have enough funds to send tx. The max upfront cost is: 1 and the sender's balance is: 0.")

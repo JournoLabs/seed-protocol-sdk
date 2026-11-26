@@ -12,14 +12,17 @@ const errorText = (err: unknown) =>
 /** Geth and most nodes say "insufficient funds"; Hardhat says "doesn't have enough funds". */
 const isInsufficientFunds = (err: unknown): boolean =>
   /insufficient funds|insufficient balance|doesn't have enough funds/i.test(errorText(err))
+/** The call itself reverts: the send's simulation names the reason before anything is sent. */
+const isRevert = (err: unknown): boolean => /execution reverted|\breverted\b/i.test(errorText(err))
 /** The node ran the call out of gas at the most it allows: its cap, or what the balance pays for. */
 const exceedsAllowance = (err: unknown): boolean => /gas required exceeds allowance/i.test(errorText(err))
 
 /**
- * A gas estimate with headroom, or `'over_cap'` when the node runs the call out of gas at the most
- * it allows, even with a funded sender.
+ * A gas estimate with headroom; `'over_cap'` when the node runs the call out of gas at the most it
+ * allows, even with a funded sender; `'reverted'` when the call reverts, which the send's simulation
+ * reports with its reason.
  */
-export type PublishGasEstimate = bigint | 'over_cap'
+export type PublishGasEstimate = bigint | 'over_cap' | 'reverted'
 
 /**
  * The state override for `from`: a balance (an unfunded sender on OP chains, which charge the L1 data
@@ -66,7 +69,7 @@ export async function publishGasCeiling(): Promise<bigint> {
  * `codeOverride` runs that code at `from`: the Seed delegate's, for an EOA that delegates to it on
  * this send (ADR 0040).
  * @throws PublishGasError `GAS_ESTIMATE_UNAVAILABLE` when the estimate can't be made for any other
- *   reason (a timeout, a rate limit, an error the node words its own way), with that error as
+ *   reason than a revert (a timeout, a rate limit, an error the node words its own way), with that error as
  *   `cause`. Nothing has been sent: a limit guessed without the node's estimate can be below the
  *   real cost, and a transaction sent with it reverts and still pays for its gas.
  */
@@ -86,12 +89,16 @@ export async function estimatePublishGas(
   try {
     return withHeadroom(await estimate(false))
   } catch (err) {
-    if (!isInsufficientFunds(err) && !exceedsAllowance(err)) throw estimateUnavailable(from, err)
+    if (!isInsufficientFunds(err) && !exceedsAllowance(err)) {
+      if (isRevert(err)) return 'reverted'
+      throw estimateUnavailable(from, err)
+    }
   }
   try {
     return withHeadroom(await estimate(true))
   } catch (err) {
     if (exceedsAllowance(err)) return 'over_cap'
+    if (isRevert(err)) return 'reverted'
     throw estimateUnavailable(from, err)
   }
 }
@@ -106,7 +113,7 @@ const estimateUnavailable = (from: string, cause: unknown) =>
 
 /**
  * The gas limit to send `tx` from `from` with: {@link estimatePublishGas}, which throws
- * `GAS_ESTIMATE_UNAVAILABLE` when the estimate can't be made. An estimate over {@link publishGasCeiling}, or over the node's
+ * `GAS_ESTIMATE_UNAVAILABLE` when the estimate can't be made; a reverting estimate throws it too. An estimate over {@link publishGasCeiling}, or over the node's
  * own cap (`'over_cap'`), throws `PUBLISH_TOO_LARGE` before anything is sent; the part was fitted
  * to the ceiling already, so this is the last check. Call it after the transaction's simulation passed: a revert here is not
  * reported as one.
@@ -117,6 +124,10 @@ export async function publishGasLimit(
   options: { codeOverride?: Hex } = {},
 ): Promise<bigint> {
   const gas = await estimatePublishGas(from, tx, options)
+  if (gas === 'reverted') {
+    // The simulation before this passed, so the node's state moved or it disagrees with itself.
+    throw estimateUnavailable(from, new Error('The gas estimate reverted after the simulation passed.'))
+  }
   if (gas === 'over_cap') {
     throw new ManagedAccountPublishError(
       'This transaction needs more gas than the node allows for one transaction; nothing was sent.',

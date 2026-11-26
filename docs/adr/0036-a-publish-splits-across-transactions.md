@@ -202,7 +202,8 @@ gas: the node's estimate for it was over the 16M ceiling, so only a smaller part
 
 Now `estimatePublishGas` throws `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE` instead, on every
 publish, split or not. The attempt is not sent and the run parks with its uploads, so Retry
-estimates again. A higher fallback wouldn't help, since a part that doesn't fit needs cutting, not
+estimates again. A call that reverts is not that case: the part keeps its local cut and the send's
+simulation names the revert, as before. A higher fallback wouldn't help, since a part that doesn't fit needs cutting, not
 more gas. `PublishConfig.rpcTimeoutMs` gives a slow node longer to answer.
 
 The local estimate also counts 140,000 gas per attestation. It stays under the real cost (97% of it

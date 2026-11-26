@@ -173,7 +173,9 @@ export function expectedPartCount(requests: MultiPublishRequest[], from?: string
 /**
  * The number of leading units to send as the next part: the longest prefix the local estimate
  * allows ({@link localPrefixLength}), shortened by bisection until `estimate` (gas with headroom)
- * is at most `ceiling`. An estimate over the node's own cap (`'over_cap'`) doesn't fit.
+ * is at most `ceiling`. An estimate over the node's own cap (`'over_cap'`) doesn't fit. A reverting
+ * estimate (`'reverted'`) keeps its prefix: the send's simulation names the revert, and
+ * `publishGasLimit` sends nothing without an estimate.
  * @throws ManagedAccountPublishError `PUBLISH_TOO_LARGE` when the first unit doesn't fit on its own
  * @throws what `estimate` throws: `estimatePublishGas`'s `GAS_ESTIMATE_UNAVAILABLE` stops the part
  *   before anything is sent
@@ -189,6 +191,7 @@ export async function fitPublishPart(
   }
   const fits = async (count: number) => {
     const gas = await estimate(partRequests(units, count))
+    if (gas === 'reverted') return true
     return gas !== 'over_cap' && gas <= ceiling
   }
   if (await fits(local)) return local
