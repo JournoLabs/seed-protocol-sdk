@@ -330,6 +330,12 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
       // Restore waits for a wallet that publishes as the run's address.
       await second.publish.setPublishWallet(second.wallet)
       await second.publish.PublishManager.ready()
+      type Progress = { partsSent?: number; expectedParts?: number }
+      const restored = second.publish.PublishManager.getPublish(seedLocalId)!
+      const progress: Progress[] = []
+      const watch = (s: { context: Progress }) => progress.push({ partsSent: s.context.partsSent, expectedParts: s.context.expectedParts })
+      watch(restored.getSnapshot())
+      restored.subscribe(watch)
       const post = await second.sdk.Item.find({ seedLocalId })
       expect(post?.seedLocalId).toBe(seedLocalId)
 
@@ -355,6 +361,12 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
       const partOneSeedUids = partOne.map((id) => world.seedUids.get(id)![0]!)
       for (const uid of partOneSeedUids) expect(result!.attestationUids).toContain(uid)
       expect(result!.seedUid).toBe(world.seedUids.get(seedLocalId)![0])
+
+      // The restored run has part 1 counted from the start, and ends with every part sent. The
+      // local estimate expected fewer parts than the RPC estimates cut, so expectedParts rose.
+      expect(progress[0]!.partsSent).toBe(1)
+      expect(progress.every((p) => p.partsSent! >= 1 && p.expectedParts! > 1)).toBe(true)
+      expect(progress.at(-1)).toEqual({ partsSent: world.sends.length, expectedParts: world.sends.length })
     },
     60_000,
   )
@@ -362,11 +374,10 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
   it(
     'a new Publish after the host stopped the run goes on from the next part and signs with the config signer',
     async () => {
-      let first: Process | undefined
-      first = await startProcess(project)
+      const first = await startProcess(project)
       const seedLocalId = await landFirstPartThenStop(first, (post) => {
         // The host gives up waiting and stops the run: its row is interrupted, not restored.
-        first!.publish.PublishManager.stopPublish(post.seedLocalId)
+        first.publish.PublishManager.stopPublish(post.seedLocalId)
       })
       const partOne = world.sends[0]!
       world.prepareSigners = []
@@ -381,7 +392,12 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
         nonceKey: NONCE_KEY,
       })
       expect(run).toBeDefined()
+      const counted: Array<number | undefined> = []
+      run!.subscribe((s: { context: { partsSent?: number } }) => counted.push(s.context.partsSent))
       await waitFor(() => second.published.length > 0)
+      // checking counted the part the stopped run recorded under the key.
+      expect(counted.find((n) => n !== undefined)).toBe(1)
+      expect(counted.at(-1)).toBe(world.sends.length)
 
       expect(world.sends.slice(1).flat().some((id) => partOne.includes(id))).toBe(false)
       expect(world.sends.at(-1)).toContain(seedLocalId)

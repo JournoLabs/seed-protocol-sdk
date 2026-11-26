@@ -101,6 +101,20 @@ export interface PublishMachineContext {
    * the send makes can raise it. Absent on direct EAS.
    */
   expectedPublishTransactions?: number
+  /**
+   * How many parts of this publish are recorded on chain (ADR 0036), on the `multiPublish` route:
+   * the parts this run recorded and, with a host `nonceKey`, the item's parts any run recorded
+   * under it. Set when leaving `checking`, when `createAttestations` starts (so a restored run reads
+   * it from the rows again) and after each part records.
+   */
+  partsSent?: number
+  /**
+   * How many parts this publish is expected to take in all: {@link partsSent} when `checking` ran
+   * plus {@link expectedPublishTransactions}, which counts what was left. Raised to one more than
+   * `partsSent` while a part sent beyond the estimate hasn't held the item, and equal to `partsSent`
+   * once the publish is attested.
+   */
+  expectedParts?: number
   /** `patch` (default): attest only pending properties on current Version. `new_version`: new Version + full snapshot. */
   publishMode?: PublishMode
   /**

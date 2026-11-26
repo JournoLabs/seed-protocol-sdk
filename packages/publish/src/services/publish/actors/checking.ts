@@ -20,7 +20,7 @@ import { AttestationOutcomeUnknownError, LicenseOfferSchemaNotRegisteredError, M
 import { estimateUpload } from '../../publishCost/uploadEstimate'
 import { PLACEHOLDER_ARWEAVE_TX_ID } from '~/helpers/publishSize'
 import { expectedPartCount } from '~/helpers/publishParts'
-import { partsSentUnderNonceKey } from '~/helpers/nonceKeyParts'
+import { partsSentUnderNonceKey, recordedPublishParts } from '~/helpers/nonceKeyParts'
 import { normalizePublishRequest } from './publishRequestNormalize'
 import { LICENSE_OFFER_SCHEMA_UID, licenseOfferAttestation, parseLicenseOffer } from '../../licenseOffer'
 import { getSchemaRecord } from '~/helpers/schemaRegistry'
@@ -220,6 +220,8 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         // payload has the storage transaction attestations it will send, at their size.
         const placeholderUploads = uploads.uploadTargets.map((target) => ({ ...target, txId: PLACEHOLDER_ARWEAVE_TX_ID }))
         let expectedPublishTransactions: number | undefined
+        /** Parts of this publish already recorded, by this run or (under a host key) an earlier one. */
+        let partsSent: number | undefined
         const validate = async (): Promise<boolean> => {
           const validation = await validateItemForPublish(item, placeholderUploads, {
             publishMode: publishMode ?? 'patch',
@@ -238,6 +240,12 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
             const root = licenseOffer ? requests.find((r) => r?.localId === item.seedLocalId) : undefined
             if (root) root.listOfAttestations.push(licenseOfferAttestation(licenseOffer!))
             expectedPublishTransactions = expectedPartCount(requests, address.trim())
+            // The payload holds only what is left: recorded parts' Seeds are published. Progress
+            // only: a publish doesn't fail because its parts can't be counted.
+            partsSent ??= await recordedPublishParts(context).then(
+              (parts) => parts.length,
+              () => undefined,
+            )
           }
           return true
         }
@@ -300,7 +308,17 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         }
 
         const needsArweave = await itemNeedsArweaveUpload(item)
-        const payload = { attestationStrategy, expectedPublishTransactions } as const
+        const payload = {
+          attestationStrategy,
+          expectedPublishTransactions,
+          ...(attestationStrategy === 'multiPublish' &&
+            partsSent !== undefined && {
+              partsSent,
+              ...(expectedPublishTransactions !== undefined && {
+                expectedParts: partsSent + expectedPublishTransactions,
+              }),
+            }),
+        } as const
         if (needsArweave) {
           sendBack({ type: 'validPublishProcess', ...payload })
         } else {

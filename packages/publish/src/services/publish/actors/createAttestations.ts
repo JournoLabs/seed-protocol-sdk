@@ -19,7 +19,7 @@ import { AttestationRecordError, ManagedAccountPublishError } from '~/errors'
 import { explainUserOpError } from '~/helpers/describeRevert'
 import { estimatePublishGas, publishGasCeiling, publishGasLimit, type PublishGasEstimate } from '~/helpers/publishGas'
 import { fitPublishPart, partRequests, publishUnits } from '~/helpers/publishParts'
-import { partsSentUnderNonceKey } from '~/helpers/nonceKeyParts'
+import { partsSentUnderNonceKey, recordedPublishParts } from '~/helpers/nonceKeyParts'
 import { assertPublishFits } from '~/helpers/publishSize'
 import { assertMultiPublishRouted } from '~/helpers/multiPublishRoute'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
@@ -41,7 +41,12 @@ import debug from 'debug'
 
 const logger = debug('seedProtocol:services:publish:actors')
 
-type PublishInput = { input: { context: PublishMachineContext; event: unknown } }
+type PublishInput = {
+  input: { context: PublishMachineContext; event: unknown; parent?: { send: (event: PartsSentEvent) => void } }
+}
+
+/** What createAttestations tells its run about the publish's recorded parts (`partsSent` in the context). */
+type PartsSentEvent = { type: 'partsSent'; partsSent: number; done: boolean }
 
 type PublishRoutingInput = {
   useModularExecutor: boolean
@@ -112,11 +117,21 @@ type CreateAttestationsResult = {
 }
 
 export const createAttestations = fromPromise(
-  async ({ input: { context } }: PublishInput): Promise<CreateAttestationsResult> => {
+  async ({ input: { context, parent } }: PublishInput): Promise<CreateAttestationsResult> => {
     // Items this actor loads itself (a restored publish record carries the item as plain data)
     const loaded: IItem<any>[] = []
+    // Progress only: a count that can't be read leaves the last one.
+    const reportParts = async (item: { seedLocalId: string }, done: boolean) => {
+      if (!parent) return
+      try {
+        const partsSent = (await recordedPublishParts({ ...context, item })).length
+        parent.send({ type: 'partsSent', partsSent, done })
+      } catch (err) {
+        logger('counting the recorded parts failed: %O', err)
+      }
+    }
     try {
-      return await executeCreateAttestations(context, loaded)
+      return await executeCreateAttestations(context, loaded, reportParts)
     } finally {
       for (const item of loaded) item.unload()
     }
@@ -323,6 +338,7 @@ const heldRoot = (requests: unknown[], seedLocalId: string) =>
 async function executeCreateAttestations(
   context: PublishMachineContext,
   loaded: IItem<any>[],
+  reportParts: (item: { seedLocalId: string }, done: boolean) => Promise<void> = async () => {},
 ): Promise<CreateAttestationsResult> {
     const parts: RecordedPart[] = []
     const { address } = context
@@ -372,10 +388,13 @@ async function executeCreateAttestations(
       const receipt = await waitForPublishReceipt(unrecorded.transactionHash)
       parts.push(await recordPart(context, item, receipt, unrecorded))
       if (heldRoot(unrecorded.requests, item.seedLocalId)) {
+        await reportParts(item, true)
         await findRecordedOffer(unrecorded.attester)
         return finish()
       }
     }
+    // A restored or replacing run reads the parts recorded before it from the rows.
+    await reportParts(item, false)
 
     // Parts recorded under the host's key before this try, from the rows, so a reload between parts
     // goes on from the right key (ADR 0036). The part recorded just above is in them and in `parts`.
@@ -460,7 +479,9 @@ async function executeCreateAttestations(
         attester: attesterAddress,
       }
       parts.push(await recordPart(context, item, receipt, landed))
-      if (heldRoot(part, item.seedLocalId) || isWhole) return finish()
+      const done = heldRoot(part, item.seedLocalId) || isWhole
+      await reportParts(item, done)
+      if (done) return finish()
     }
 }
 

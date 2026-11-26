@@ -227,3 +227,91 @@ describe('useItemPublishStatus across tabs', () => {
     }
   }, TEST_TIMEOUT_MS)
 })
+
+describe('useItemPublishStatus parts progress', () => {
+  afterEach(() => {
+    liveRows = undefined
+    BaseDb.getAppDb = origGetAppDb
+  })
+
+  /** Renders the hook for `seedLocalId` and returns each render's partsSent and expectedParts. */
+  async function watchParts(seedLocalId: string) {
+    const seen: Array<{ partsSent?: number; expectedParts?: number }> = []
+    const Probe = () => {
+      const { partsSent, expectedParts } = useItemPublishStatus(seedLocalId)
+      const last = seen.at(-1)
+      if (!last || last.partsSent !== partsSent || last.expectedParts !== expectedParts) seen.push({ partsSent, expectedParts })
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<Probe />))
+    return { seen, unmount: () => act(async () => root.unmount()) }
+  }
+
+  test("partsSent and expectedParts follow this tab's run as parts record", async () => {
+    await PublishManager.ready()
+    BaseDb.getAppDb = (() => heldDb(Promise.resolve())) as unknown as typeof BaseDb.getAppDb
+    const seedLocalId = 'seed-parts-progress'
+    const steps = [deferred(), deferred(), deferred()]
+    type Parent = { send: (event: { type: 'partsSent'; partsSent: number; done: boolean }) => void }
+    const run = createActor(
+      publishMachine.provide({
+        actors: {
+          authorizing: fromPromise(async () => ({})),
+          // Two parts expected, none recorded yet.
+          checking: fromCallback(({ sendBack }) => {
+            sendBack({
+              type: 'skipArweave',
+              attestationStrategy: 'multiPublish',
+              expectedPublishTransactions: 2,
+              partsSent: 0,
+              expectedParts: 2,
+            })
+          }),
+          // Three parts land: the RPC estimates cut the publish once more than the local one did.
+          createAttestations: fromPromise(async ({ input }: { input: { parent: Parent } }) => {
+            for (const [i, step] of steps.entries()) {
+              await step.promise
+              input.parent.send({ type: 'partsSent', partsSent: i + 1, done: i === steps.length - 1 })
+            }
+            return { easPayload: null, publishedBatch: null }
+          }),
+          revokeRetractedProperties: fromPromise(async () => undefined),
+        } as never,
+      }),
+      { input: { item: { seedLocalId } as never, attestationStrategy: 'multiPublish' } },
+    )
+    run.start()
+    PublishManager.savePublish(seedLocalId, run as never)
+    const { seen, unmount } = await watchParts(seedLocalId)
+    await act(() => waitUntilOrThrow(() => seen.at(-1)?.expectedParts === 2, 'checking to count the parts'))
+    for (const step of steps) await act(async () => step.resolve())
+    await act(() => waitUntilOrThrow(() => run.getSnapshot().status === 'done', 'the run to finish'))
+    expect(seen.filter((s) => s.partsSent !== undefined)).toEqual([
+      { partsSent: 0, expectedParts: 2 },
+      { partsSent: 1, expectedParts: 2 },
+      { partsSent: 2, expectedParts: 3 },
+      { partsSent: 3, expectedParts: 3 },
+    ])
+    await unmount()
+    PublishManager.getService().getSnapshot().context.publishProcesses.delete(seedLocalId)
+  }, TEST_TIMEOUT_MS)
+
+  test('with no run here, they are the ones the in_progress row saved', async () => {
+    await PublishManager.ready()
+    BaseDb.getAppDb = (() => heldDb(Promise.resolve())) as unknown as typeof BaseDb.getAppDb
+    liveRows = [
+      {
+        ...rowIn('creatingAttestations'),
+        persistedSnapshot: JSON.stringify({
+          status: 'active',
+          value: 'creatingAttestations',
+          context: { partsSent: 1, expectedParts: 3 },
+        }),
+      },
+    ]
+    const { seen, unmount } = await watchParts('seed-parts-saved')
+    expect(seen.at(-1)).toEqual({ partsSent: 1, expectedParts: 3 })
+    await unmount()
+  }, TEST_TIMEOUT_MS)
+})

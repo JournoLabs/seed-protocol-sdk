@@ -1,4 +1,4 @@
-import { findPublishAttemptsByNonceKey } from '@seedprotocol/sdk'
+import { findPublishAttemptsByNonceKey, findRecordedPublishParts } from '@seedprotocol/sdk'
 import { AttestationOutcomeUnknownError, PublishNonceKeyError } from '~/errors'
 import type { PublishMachineContext } from '~/types'
 import { publishNonceKey } from './pinnedNonce'
@@ -83,4 +83,20 @@ export async function recordedPartsUnderNonceKey(
     if (rows.length === 0) return parts
     parts.push(...rows)
   }
+}
+
+/**
+ * The recorded `multiPublish` parts of this publish, oldest first: those run `publishRunId` recorded
+ * and, with a host `nonceKey`, the item's parts recorded under it by any run (one that was stopped
+ * or replaced, in this process or an earlier one). Each part once.
+ */
+export async function recordedPublishParts(
+  context: Pick<PublishMachineContext, 'publishRunId' | 'nonceKey'> & { item?: { seedLocalId?: string } },
+): Promise<Awaited<ReturnType<typeof findRecordedPublishParts>>> {
+  const ofRun = context.publishRunId ? await findRecordedPublishParts(context.publishRunId) : []
+  const underKey = (await recordedPartsUnderNonceKey(context)).filter((row) => row.step === 'multiPublish')
+  const seen = new Set<string>()
+  return [...underKey, ...ofRun]
+    .filter((row) => !seen.has(row.id) && seen.add(row.id))
+    .sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0))
 }

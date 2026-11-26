@@ -23,7 +23,7 @@ import { giveUpWaitsMessage, type GiveUpCheck } from './actors/checkGiveUp'
 import {
   PublishMachineStates,
 } from '~/helpers/constants'
-import { getPublishConfig } from '~/config'
+import { getConfigRef, getPublishConfig } from '~/config'
 import { AttestationRecordError } from '~/errors'
 
 
@@ -227,6 +227,8 @@ export const publishMachine = setup({
                 .attestationStrategy,
             expectedPublishTransactions: ({ event }) =>
               (event as { expectedPublishTransactions?: number }).expectedPublishTransactions,
+            partsSent: ({ event }) => (event as { partsSent?: number }).partsSent,
+            expectedParts: ({ event }) => (event as { expectedParts?: number }).expectedParts,
           }),
         },
         skipArweave: [
@@ -252,6 +254,8 @@ export const publishMachine = setup({
                   .attestationStrategy,
               expectedPublishTransactions: ({ event }) =>
                 (event as { expectedPublishTransactions?: number }).expectedPublishTransactions,
+              partsSent: ({ event }) => (event as { partsSent?: number }).partsSent,
+              expectedParts: ({ event }) => (event as { expectedParts?: number }).expectedParts,
             }),
           },
         ],
@@ -435,9 +439,24 @@ export const publishMachine = setup({
       },
     },
     creatingAttestations : {
+      on : {
+        // createAttestations counts the publish's recorded parts as it starts and after each part.
+        partsSent : {
+          actions : assign(( { context, event } ) => {
+            const { partsSent, done } = event as unknown as { partsSent: number; done: boolean }
+            // Every part sent and the item not yet: the estimate was low, so one more at least.
+            const expectedParts =
+              done ? partsSent
+              : context.expectedParts !== undefined && context.expectedParts <= partsSent ? partsSent + 1
+              : context.expectedParts
+            return { partsSent, expectedParts }
+          }),
+        },
+      },
       invoke : {
         src    : 'createAttestations',
-        input  : ( { context, event } ) => ({ context, event } as { context: PublishMachineContext; event: unknown }),
+        input  : ( { context, event, self } ) =>
+          ({ context, event, parent: self } as { context: PublishMachineContext; event: unknown; parent: typeof self }),
         onDone : {
           target : 'revokingRetractedProperties',
           actions : assign({
@@ -626,7 +645,7 @@ export const publishMachine = setup({
       entry: ({ context }: { context: Partial<PublishMachineContext> }) => {
         const batch = context.publishedBatch
         // A restored run's context holds no functions (it was saved as JSON): it calls the config's.
-        const onPublished = context.onPublished ?? getPublishConfig().onPublished
+        const onPublished = context.onPublished ?? getConfigRef()?.onPublished
         if (!onPublished || !batch?.seedUid) return
         const seedLocalId = context.item?.seedLocalId
         if (!seedLocalId) return

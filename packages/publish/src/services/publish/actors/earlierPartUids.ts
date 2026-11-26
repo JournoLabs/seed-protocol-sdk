@@ -2,7 +2,7 @@ import { findRecordedPublishParts } from '@seedprotocol/sdk'
 import debug from 'debug'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { getPublishConfig } from '~/config'
-import { recordedPartsUnderNonceKey } from '~/helpers/nonceKeyParts'
+import { recordedPublishParts } from '~/helpers/nonceKeyParts'
 import type { PublishMachineContext } from '~/types'
 import { attributeMultiPublishReceipt, partAttestationUids, type MultiPublishRequestLike } from './multiPublishReceipt'
 
@@ -56,13 +56,7 @@ export async function earlierPartUids(
   context: Pick<PublishMachineContext, 'publishRunId' | 'nonceKey'> & { item?: { seedLocalId?: string } },
   thisTry: ReadonlySet<string>,
 ): Promise<string[]> {
-  const { publishRunId } = context
-  const ofRun = publishRunId ? await findRecordedPublishParts(publishRunId) : []
-  const underKey = (await recordedPartsUnderNonceKey(context)).filter((row) => row.step === 'multiPublish')
-  const seen = new Set<string>()
-  const rows = [...underKey, ...ofRun]
-    .filter((row) => !seen.has(row.id) && seen.add(row.id))
-    .sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0))
+  const rows = await recordedPublishParts(context)
   const uids: string[] = []
   for (const row of rows) {
     if (thisTry.has(row.id)) continue
