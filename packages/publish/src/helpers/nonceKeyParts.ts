@@ -64,3 +64,23 @@ export async function partsSentUnderNonceKey(
     return parts
   }
 }
+
+/**
+ * The recorded parts of the item's publish under the host's `nonceKey`, part 1 first, whichever run
+ * recorded them: the parts {@link partsSentUnderNonceKey} counts. Empty without a `nonceKey`.
+ */
+export async function recordedPartsUnderNonceKey(
+  context: Pick<PublishMachineContext, 'nonceKey'> & { item?: { seedLocalId?: string } },
+): Promise<Awaited<ReturnType<typeof findPublishAttemptsByNonceKey>>> {
+  const { nonceKey } = context
+  const seedLocalId = context.item?.seedLocalId
+  if (nonceKey === undefined) return []
+  const parts: Awaited<ReturnType<typeof findPublishAttemptsByNonceKey>> = []
+  for (let part = 1; ; part++) {
+    const rows = (await findPublishAttemptsByNonceKey(publishNonceKey(nonceKey, part).toString())).filter(
+      (row) => row.status === 'recorded' && (!seedLocalId || row.seedLocalId === seedLocalId),
+    )
+    if (rows.length === 0) return parts
+    parts.push(...rows)
+  }
+}

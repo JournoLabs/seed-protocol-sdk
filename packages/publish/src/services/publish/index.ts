@@ -625,7 +625,8 @@ export const publishMachine = setup({
     [SUCCESS] : {
       entry: ({ context }: { context: Partial<PublishMachineContext> }) => {
         const batch = context.publishedBatch
-        const onPublished = context.onPublished
+        // A restored run's context holds no functions (it was saved as JSON): it calls the config's.
+        const onPublished = context.onPublished ?? getPublishConfig().onPublished
         if (!onPublished || !batch?.seedUid) return
         const seedLocalId = context.item?.seedLocalId
         if (!seedLocalId) return

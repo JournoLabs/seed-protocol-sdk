@@ -588,7 +588,7 @@ async function finishAttested(
       effectiveRequests.find((r) => r?.localId === item.seedLocalId) ?? effectiveRequests[0]
     // The parts an earlier try of this run recorded come first: this try's parts are only the rest.
     const batchExtraUids: string[] = await earlierPartUids(
-      context.publishRunId,
+      { ...context, item },
       new Set(parts.map((p) => p.attemptId)),
     ).catch((err) => {
       logger('listing the uids of earlier parts failed: %O', err)

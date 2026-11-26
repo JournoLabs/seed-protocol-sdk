@@ -335,7 +335,8 @@ export interface CreatePublishOptions {
   htmlArweaveRefs?: import('@seedprotocol/sdk').HtmlArweaveRefs
   /**
    * Called when this publish run succeeds with the resolved Seed/Version/property UID batch.
-   * Overrides {@link PublishConfig.onPublished} when both are set.
+   * Overrides {@link PublishConfig.onPublished} when both are set. A run restored after a reload or
+   * a restart calls {@link PublishConfig.onPublished}: a function isn't saved with the run.
    */
   onPublished?: import('./services/publishedBy').OnPublishedCallback
   /** Overrides {@link PublishConfig.authorizePublish} for this publish. */

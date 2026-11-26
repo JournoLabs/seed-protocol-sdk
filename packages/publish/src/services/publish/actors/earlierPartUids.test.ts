@@ -18,8 +18,20 @@ const SCHEMA_SEED = h('1')
 const SCHEMA_VERSION = h('2')
 const SCHEMA_TITLE = h('3')
 
-type Row = { id: string; txHash: string | null; attestationUids: string | null; requests: string; attester: string }
+type Row = {
+  id: string
+  txHash: string | null
+  attestationUids: string | null
+  requests: string
+  attester: string
+  seedLocalId?: string
+  status?: string
+  step?: string
+  createdAt?: number
+}
 let rows: Row[] = []
+/** publish_attempts rows by the decimal nonce key they sent under. */
+let rowsByKey = new Map<string, Row[]>()
 const receiptsRead: string[] = []
 const attested = (schemaUID: `0x${string}`, uid: `0x${string}`) => ({
   address: EAS,
@@ -27,7 +39,11 @@ const attested = (schemaUID: `0x${string}`, uid: `0x${string}`) => ({
   data: encodeAbiParameters([{ type: 'bytes32' }], [uid]),
 })
 
-mock.module('@seedprotocol/sdk', () => ({ ...realSdk, findRecordedPublishParts: async () => rows }))
+mock.module('@seedprotocol/sdk', () => ({
+  ...realSdk,
+  findRecordedPublishParts: async () => rows,
+  findPublishAttemptsByNonceKey: async (key: string) => rowsByKey.get(key) ?? [],
+}))
 mock.module('../../../config', () => ({ ...realConfig, getPublishConfig: () => ({ easContractAddress: EAS }) }))
 mock.module('../../../helpers/chainClient', () => ({
   ...realChainClient,
@@ -40,6 +56,11 @@ mock.module('../../../helpers/chainClient', () => ({
 }))
 
 const { earlierPartUids } = await import('./earlierPartUids')
+const { publishNonceKey } = await import('../../../helpers/pinnedNonce')
+
+/** earlierPartUids for run `publishRunId` of item post0001, under `nonceKey` when given. */
+const uidsOf = (publishRunId: string | undefined, thisTry: Set<string>, nonceKey?: string) =>
+  earlierPartUids({ publishRunId, nonceKey, item: { seedLocalId: 'post0001' } }, thisTry)
 
 const sentRequests = JSON.stringify([
   {
@@ -59,7 +80,7 @@ describe('earlierPartUids', () => {
       { id: 'p2', txHash: h('8'), attestationUids: JSON.stringify([h('3')]), requests: sentRequests, attester: ATTESTER },
     ]
     receiptsRead.length = 0
-    expect(await earlierPartUids('run-1', new Set())).toEqual([h('1'), h('2'), h('3')])
+    expect(await uidsOf('run-1', new Set())).toEqual([h('1'), h('2'), h('3')])
     expect(receiptsRead).toEqual([])
   })
 
@@ -68,13 +89,13 @@ describe('earlierPartUids', () => {
       { id: 'p1', txHash: h('7'), attestationUids: JSON.stringify([h('1')]), requests: sentRequests, attester: ATTESTER },
       { id: 'p2', txHash: h('8'), attestationUids: JSON.stringify([h('3')]), requests: sentRequests, attester: ATTESTER },
     ]
-    expect(await earlierPartUids('run-1', new Set(['p2']))).toEqual([h('1')])
+    expect(await uidsOf('run-1', new Set(['p2']))).toEqual([h('1')])
   })
 
   test('a row recorded before the column existed is read from its receipt by tx_hash', async () => {
     rows = [{ id: 'old', txHash: h('7'), attestationUids: null, requests: sentRequests, attester: ATTESTER }]
     receiptsRead.length = 0
-    expect(await earlierPartUids('run-1', new Set())).toEqual([h('a'), h('b'), h('c')])
+    expect(await uidsOf('run-1', new Set())).toEqual([h('a'), h('b'), h('c')])
     expect(receiptsRead).toEqual([h('7')])
   })
 
@@ -83,16 +104,45 @@ describe('earlierPartUids', () => {
       { id: 'p1', txHash: h('7'), attestationUids: JSON.stringify([h('1')]), requests: sentRequests, attester: ATTESTER },
       { id: 'bad', txHash: h('8'), attestationUids: '{not json', requests: sentRequests, attester: ATTESTER },
     ]
-    expect(await earlierPartUids('run-1', new Set())).toEqual([h('1'), h('a'), h('b'), h('c')])
+    expect(await uidsOf('run-1', new Set())).toEqual([h('1'), h('a'), h('b'), h('c')])
   })
 
   test('a row with neither stored uids nor a transaction adds nothing, and does not throw', async () => {
     rows = [{ id: 'old', txHash: null, attestationUids: null, requests: sentRequests, attester: ATTESTER }]
-    expect(await earlierPartUids('run-1', new Set())).toEqual([])
+    expect(await uidsOf('run-1', new Set())).toEqual([])
   })
 
   test('is empty without a run id', async () => {
     rows = [{ id: 'p1', txHash: h('7'), attestationUids: JSON.stringify([h('1')]), requests: sentRequests, attester: ATTESTER }]
-    expect(await earlierPartUids(undefined, new Set())).toEqual([])
+    expect(await uidsOf(undefined, new Set())).toEqual([])
+  })
+
+  test("a host nonceKey's recorded parts count whichever run sent them, each once", async () => {
+    const part = (id: string, uids: string[], createdAt: number, extra: Partial<Row> = {}): Row => ({
+      id,
+      txHash: h('7'),
+      attestationUids: JSON.stringify(uids),
+      requests: sentRequests,
+      attester: ATTESTER,
+      seedLocalId: 'post0001',
+      status: 'recorded',
+      step: 'multiPublish',
+      createdAt,
+      ...extra,
+    })
+    // Part 1 by a run that was stopped, part 2 by this run's earlier try, part 3 by this try.
+    const p1 = part('p1', [h('1')], 1)
+    const p2 = part('p2', [h('2')], 2)
+    const p3 = part('p3', [h('3')], 3)
+    rows = [p2, p3]
+    rowsByKey = new Map([
+      [publishNonceKey('job-1', 1).toString(), [p1, part('other', [h('9')], 1, { seedLocalId: 'another1' })]],
+      [publishNonceKey('job-1', 2).toString(), [p2]],
+      [publishNonceKey('job-1', 3).toString(), [p3]],
+    ])
+    expect(await uidsOf('run-1', new Set(['p3']), 'job-1')).toEqual([h('1'), h('2')])
+    // Without the key only the run's own parts count.
+    expect(await uidsOf('run-1', new Set(['p3']))).toEqual([h('2')])
+    rowsByKey = new Map()
   })
 })
