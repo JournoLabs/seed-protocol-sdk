@@ -15,6 +15,14 @@ type PublishPublicClient = PublicClient
 let _client: PublishPublicClient | null = null
 let _clientKey: string | null = null
 
+function publishRpcTimeoutMs(): number | undefined {
+  try {
+    return getPublishConfig().rpcTimeoutMs
+  } catch {
+    return undefined
+  }
+}
+
 function publishRpcFetchOptions(): { headers: { 'x-secret-key': string } } | undefined {
   try {
     const secret = getPublishConfig().thirdwebSecretKey
@@ -29,9 +37,13 @@ function createPublishPublicClient(): PublishPublicClient {
   const chain = getPublishViemChain()
   const rpcUrl = getPublishRpcUrl()
   const fetchOptions = publishRpcFetchOptions()
+  const timeout = publishRpcTimeoutMs()
   return createPublicClient({
     chain,
-    transport: http(rpcUrl, fetchOptions ? { fetchOptions } : undefined),
+    transport: http(rpcUrl, {
+      ...(fetchOptions && { fetchOptions }),
+      ...(timeout !== undefined && { timeout }),
+    }),
   })
 }
 
@@ -47,7 +59,7 @@ export function getPublishPublicClient(): PublishPublicClient {
   } catch {
     secret = ''
   }
-  const key = `${chain.id}:${rpcUrl}:${secret ? '1' : '0'}:${secret}`
+  const key = `${chain.id}:${rpcUrl}:${secret ? '1' : '0'}:${secret}:${publishRpcTimeoutMs() ?? ''}`
   if (!_client || _clientKey !== key) {
     _clientKey = key
     _client = createPublishPublicClient()

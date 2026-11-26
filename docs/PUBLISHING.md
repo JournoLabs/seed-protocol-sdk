@@ -65,8 +65,10 @@ When using the publish package with `ConnectButton` and its publish flow:
    part is the longest run of leading units whose local gas estimate, with 30% headroom, is under
    `maxPublishGas` and whose calldata is under 120,000 bytes, shortened by bisection until the RPC
    gas estimate from the sending account, with the same headroom, is under the lower of
-   `maxPublishGas` and the block gas limit. When that estimate can't be made the part is sent as
-   it is. A reference from a part to a later one is dropped from the earlier part's request.
+   `maxPublishGas` and the block gas limit. When that estimate can't be made, nothing is sent: the
+   publish fails with `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE`, keeps its uploads, and Retry
+   estimates again. `PublishConfig.rpcTimeoutMs` gives a node that estimates slowly longer than
+   viem's 10 seconds. A reference from a part to a later one is dropped from the earlier part's request.
 
    Once a part is recorded (step 4), its Seeds are published, so the payload is built again from
    the rows: it holds only what is left, and the relation slots of later parts hold the recorded

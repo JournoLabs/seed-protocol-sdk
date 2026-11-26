@@ -1,7 +1,7 @@
 # 0036. A publish too large for one transaction goes out in several, and a new publish replaces a parked one
 
 - **Status:** Accepted
-- **Date:** 2026-11-18
+- **Date:** 2026-11-18, amended 2026-11-26 (an estimate that can't be made)
 - **Scope:** `@seedprotocol/publish` (`createAttestations`, `checking`, reconcile, `PublishManager.createPublish`,
   `startPublish`), `@seedprotocol/sdk` publish payload. Amends [ADR 0030](0030-attestation-sends-are-journaled.md).
 
@@ -79,8 +79,8 @@ published target, so the rebuilt payload doesn't hold it.
 prefix the local estimate and the calldata limit allow. That prefix is then estimated over RPC
 (`estimateGas` from the sending account, the same call `publishGasLimit` makes) with the 30%
 headroom, and shortened one unit at a time, by bisection, until the estimate is under
-`min(maxPublishGas, block gas limit)`. When the RPC estimate can't be made, the part is sent with
-`publishGasLimit`'s fallback gas, as a single transaction is today.
+`min(maxPublishGas, block gas limit)`. When the RPC estimate can't be made, nothing is sent (see the
+amendment below).
 
 `checking` keeps its check before uploads, now on every unit: a graph refuses there when any unit
 alone is over the local estimate or the calldata limit. `checking` also reports how
@@ -191,3 +191,21 @@ run held by another tab; that stays with `publishLockHolder` step 2.
   it started with, so a file edited after the failure would be attested with its old content.
 - **`stopPublish(seedLocalId, { keepUploads: true })`.** The same reuse as the decision, through two
   calls, with the SDK holding uploads between runs that no longer exist.
+
+## Amendment, 2026-11-26: an estimate that can't be made
+
+When the node couldn't estimate a part (a timeout, a rate limit, an error worded its own way), the
+part was taken as fitting and sent with `publishGasLimit`'s fallback: the local estimate with 30%
+headroom, at least 5M. The local estimate left out each attestation's base cost and came to about
+70% of the real one. A 15-seed part sent that way on a forked OP Sepolia reverted after using 15M
+gas: the node's estimate for it was over the 16M ceiling, so only a smaller part could have landed.
+
+Now `estimatePublishGas` throws `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE` instead, on every
+publish, split or not. The attempt is not sent and the run parks with its uploads, so Retry
+estimates again. A higher fallback wouldn't help, since a part that doesn't fit needs cutting, not
+more gas. `PublishConfig.rpcTimeoutMs` gives a slow node longer to answer.
+
+The local estimate also counts 140,000 gas per attestation. It stays under the real cost (97% of it
+for the fork's author units, 95% for the part above), so `assertPublishFits` still refuses only a
+publish that can't fit, and the local cut starts close to where the node's estimate ends it.
+

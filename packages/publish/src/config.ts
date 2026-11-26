@@ -287,6 +287,13 @@ export interface PublishConfig {
    */
   maxPublishGas?: bigint
   /**
+   * How long, in milliseconds, the publish chain client waits for each RPC request before it gives
+   * up (and retries, as viem does). Default viem's 10,000. A publish whose gas estimate times out
+   * on every try fails with `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE` before sending, so raise it
+   * for a node that estimates large publishes slowly.
+   */
+  rpcTimeoutMs?: number
+  /**
    * Most a publish may upload, summed over its files, in bytes. Default 100 MiB; `Infinity` turns
    * the limit off. A larger publish fails with `UploadTooLargeError` before reading any file.
    */
