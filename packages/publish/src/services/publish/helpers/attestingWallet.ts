@@ -22,6 +22,9 @@ export function attestingWallet(context: AttestingContext): PublishWallet | unde
   return undefined
 }
 
+/** How long a restored run waits to be handed to the publish manager before it gives up. */
+const PENDING_HANDOVER_MS = 10_000
+
 /** Resolves on the next change of the addresses the registered wallet publishes as; rejects on abort. */
 function nextPublishAddressChange(signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -63,6 +66,7 @@ export async function walletForAttestation(
   // The state change that started this actor is saved first (subscribe asks once the transition
   // ends), so the manager stops a run it has already recorded.
   await Promise.resolve()
+  const startedAt = Date.now()
   for (;;) {
     if (signal.aborted) throw signal.reason
     const wallet = attestingWallet(context)
@@ -73,6 +77,12 @@ export async function walletForAttestation(
     if (leave === undefined || leave === 'not_held') return undefined
     if (leave === 'pending') {
       // Restored from its row, and not handed to the manager yet (restore or takeover still ending).
+      // A restore that failed partway never hands it over: give up, sending nothing, and park.
+      if (Date.now() - startedAt > PENDING_HANDOVER_MS) {
+        throw new Error(
+          `The publish of ${seedLocalId} was restored but never handed to the publish manager; nothing was sent. Reload to restore it again.`,
+        )
+      }
       await new Promise((resolve) => setTimeout(resolve, 50))
       continue
     }
