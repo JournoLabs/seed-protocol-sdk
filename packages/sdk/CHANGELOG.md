@@ -4,6 +4,7 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+- `publish_processes` gains `error_service` (migration 0034): `@seedprotocol/publish` saves the `url` and `userOpSent` of a `PublishServiceUnreachableError` there as JSON. Rows saved before the migration, and rows for other errors, have null.
 - **Breaking (in effect):** `private: true` on a model defined in code takes effect. `Model.create` dropped it (and `description`) when it created the model's properties, so a private Image, File, Json, Html or ItemStorage Text value published unencrypted. It now publishes encrypted through `encryptPrivateUpload`, or refuses with `PrivateUploadNotEncryptedError` when there is no encryptor. Values a code-defined model published with `private: true` before this release are public on Arweave.
 - **Breaking:** `Model.create` refuses `private: true` on a property whose value isn't uploaded (scalars, Relation, List and Text without ItemStorage), with the message a schema file gets. Such a value would be attested as plaintext.
 - `Property.Image`, `Property.File`, `Property.Json` and `Property.Html` take `{ private: true }`. For ItemStorage Text, spread it: `{ ...Property.Text('ItemStorage', dir, suffix), private: true }`.

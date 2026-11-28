@@ -222,6 +222,46 @@ key. Each part clears its Seeds' co-publish rows as it records. The `createAttes
 (`easPayload`, and `publishedBatch` in the context) holds the parts the finishing try recorded; a
 publish that went on from parts recorded by an earlier try leaves those out.
 
+### A service that doesn't respond
+
+A request in a publish that gets no response at all (the connection fails, is dropped or times out,
+with no HTTP status) throws `PublishServiceUnreachableError` with the original error as `cause`.
+Its `code` says which service:
+
+| `code` | Service | Thrown by |
+| --- | --- | --- |
+| `BUNDLER_UNREACHABLE` | The ERC-4337 bundler | The EIP-7702 and ManagedAccount senders, and a send through a thirdweb account |
+| `RPC_UNREACHABLE` | The publish chain's RPC | The same senders, for the reads a UserOp needs |
+| `UPLOAD_SERVICE_UNREACHABLE` | The upload API's batch route | The Arweave blob store's upload |
+
+`url` is the address that didn't respond, with user info, query values named like a key, secret,
+token, auth or client, and path segments or host labels of 20 or more letters, digits, `-` or `_`
+(API keys, thirdweb client ids) replaced by `REDACTED`. `userOpSent` says whether the bundler had
+taken the UserOp: `false` when the failure came before `eth_sendUserOperation`, so the attempt closes
+as not sent and Retry sends again without a chain read; `true` when it came while waiting for the
+receipt; `undefined` when Seed can't tell. With `true` or `undefined` the attempt stays open, and Retry
+reads the chain before it sends. A service that answers with an error, a 5xx included, keeps the error
+it gave, and a paymaster with no response is `PublishGasError` `SPONSOR_UNREACHABLE` as before.
+
+thirdweb's `sendTransaction` estimates, sends and waits for the receipt in one call, so through a
+thirdweb account `userOpSent` is `undefined`. When that call fails as `fetch` does with no response,
+Seed sends `eth_chainId` once to the chain RPC and then to the bundler
+(`PublishConfig.thirdweb.bundlerUrl`, else thirdweb's for the chain), each with a 5 second limit, and
+codes the first that gets no response. When both answer, the original error is rethrown uncoded. A
+gas estimate the publish chain client can't make stays `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE`.
+
+The run saves `code` as the row's `errorCode`, and `url` and `userOpSent` as JSON in the
+`publish_processes` column `error_service` (`latestRecord.errorService` from `useItemPublishStatus`), so
+a restored run reads the same as a live one. `isPublishServiceUnreachableError(error)` also matches
+the JSON form of the error a restored run holds in `snapshot.context.error`:
+
+```typescript
+const { latestRecord } = useItemPublishStatus(seedLocalId)
+if (latestRecord?.errorCode === 'BUNDLER_UNREACHABLE' && latestRecord.errorService) {
+  const { url, userOpSent } = JSON.parse(latestRecord.errorService) as { url: string; userOpSent?: boolean }
+}
+```
+
 Show `attestationOutcomeUnknown` to the author, since Publishing again is refused until it settles.
 `describePublishRun` gives it `awaitingRetry: true`, `item.publish` rejects, and
 `snapshot.context.error` is an `AttestationOutcomeUnknownError` (code `ATTESTATION_OUTCOME_UNKNOWN`)
