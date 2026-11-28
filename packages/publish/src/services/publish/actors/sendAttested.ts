@@ -11,6 +11,7 @@ import {
   isEip7702ModularAccountPublishError,
   isManagedAccountPublishError,
   isPublishGasError,
+  isPublishServiceUnreachableError,
   PublishNonceKeyError,
   PublishTransactionRevertedError,
 } from '~/errors'
@@ -41,6 +42,8 @@ export function attemptStatusAfterFailedSend(err: unknown): 'notSent' | 'reverte
   if (isNonceTooLowError(err)) return 'notSent'
   // Raised only before the bundler accepted the UserOp.
   if (chain.some(isPublishGasError)) return 'notSent'
+  // A request that got no response before the bundler took the UserOp.
+  if (chain.some((e) => isPublishServiceUnreachableError(e) && e.userOpSent === false)) return 'notSent'
   // Refused before anything was signed.
   if (chain.some((e) => isEip7702ModularAccountPublishError(e) && e.code === 'EIP7702_DELEGATED_ELSEWHERE')) return 'notSent'
   const text = chain

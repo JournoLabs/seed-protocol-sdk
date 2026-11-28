@@ -108,13 +108,13 @@ describe('sendUserOpWithHeadroom', () => {
       },
       waitForUserOperationReceipt: async () => ({ success: true, receipt: { transactionHash: '0x02' as Hash } }),
     } satisfies UserOpClient
-    await sendUserOpWithHeadroom(client, { to: `0x${'1'.repeat(40)}`, data: '0x', nonceKey: 5n }, '0xsender')
+    await sendUserOpWithHeadroom(client, { to: `0x${'1'.repeat(40)}`, data: '0x', nonceKey: 5n }, '0xsender', { bundlerUrl })
     expect(calls.map((c) => c.nonce)).toEqual([5n << 64n, 5n << 64n])
   })
 
   test('sends the estimate with callGasLimit raised by the headroom', async () => {
     const { c, sent } = client()
-    await expect(sendUserOpWithHeadroom(c, { to: TO, data: '0x1234' }, TO)).resolves.toBe(TX_HASH)
+    await expect(sendUserOpWithHeadroom(c, { to: TO, data: '0x1234' }, TO, { bundlerUrl })).resolves.toBe(TX_HASH)
     expect(sent).toHaveLength(1)
     expect(sent[0]).toMatchObject({
       calls: [{ to: TO, data: '0x1234', value: 0n }],
@@ -126,13 +126,13 @@ describe('sendUserOpWithHeadroom', () => {
 
   test('a tx.gas above the raised estimate wins', async () => {
     const { c, sent } = client()
-    await sendUserOpWithHeadroom(c, { to: TO, data: '0x', gas: 500_000n }, TO)
+    await sendUserOpWithHeadroom(c, { to: TO, data: '0x', gas: 500_000n }, TO, { bundlerUrl })
     expect(sent[0]!.callGasLimit).toBe(500_000n)
   })
 
   test('throws when the UserOp fails inside a successful bundle', async () => {
     const { c } = client(false)
-    await expect(sendUserOpWithHeadroom(c, { to: TO, data: '0x' }, TO)).rejects.toMatchObject({
+    await expect(sendUserOpWithHeadroom(c, { to: TO, data: '0x' }, TO, { bundlerUrl })).rejects.toMatchObject({
       code: 'USEROP_FAILED_NO_REASON',
     })
   })

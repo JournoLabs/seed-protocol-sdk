@@ -15,6 +15,8 @@ import { getPublishThirdwebChain } from '../thirdwebChain'
 import { retryNonceTooLow } from '../retryNonceTooLow'
 import { logGas } from '../gasLog'
 import { withNonceSlot } from '../thirdwebNonceSlot'
+import { getConfigRef, resolveThirdwebWalletOptions } from '../../config'
+import { unreachableAfterProbe } from '../serviceUnreachable'
 
 export type FromThirdwebAccountOptions = {
   /**
@@ -105,13 +107,18 @@ export function fromThirdwebAccount(
           account: address,
           error: error instanceof Error ? error.message : String(error),
         })
-        throw error
+        throw (await unreachableAfterProbe(error, { rpcUrl: chain.rpc, bundlerUrl: thirdwebBundlerUrl(chain.id) })) ?? error
       }
       logGas('thirdweb sendTransaction returned', { account: address, transactionHash: result.transactionHash })
       return { transactionHash: result.transactionHash as Hex }
     },
   })
   return { signer, txSender, ...(options?.kind && { kind: options.kind }) }
+}
+
+/** The bundler a thirdweb smart account sends through: `PublishConfig.thirdweb.bundlerUrl`, else thirdweb's for the chain. */
+function thirdwebBundlerUrl(chainId: number): string {
+  return resolveThirdwebWalletOptions(getConfigRef()).bundlerUrl ?? `https://${chainId}.bundler.thirdweb.com/v2`
 }
 
 /**

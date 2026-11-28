@@ -13,6 +13,8 @@ import {
 import { isPublishWallet, type SeedSigner } from '~/helpers/seedSigner'
 import { uploadToTurbo } from '~/services/publish/helpers/uploadToTurbo'
 import { verifyArweaveTransactionsExist } from '~/services/publish/helpers/verifyArweaveTransactionsExist'
+import { PublishServiceUnreachableError } from '~/errors'
+import { redactServiceUrl } from '~/helpers/serviceUnreachable'
 import type { BlobStore, BlobStoreContext, PreparedBlobs } from './types'
 
 const logger = debug('seedProtocol:blobStore:arweave')
@@ -159,12 +161,12 @@ async function send(items: unknown[], ctx: BlobStoreContext): Promise<void> {
     })
   } catch (err) {
     clearTimeout(uploadTimeoutId)
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(
-        `Arweave batch upload timed out after ${BATCH_UPLOAD_TIMEOUT_MS / 1000}s (upload API did not respond). Check uploadApiBaseUrl and network.`,
-      )
-    }
-    throw err
+    // Only the fetch is in this try, so any throw means no response: refused, dropped or timed out.
+    const cause =
+      err instanceof Error && err.name === 'AbortError'
+        ? new Error(`Arweave batch upload got no response in ${BATCH_UPLOAD_TIMEOUT_MS / 1000}s.`, { cause: err })
+        : err
+    throw new PublishServiceUnreachableError('UPLOAD_SERVICE_UNREACHABLE', redactServiceUrl(bundlerUrl), undefined, cause)
   }
   clearTimeout(uploadTimeoutId)
 

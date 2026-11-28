@@ -26,6 +26,11 @@ export interface PublishProcessRecord {
   errorDetails?: string
   /** Stable error code (e.g. `ManagedAccountPublishError.code`) when the failure had one. */
   errorCode?: string
+  /**
+   * For a `PublishServiceUnreachableError`: JSON `{ url, userOpSent? }`, the URL that gave no
+   * response and whether the bundler had taken the UserOp.
+   */
+  errorService?: string
   persistedSnapshot: string
   createdAt?: number
   updatedAt?: number

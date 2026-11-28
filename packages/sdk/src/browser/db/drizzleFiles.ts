@@ -720,6 +720,8 @@ export const migrationSql_0032_add_publish_attempt_entry_point = `ALTER TABLE \`
 
 export const migrationSql_0033_publish_attempt_attestation_uids = `ALTER TABLE \`publish_attempts\` ADD \`attestation_uids\` text;`
 
+export const migrationSql_0034_publish_error_service = `ALTER TABLE \`publish_processes\` ADD \`error_service\` text;`
+
 // Journal JSON file
 export const journalJson = `{
   "version": "7",
@@ -962,6 +964,13 @@ export const journalJson = `{
       "when": 1795610708628,
       "tag": "0033_publish_attempt_attestation_uids",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1795881538200,
+      "tag": "0034_publish_error_service",
+      "breakpoints": true
     }
   ]
 }`
@@ -971,8 +980,8 @@ export const journalJson = `{
 export const snapshotJson = `{
   "version": "6",
   "dialect": "sqlite",
-  "id": "cee75afb-9b6f-467c-9282-378ad39152bc",
-  "prevId": "fe36f4c1-843f-4399-b985-c891e77d89d4",
+  "id": "3fa02e60-d9a0-45ad-b423-fe9dd7918580",
+  "prevId": "cee75afb-9b6f-467c-9282-378ad39152bc",
   "tables": {
     "appState": {
       "name": "appState",
@@ -2296,6 +2305,13 @@ export const snapshotJson = `{
         },
         "error_code": {
           "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "error_service": {
+          "name": "error_service",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

@@ -262,6 +262,67 @@ export class PublishGasError extends Error {
   }
 }
 
+export type PublishServiceUnreachableCode =
+  /** The ERC-4337 bundler that sends the publish UserOp. */
+  | 'BUNDLER_UNREACHABLE'
+  /** The publish chain's RPC. */
+  | 'RPC_UNREACHABLE'
+  /** The Arweave upload API (`uploadApiBaseUrl`). */
+  | 'UPLOAD_SERVICE_UNREACHABLE'
+
+const SERVICE_NAMES: Record<PublishServiceUnreachableCode, string> = {
+  BUNDLER_UNREACHABLE: 'bundler',
+  RPC_UNREACHABLE: 'chain RPC',
+  UPLOAD_SERVICE_UNREACHABLE: 'upload API',
+}
+
+/**
+ * A request in a publish got no response: the connection failed or timed out, with no HTTP status.
+ * `cause` is the error the request threw. A service that answers with an error, a 5xx included,
+ * isn't this error.
+ */
+export class PublishServiceUnreachableError extends Error {
+  constructor(
+    public readonly code: PublishServiceUnreachableCode,
+    /** The URL that gave no response, with credentials, API keys and client ids removed. */
+    public readonly url: string,
+    /**
+     * Whether the bundler had accepted the publish UserOp: `false` when the failure came before
+     * `eth_sendUserOperation`, `true` when it came while waiting for the receipt, `undefined` when
+     * Seed can't tell (no answer to `eth_sendUserOperation`, a send through a thirdweb account, a
+     * request that isn't a UserOp's).
+     */
+    public readonly userOpSent: boolean | undefined,
+    cause: unknown,
+  ) {
+    super(
+      `The ${SERVICE_NAMES[code]} at ${url} didn't respond. ` +
+        (userOpSent === false
+          ? 'The publish UserOp was not sent.'
+          : userOpSent === true
+            ? 'The publish UserOp was sent; a retry checks whether it landed before sending again.'
+            : code === 'UPLOAD_SERVICE_UNREACHABLE'
+              ? 'A retry uploads again.'
+              : 'It may have been sent; a retry checks the chain before sending again.'),
+      { cause },
+    )
+    this.name = 'PublishServiceUnreachableError'
+  }
+}
+
+/** True when `e` is a {@link PublishServiceUnreachableError}, also in its JSON form after a restore. */
+export function isPublishServiceUnreachableError(e: unknown): e is PublishServiceUnreachableError {
+  if (e instanceof PublishServiceUnreachableError) return true
+  if (typeof e !== 'object' || e === null) return false
+  const o = e as { name?: unknown; code?: unknown; url?: unknown }
+  return (
+    o.name === 'PublishServiceUnreachableError' &&
+    typeof o.url === 'string' &&
+    typeof o.code === 'string' &&
+    o.code in SERVICE_NAMES
+  )
+}
+
 /** True when `e` is a {@link PublishGasError}, also across duplicate bundled class identities. */
 export function isPublishGasError(e: unknown): e is PublishGasError {
   if (e instanceof PublishGasError) return true

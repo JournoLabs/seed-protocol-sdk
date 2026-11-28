@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test'
 /** sendAttested: an attempt row around every send, and no send while an earlier one may have landed. */
 const realSdk = await import('@seedprotocol/sdk')
 const realChainClient = await import('../../../helpers/chainClient')
-const { ManagedAccountPublishError, PublishTransactionRevertedError, AttestationAttemptOpenError, PublishGasError, Eip7702ModularAccountPublishError } = await import(
+const { ManagedAccountPublishError, PublishTransactionRevertedError, AttestationAttemptOpenError, PublishGasError, Eip7702ModularAccountPublishError, PublishServiceUnreachableError } = await import(
   '../../../errors'
 )
 
@@ -120,6 +120,22 @@ describe('sendAttested', () => {
     expect(rows[0]!.status).toBe('notSent')
     await sendAttested(attempt())
     expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  test('a bundler with no response before the UserOp went out closes the attempt', async () => {
+    send.mockImplementationOnce(async () => {
+      throw new PublishServiceUnreachableError('BUNDLER_UNREACHABLE', 'http://bundler.test', false, new TypeError('Failed to fetch'))
+    })
+    await expect(sendAttested(attempt())).rejects.toMatchObject({ code: 'BUNDLER_UNREACHABLE' })
+    expect(rows[0]!.status).toBe('notSent')
+  })
+
+  test.each([true, undefined])('a bundler with no response once the UserOp may be out (userOpSent %p) leaves it open', async (userOpSent) => {
+    send.mockImplementationOnce(async () => {
+      throw new PublishServiceUnreachableError('BUNDLER_UNREACHABLE', 'http://bundler.test', userOpSent, new TypeError('Failed to fetch'))
+    })
+    await expect(sendAttested(attempt())).rejects.toMatchObject({ code: 'BUNDLER_UNREACHABLE' })
+    expect(rows[0]!.status).toBe('sending')
   })
 
   test('a send timeout leaves the attempt open: the UserOp can still land', async () => {
