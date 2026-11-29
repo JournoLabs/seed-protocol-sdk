@@ -231,7 +231,7 @@ Its `code` says which service:
 | `code` | Service | Thrown by |
 | --- | --- | --- |
 | `BUNDLER_UNREACHABLE` | The ERC-4337 bundler | The EIP-7702 and ManagedAccount senders, and a send through a thirdweb account |
-| `RPC_UNREACHABLE` | The publish chain's RPC | The same senders, for the reads a UserOp needs |
+| `RPC_UNREACHABLE` | The publish chain's RPC | The same senders, for the reads a UserOp needs, and `waitForPublishReceipt` |
 | `UPLOAD_SERVICE_UNREACHABLE` | The upload API's batch route | The Arweave blob store's upload |
 
 `url` is the address that didn't respond, with user info, query values named like a key, secret,
@@ -242,6 +242,12 @@ as not sent and Retry sends again without a chain read; `true` when it came whil
 receipt; `undefined` when Seed can't tell. With `true` or `undefined` the attempt stays open, and Retry
 reads the chain before it sends. A service that answers with an error, a 5xx included, keeps the error
 it gave, and a paymaster with no response is `PublishGasError` `SPONSOR_UNREACHABLE` as before.
+
+`waitForPublishReceipt`, the wait for a publish transaction's receipt, throws `RPC_UNREACHABLE` with
+`userOpSent` `undefined` once a request to the RPC has gone unanswered for three times
+`PublishConfig.rpcTimeoutMs` (30 seconds at viem's default of 10,000) with no response to any request
+since. A receipt the RPC answers as not found yet keeps the wait going, up to viem's 180 second
+timeout. The transaction may still land, so the attempt stays open and Retry reads the chain first.
 
 thirdweb's `sendTransaction` estimates, sends and waits for the receipt in one call, so through a
 thirdweb account `userOpSent` is `undefined`. When that call fails as `fetch` does with no response,

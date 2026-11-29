@@ -280,6 +280,17 @@ describe('waitForAttemptReceipt', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  test('an RPC that stopped answering leaves the attempt open: the transaction may still land', async () => {
+    const { attemptId } = await sendAttested(attempt())
+    receipt = async () => {
+      throw new PublishServiceUnreachableError('RPC_UNREACHABLE', 'http://rpc.example', undefined, new Error('no response'))
+    }
+    await expect(waitForAttemptReceipt(attemptId, HASH)).rejects.toBeInstanceOf(PublishServiceUnreachableError)
+    expect(rows[0]!.status).toBe('sent')
+    await expect(sendAttested(attempt())).rejects.toBeInstanceOf(AttestationAttemptOpenError)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   test('a revert closes the attempt: nothing was attested', async () => {
     const { attemptId } = await sendAttested(attempt())
     receipt = async () => {
