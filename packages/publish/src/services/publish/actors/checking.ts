@@ -198,7 +198,11 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         // A wallet sending as a ManagedAccount skips the in-app prep that deploys it, and the
         // attestation can't set up an account with no code. Refuse before schemas are registered
         // or anything is uploaded.
-        if (getPublishConfig().useModularExecutor && sendsAsManagedAccount(publishWallet, address.trim())) {
+        if (
+          getPublishConfig().useModularExecutor &&
+          publishWallet.txSender &&
+          sendsAsManagedAccount(publishWallet, address.trim())
+        ) {
           const codeKind = await getAccountCodeKind(address.trim())
           if (codeKind !== 'contract') {
             activePublishProcesses.delete(item.seedLocalId)
