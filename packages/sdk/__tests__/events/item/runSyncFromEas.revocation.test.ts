@@ -569,10 +569,11 @@ describe.sequential('runSyncFromEas: revocations', () => {
   it('does not store a relation target that is a property under a model schema', async () => {
     const { runSyncFromEas } = await import('@/events/item/syncDbWithEas')
     const modelSchemaUid = fakeEas.modelSchema!.id
-    const seed = uid('a1')
-    const version = uid('a2')
-    const otherVersion = uid('a3')
-    const propertyTarget = uid('a4')
+    // UIDs differ from the other sync test files: files run in one browser worker share its DB.
+    const seed = uid('ab')
+    const version = uid('ac')
+    const otherVersion = uid('ad')
+    const propertyTarget = uid('ae')
 
     fakeEas.seeds = [
       attestation(seed, uid('00'), modelSchemaUid, 4_000),
@@ -581,7 +582,7 @@ describe.sequential('runSyncFromEas: revocations', () => {
     ]
     fakeEas.versions = [attestation(version, seed, uid('5b'), 4_001)]
     fakeEas.properties = [
-      property(uid('a5'), version, AUTHOR_SCHEMA_UID, 'author_id', propertyTarget, 4_002),
+      property(uid('af'), version, AUTHOR_SCHEMA_UID, 'author_id', propertyTarget, 4_002),
     ]
     fakeEas.rawRequests = []
     await runSyncFromEas({ addresses: [attester] })
