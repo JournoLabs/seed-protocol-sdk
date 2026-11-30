@@ -1,6 +1,7 @@
 import { getPublishWallet, onPublishAddressChange, publishesAs } from '~/helpers/publishWalletRegistry'
 import { isPublishWallet, type PublishWallet } from '~/helpers/seedSigner'
 import { getPublishManagerRef } from '~/services/publishManager/publishManagerRef'
+import { forgetRestoredRunId } from '~/services/publishManager/actors/restoredRunIds'
 import type { PublishMachineContext } from '../../../types'
 
 type AttestingContext = Pick<PublishMachineContext, 'address' | 'wallet' | 'account' | 'walletFromRegistry'>
@@ -79,6 +80,7 @@ export async function walletForAttestation(
       // Restored from its row, and not handed to the manager yet (restore or takeover still ending).
       // A restore that failed partway never hands it over: give up, sending nothing, and park.
       if (Date.now() - startedAt > PENDING_HANDOVER_MS) {
+        forgetRestoredRunId(context.publishRunId)
         throw new Error(
           `The publish of ${seedLocalId} was restored but never handed to the publish manager; nothing was sent. Reload to restore it again.`,
         )

@@ -38,7 +38,8 @@ import {
   tryHoldPublishLock,
 } from './publishLocks'
 import { setTakeoverTarget, stopWatchingForTakeovers, watchForTakeover } from './takeover'
-import { forgetRestoredRunId, isRestoredRunId, type RestoredRun } from './actors/restoreRun'
+import { type RestoredRun } from './actors/restoreRun'
+import { forgetRestoredRunId, isRestoredRunId } from './actors/restoredRunIds'
 import { settleAttestationAttempt, type AttestationSettleResult } from './settleAttestationAttempt'
 import debug from 'debug'
 
@@ -110,6 +111,18 @@ export const publishManagerMachine = setup({
       if (event.type !== 'RESTORE_FROM_DB_DONE') return
       for (const seedLocalId of event.heldElsewhere ?? []) watchForTakeover(seedLocalId)
     },
+    // The manager holds these runs now, so their attestation step no longer asks about them as restored ones.
+    forgetHandedOverRuns: ({ event }: { event: PublishManagerEvent }) => {
+      const runs =
+        event.type === 'RESTORE_FROM_DB_DONE'
+          ? [...event.publishProcesses.values()]
+          : event.type === 'PUBLISH_TAKEN_OVER'
+            ? [event.publishProcess]
+            : []
+      for (const run of runs) {
+        forgetRestoredRunId((run.getSnapshot() as { context?: { publishRunId?: string } } | undefined)?.context?.publishRunId)
+      }
+    },
     assignTakenOver: assign(({ context, event }: { context: PublishManagerMachineContext; event: PublishManagerEvent }) => {
       if (event.type !== 'PUBLISH_TAKEN_OVER') return {}
       return {
@@ -145,7 +158,7 @@ export const publishManagerMachine = setup({
       on: {
         RESTORE_FROM_DB_DONE: {
           target: 'active',
-          actions: ['assignRestoreFromDb', 'watchHeldElsewhere'],
+          actions: ['assignRestoreFromDb', 'forgetHandedOverRuns', 'watchHeldElsewhere'],
         },
         CREATE_PUBLISH: {
           actions: ['queueCreatePublish'],
@@ -164,10 +177,10 @@ export const publishManagerMachine = setup({
       },
       on: {
         RESTORE_FROM_DB_DONE: {
-          actions: ['assignRestoreFromDb', 'watchHeldElsewhere'],
+          actions: ['assignRestoreFromDb', 'forgetHandedOverRuns', 'watchHeldElsewhere'],
         },
         PUBLISH_TAKEN_OVER: {
-          actions: ['assignTakenOver'],
+          actions: ['assignTakenOver', 'forgetHandedOverRuns'],
         },
         CREATE_PUBLISH: {
           actions: ['createPublish'],

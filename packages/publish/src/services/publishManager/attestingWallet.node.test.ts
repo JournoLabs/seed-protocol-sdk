@@ -61,6 +61,7 @@ const { watchForTakeover } = await import('./takeover')
 const { publishLockHolder, publishLockName, setPublishLockManagerForTests } = await import('./publishLocks')
 const { TEST_TIMEOUT_MS, waitUntilOrThrow } = await import('../../../test-utils/waitUntil')
 const { fakeLockManager } = await import('../../../test-utils/fakeLockManager')
+const { isRestoredRunId } = await import('./actors/restoredRunIds')
 const { clearPublishWallet, getPublishWallet, setPublishWallet } = await import('../../helpers/publishWalletRegistry')
 registered = getPublishWallet
 
@@ -194,6 +195,8 @@ describe('a running publish attests only as the address it runs as', () => {
     await takeOverHere(seed)
     await waitUntilOrThrow(() => sent.get(seed)?.length === 1, 'the first attestation to be sent')
     await waitUntilOrThrow(() => valueOf(seed) === 'attestationFailureRecoverableDirectToEas', 'the run to park')
+    // Handed to the manager, the run is no longer one waiting to be.
+    expect(isRestoredRunId(`run-${seed}`)).toBe(false)
 
     await clearPublishWallet()
     PublishManager.retryAttestations(seed)
@@ -276,4 +279,47 @@ describe('which wallet an attestation sends with', () => {
     void clearPublishWallet()
     expect(attestingWallet({ address: PUBLISHER })).toBeUndefined()
   })
+})
+
+const { walletForAttestation } = await import('../publish/helpers/attestingWallet')
+const { getPublishManagerRef, setPublishManagerRef } = await import('./publishManagerRef')
+
+describe('a restored run the manager does not hold yet', () => {
+  const pendingRun = { address: PUBLISHER, item: { seedLocalId: 'seed-pending' }, publishRunId: 'run-pending' } as never
+
+  /** Answers 'pending', as the manager does for a restored run before restore or takeover hands it over. */
+  async function withPendingManager<T>(run: () => Promise<T>): Promise<T> {
+    const real = getPublishManagerRef()!
+    setPublishManagerRef({ ...real, leaveForWallet: () => 'pending' })
+    try {
+      return await run()
+    } finally {
+      setPublishManagerRef(real)
+    }
+  }
+
+  test('sends with a wallet that publishes as its address once one registers', async () => {
+    await clearPublishWallet()
+    await withPendingManager(async () => {
+      const chosen = walletForAttestation(pendingRun, new AbortController().signal)
+      await settle()
+      useWallet(PUBLISHER)
+      expect(await chosen).toBe(getPublishWallet()!)
+    })
+  }, TEST_TIMEOUT_MS)
+
+  test('gives up, sending nothing, when it is never handed over', async () => {
+    await clearPublishWallet()
+    const { setSystemTime } = await import('bun:test')
+    await withPendingManager(async () => {
+      try {
+        const chosen = walletForAttestation(pendingRun, new AbortController().signal)
+        await settle()
+        setSystemTime(new Date(Date.now() + 11_000))
+        await expect(chosen).rejects.toThrow('never handed to the publish manager')
+      } finally {
+        setSystemTime()
+      }
+    })
+  }, TEST_TIMEOUT_MS)
 })
