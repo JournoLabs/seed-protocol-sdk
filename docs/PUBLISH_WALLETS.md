@@ -133,7 +133,7 @@ Use `setPublishWallet` here, not `useSeedWallet().connect`, which sets `publishe
 
 Without `managedAddress`, the sender uses the account the signer administers through the factory. The factory is `managedAccountFactoryAddress`, or the chain's built-in one.
 
-`ensureExecutorModuleInstalled` does nothing for an undeployed account, and publish doesn't run it on this path, so do the setup before the first publish. The account's admin EOA must send `installSeedExecutor` itself, because the extension rejects it as a self-call. That one transaction goes through the wallet rather than the bundler, so the admin needs gas for it. Once the executor is installed, the call sends nothing.
+`ensureExecutorModuleInstalled` does nothing for an undeployed account, and publish doesn't run it on this path, so do the setup before the first publish. A publish through an undeployed account fails before any upload with `ManagedAccountPublishError` `MANAGED_ACCOUNT_NOT_DEPLOYED`. The account's admin EOA must send `installSeedExecutor` itself, because the extension rejects it as a self-call. That one transaction goes through the wallet rather than the bundler, so the admin needs gas for it. Once the executor is installed, the call sends nothing.
 
 `enrollPublishAutomation` runs the same install when given `admin`. See [PUBLISH_AUTOMATION.md](./PUBLISH_AUTOMATION.md#enroll) for session keys.
 

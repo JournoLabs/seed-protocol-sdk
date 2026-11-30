@@ -27,6 +27,7 @@ import { getSchemaRecord } from '~/helpers/schemaRegistry'
 import { heuristicPublishGas } from '../../publishCost/gasHeuristics'
 import { confirmSelfPayIfSponsorLow } from '../../sponsorStatus/sponsorStatus'
 import { assertSeedDelegateEas, sendsThroughSeedDelegate } from '~/helpers/seedDelegate'
+import { sendsAsManagedAccount } from '~/helpers/seedSigner'
 
 const activePublishProcesses = new Set<string>()
 
@@ -82,6 +83,15 @@ export function directEasRefusal(
         `The publisher ${publisherAddress} has no contract on ${chain}, and the publish wallet doesn't say whether it is an EOA or an undeployed smart account. Build it with fromEip1193Provider or fromEthersWallet, set kind: 'eoa' on the PublishWallet, or set useDirectEas to attest directly anyway.`,
       )
   }
+}
+
+/** A ManagedAccount the publish wallet sends as, with no code on the publish chain. */
+function managedAccountNotDeployed(managedAddress: string): ManagedAccountPublishError {
+  return new ManagedAccountPublishError(
+    `The ManagedAccount ${managedAddress} that the publish wallet sends as is not deployed on ${getPublishChainName()} yet. Its first transaction through createManagedAccountTxSender deploys it; send one, then publish again.`,
+    'MANAGED_ACCOUNT_NOT_DEPLOYED',
+    managedAddress,
+  )
 }
 
 /** The registered session's deploy, when it publishes as this address. */
@@ -183,6 +193,18 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           activePublishProcesses.delete(item.seedLocalId)
           sendBack({ type: 'checkingFailed', error: new LicenseOfferSchemaNotRegisteredError() })
           return
+        }
+
+        // A wallet sending as a ManagedAccount skips the in-app prep that deploys it, and the
+        // attestation can't set up an account with no code. Refuse before schemas are registered
+        // or anything is uploaded.
+        if (getPublishConfig().useModularExecutor && sendsAsManagedAccount(publishWallet, address.trim())) {
+          const codeKind = await getAccountCodeKind(address.trim())
+          if (codeKind !== 'contract') {
+            activePublishProcesses.delete(item.seedLocalId)
+            sendBack({ type: 'checkingFailed', error: managedAccountNotDeployed(address.trim()) })
+            return
+          }
         }
 
         await ensureEasSchemasForItem(item, publishWallet, {
