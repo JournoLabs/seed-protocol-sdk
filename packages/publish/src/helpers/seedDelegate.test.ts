@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
 import type { Address } from 'viem'
+import { baseSepolia } from 'viem/chains'
 import { setConfigRef, type PublishConfig } from '../config'
 import * as chainClient from './chainClient'
 import * as contracts from './contracts'
@@ -88,7 +89,8 @@ describe('sendsThroughSeedDelegate', () => {
   })
 
   test('without a delegate configured it is false, with no RPC read', async () => {
-    setCfg({ seedDelegateAddress: undefined, chain: undefined })
+    // A chain with no entry in SEED_DELEGATE_ADDRESSES.
+    setCfg({ seedDelegateAddress: undefined, chain: baseSepolia })
     code = designator(DELEGATE)
     expect(await sendsThroughSeedDelegate(EOA, seedSender)).toBe(false)
     expect(codeReads).toBe(0)
