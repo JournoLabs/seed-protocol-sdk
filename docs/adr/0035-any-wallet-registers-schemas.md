@@ -45,6 +45,10 @@ key, which may call only the executor module.
 - Reads that filter attestations by schema name can return attestations under an unrelated schema
   that shares the name. Those reads should filter by schema UID, or by attester where the UID
   isn't known in advance. Moving the remaining name-based reads is follow-up work.
+- A model's schema UID isn't enough to find its seeds. A single Relation, Image, File or Html
+  property is published under `bytes32 <key>` (ADR 0008 §3), so an `author` property and an
+  `Author` model share one UID. A seed is an attestation under its model's schema UID with `refUID`
+  zero; every publish path gives a property its Version as `refUID`. Seed reads filter on both.
 
 ## Alternatives considered
 

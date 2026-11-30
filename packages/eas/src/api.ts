@@ -4,6 +4,7 @@ import { indexerUid } from './indexerUid.js'
 import { pickLatestPropertyAttestationsByRefAndSchema } from './easPropertyCanonical.js'
 import { keepAttestationsFromRefAttester } from './easRefAttester.js'
 import { withExcludeRevokedFilter } from './easRevokedFilter.js'
+import { isSeedAttestation, SEED_REF_FILTER } from './seedAttestation.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
 import { getEasEndpoint } from './easEndpoint.js'
@@ -137,6 +138,10 @@ export const getCanonicalItemPropertiesFromEas = async ({
   return pickLatestPropertyAttestationsByRefAndSchema(trustedProperties)
 }
 
+/**
+ * Seeds under any of `schemaUids` attested by one of `addresses`: attestations with refUID zero,
+ * so a property that shares a model's schema UID isn't returned ({@link SEED_REF_FILTER}).
+ */
 export const getSeedsFromSchemaUids = async ({
   schemaUids,
   addresses,
@@ -154,6 +159,7 @@ export const getSeedsFromSchemaUids = async ({
     schemaId: {
       in: schemaUids,
     },
+    ...SEED_REF_FILTER,
   }
 
   if (excludeRevoked) {
@@ -181,7 +187,9 @@ export const getSeedsFromSchemaUids = async ({
 
 /**
  * Seeds of the model `schemaName`, newest first, revoked ones left out: attestations under
- * `bytes32 <easName(schemaName)>` with the zero resolver, revocable (ADR 0008, ADR 0035). Each seed's
+ * `bytes32 <easName(schemaName)>` with the zero resolver, revocable (ADR 0008, ADR 0035), with refUID
+ * zero. A same-named single Relation, Image, File or Html property shares that schema UID but always
+ * has a refUID, so it isn't returned ({@link SEED_REF_FILTER}). Each seed's
  * `schema.schemaNames` is that EAS name. Names attested onto schemas aren't consulted. With `uidPrefix`,
  * only seeds whose UID starts with it; easscan matches it case-sensitively, so pass it lowercase
  * with `0x`. With `attesters`, only seeds attested by one of them, in any case; values that
@@ -204,6 +212,7 @@ export const getSeedsBySchemaName = async (
       ...(uidPrefix !== undefined ? { id: { startsWith: uidPrefix } } : {}),
       ...(attesters ? { attester: { in: attesters } } : {}),
       schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) },
+      ...SEED_REF_FILTER,
     }),
     take: limit,
     skip: skipVal,
@@ -294,6 +303,7 @@ export const getSchemaNamesBySchemaUids = async (
 /**
  * Seed attestations whose UID is in `uids`, newest first, with `schema.schemaNames` attached from
  * their `schemaId` (the seeds themselves are fetched without that join, which is slow on easscan).
+ * A UID whose attestation has a refUID isn't a seed and is left out ({@link isSeedAttestation}).
  */
 export const getSeedsByUidsFromEas = async ({
   uids,
@@ -313,7 +323,8 @@ export const getSeedsByUidsFromEas = async ({
     queryFn: async () => easClient.request(GET_SEEDS_LEAN, { where, take: uids.length, skip: 0 }),
   })) as { itemSeeds: Attestation[] }
 
-  return withSeedSchemaNames(itemSeeds ?? [])
+  // By UID, so a property's UID could be asked for: it isn't a seed.
+  return withSeedSchemaNames((itemSeeds ?? []).filter(isSeedAttestation))
 }
 
 /**
