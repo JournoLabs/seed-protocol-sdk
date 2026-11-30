@@ -3,6 +3,7 @@ import type { PublishMachineContext } from '../../../types'
 import type { ArweaveTransactionInfo } from '../../../types'
 import type { PublishUpload, UnrecordedAttestation } from '../../../types'
 import { findOpenPublishAttempts, type IItem } from '@seedprotocol/sdk'
+import { attestedNothing } from './multiPublishReceipt'
 import { recordMultiPublishReceipt } from './recordMultiPublishReceipt'
 import { recordedLicenseOfferUid } from './recordedLicenseOffer'
 import { earlierPartUids } from './earlierPartUids'
@@ -15,7 +16,7 @@ import {
   assertExecutorModuleReadyForAccount,
   simulateCallFromAccount,
 } from '~/helpers/executorModuleReadiness'
-import { AttestationRecordError, ManagedAccountPublishError } from '~/errors'
+import { AttestationRecordError, ManagedAccountPublishError, MultiPublishAttestedNothingError } from '~/errors'
 import { explainUserOpError } from '~/helpers/describeRevert'
 import { estimatePublishGas, publishGasCeiling, publishGasLimit, type PublishGasEstimate } from '~/helpers/publishGas'
 import { fitPublishPart, partRequests, publishUnits } from '~/helpers/publishParts'
@@ -162,6 +163,11 @@ export async function resolveMultiPublishSender(source: {
   attesterAddress: string
   /** The gas `requests` need on this route, with headroom; `undefined` when it can't be estimated. */
   estimateMultiPublish: (requests: MultiPublishRequest[]) => Promise<PublishGasEstimate>
+  /**
+   * Throws `MultiPublishAttestedNothingError` when a successful receipt holds no attestation from
+   * the attester. Set on the Seed delegate route only, whose fallback accepts any call.
+   */
+  checkReceipt?: (receipt: TransactionReceipt, requests: MultiPublishRequest[]) => void
 }> {
   const { address } = source
   const { modularAccountModuleContract, useModularExecutor, seedDelegateAddress } = getPublishConfig()
@@ -304,6 +310,15 @@ export async function resolveMultiPublishSender(source: {
     sendMultiPublish: sendPublishTx,
     attesterAddress: routing.attesterAddress,
     estimateMultiPublish: (requests) => estimatePublishGas(from, encode(requests), { codeOverride }),
+    ...(delegate && {
+      checkReceipt: (receipt: TransactionReceipt, requests: MultiPublishRequest[]) => {
+        const attester = routing.attesterAddress
+        const { easContractAddress } = getPublishConfig()
+        if (attestedNothing({ receipt, requests, easContractAddress, attester })) {
+          throw new MultiPublishAttestedNothingError(receipt.transactionHash, receipt, attester)
+        }
+      },
+    }),
   }
 }
 
@@ -425,7 +440,7 @@ async function executeCreateAttestations(
 
     await getBlobStore().assertStored(uploadDataWithTxIds.map((u) => u.txId))
 
-    const { sendMultiPublish, attesterAddress, estimateMultiPublish } = await resolveMultiPublishSender({
+    const { sendMultiPublish, attesterAddress, estimateMultiPublish, checkReceipt } = await resolveMultiPublishSender({
       address: address as Address,
       wallet: context.wallet,
       account: context.account,
@@ -467,7 +482,11 @@ async function executeCreateAttestations(
       // Reconcile's resume names the first send only.
       resumeAttemptId = undefined
 
-      const receipt = await waitForAttemptReceipt(result.attemptId, result.transactionHash)
+      const receipt = await waitForAttemptReceipt(
+        result.attemptId,
+        result.transactionHash,
+        checkReceipt && ((r) => checkReceipt(r, part)),
+      )
       if (!receipt) {
         throw new Error('Failed to send transaction')
       }

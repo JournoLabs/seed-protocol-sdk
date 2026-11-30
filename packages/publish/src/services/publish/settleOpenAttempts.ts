@@ -3,6 +3,7 @@ import debug from 'debug'
 import type { Address, Hex } from 'viem'
 import { AttestationOutcomeUnknownError, PublishTransactionRevertedError, type AttestationUnknownReason } from '~/errors'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
+import { getPublishConfig } from '~/config'
 import { findPinnedUserOp, readNonceSequence } from '~/helpers/pinnedNonce'
 import type { UnrecordedAttestation } from '../../types'
 import {
@@ -10,6 +11,7 @@ import {
   type DirectAttestationStep,
   type DirectAttestationTarget,
 } from './actors/recordDirectAttestation'
+import { attestedNothing, type MultiPublishRequestLike } from './actors/multiPublishReceipt'
 import { recordMultiPublishReceipt, recordRelatedSeedUid } from './actors/recordMultiPublishReceipt'
 
 const logger = debug('seedProtocol:services:publish:settleOpenAttempts')
@@ -109,6 +111,20 @@ export async function settleOpenAttempts({
           attestationCreatedAtMs: attestationMs,
         })
       }
+      continue
+    }
+
+    // A successful multiPublish always attests. With no attestation from the attester the call never
+    // ran (the Seed delegate's fallback accepts any call), so the attempt is closed as a revert is.
+    if (
+      attestedNothing({
+        receipt,
+        requests: JSON.parse(attempt.requests) as MultiPublishRequestLike[],
+        easContractAddress: getPublishConfig().easContractAddress,
+        attester: attempt.attester,
+      })
+    ) {
+      await updatePublishAttempt(attempt.id, { status: 'reverted' })
       continue
     }
 

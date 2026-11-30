@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test'
 /** sendAttested: an attempt row around every send, and no send while an earlier one may have landed. */
 const realSdk = await import('@seedprotocol/sdk')
 const realChainClient = await import('../../../helpers/chainClient')
-const { ManagedAccountPublishError, PublishTransactionRevertedError, AttestationAttemptOpenError, PublishGasError, Eip7702ModularAccountPublishError, PublishServiceUnreachableError } = await import(
+const { ManagedAccountPublishError, PublishTransactionRevertedError, MultiPublishAttestedNothingError, AttestationAttemptOpenError, PublishGasError, Eip7702ModularAccountPublishError, PublishServiceUnreachableError } = await import(
   '../../../errors'
 )
 
@@ -289,6 +289,21 @@ describe('waitForAttemptReceipt', () => {
     expect(rows[0]!.status).toBe('sent')
     await expect(sendAttested(attempt())).rejects.toBeInstanceOf(AttestationAttemptOpenError)
     expect(send).toHaveBeenCalledTimes(1)
+  })
+
+  test('a receipt the check finds attested nothing closes the attempt, so a retry sends again', async () => {
+    const { attemptId } = await sendAttested(attempt())
+    const checked: unknown[] = []
+    await expect(
+      waitForAttemptReceipt(attemptId, HASH, (r) => {
+        checked.push(r)
+        throw new MultiPublishAttestedNothingError(HASH, r, SENDER)
+      }),
+    ).rejects.toBeInstanceOf(MultiPublishAttestedNothingError)
+    expect(checked).toEqual([{ status: 'success' }])
+    expect(rows[0]!.status).toBe('reverted')
+    await sendAttested(attempt())
+    expect(send).toHaveBeenCalledTimes(2)
   })
 
   test('a revert closes the attempt: nothing was attested', async () => {

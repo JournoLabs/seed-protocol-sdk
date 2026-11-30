@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { encodeAbiParameters, encodeEventTopics, zeroAddress } from 'viem'
+import { easAbi } from '../../../helpers/abi/eas'
+import { getPublishConfig, setConfigRef } from '../../../config'
 
 /** reconcileAttestations: what an open attempt means for a retry or a restored publish. */
 const realSdk = await import('@seedprotocol/sdk')
@@ -18,7 +21,25 @@ mock.module('@seedprotocol/sdk', () => ({
   updatePublishAttempt,
 }))
 
-let receipt: () => Promise<unknown> = async () => ({ status: 'success' })
+setConfigRef({ uploadApiBaseUrl: 'https://upload.test' })
+afterAll(() => setConfigRef(null))
+
+/** A receipt with the attester's Seed attestation on the configured EAS. */
+const landedReceipt = (attester = `0x${'b'.repeat(40)}` as `0x${string}`) => ({
+  status: 'success',
+  logs: [
+    {
+      address: getPublishConfig().easContractAddress,
+      topics: encodeEventTopics({
+        abi: easAbi,
+        eventName: 'Attested',
+        args: { recipient: zeroAddress, attester, schemaUID: `0x${'1'.repeat(64)}` },
+      }),
+      data: encodeAbiParameters([{ type: 'bytes32' }], [`0x${'c'.repeat(64)}`]),
+    },
+  ],
+})
+let receipt: () => Promise<unknown> = async () => landedReceipt()
 mock.module('../../../helpers/chainClient', () => ({
   ...realChainClient,
   waitForPublishReceipt: () => receipt(),
@@ -77,7 +98,7 @@ const reconcile = (context: Record<string, unknown> = {}) => {
 
 beforeEach(() => {
   rows = []
-  receipt = async () => ({ status: 'success' })
+  receipt = async () => landedReceipt()
   sequence = async () => 0n
   userOp = async () => undefined
   recordMultiPublishReceipt.mockClear()
@@ -113,6 +134,14 @@ describe('reconcileAttestations', () => {
     }
     expect(await reconcile()).toEqual({ outcome: 'send' })
     expect(rows[0]!.status).toBe('reverted')
+  })
+
+  test('a landed multiPublish with no attestation from the attester closes like a revert', async () => {
+    rows = [row({ publishRunId: 'run0' })]
+    receipt = async () => landedReceipt(`0x${'d'.repeat(40)}`)
+    expect(await reconcile()).toEqual({ outcome: 'send' })
+    expect(rows[0]!.status).toBe('reverted')
+    expect(recordMultiPublishReceipt).not.toHaveBeenCalled()
   })
 
   test('no receipt: unknown, and the attempt stays open', async () => {

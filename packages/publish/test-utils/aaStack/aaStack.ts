@@ -13,13 +13,16 @@ import {
 import { privateKeyToAccount } from 'viem/accounts'
 import { entryPoint06Address, entryPoint08Address } from 'viem/account-abstraction'
 import { optimismSepolia } from 'viem/chains'
+import { SEED_DELEGATE_ADDRESSES } from '../../src/helpers/constants'
 import { ACCEPT_ALL_PAYMASTER_BYTECODE } from './acceptAllPaymaster'
+import { SEED_DELEGATE_ABI, SEED_DELEGATE_BYTECODE } from './seedDelegate'
 import { startRecordedRpc, type RecordedRpc } from './recordedRpc'
 
 /** OP Sepolia block the fork is pinned to. Changing it means recording the fixture again. */
 export const AA_STACK_FORK_BLOCK = 51084622
 const UPSTREAM = 'https://sepolia.optimism.io'
 const FIXTURE = join(import.meta.dir, 'opSepoliaFork.json')
+const EAS = '0x4200000000000000000000000000000000000021' as Address
 
 // Anvil's default dev keys: the bundler's executor and utility keys, and the paymaster's deployer.
 const BUNDLER_EXECUTOR_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'
@@ -48,6 +51,11 @@ export type AaStack = {
   /** ERC-7677 service for the accept-all paymaster. */
   paymasterUrl: string
   paymaster: Address
+  /**
+   * `SeedPublisher7702` at its OP Sepolia address (`SEED_DELEGATE_ADDRESSES`), on the fork's EAS. The
+   * fork block is before the real deploy, so the stack deploys it and copies the code there.
+   */
+  seedDelegate: Address
   sentUserOps: Record<string, unknown>[]
   /** The bundler's `eth_estimateUserOperationGas` answers, in order. */
   gasEstimates: Record<string, unknown>[]
@@ -189,6 +197,19 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
       bytecode: ACCEPT_ALL_PAYMASTER_BYTECODE,
     })
     const paymaster = (await publicClient.waitForTransactionReceipt({ hash: deployHash })).contractAddress!
+
+    const delegateHash = await deployer.deployContract({
+      abi: SEED_DELEGATE_ABI,
+      bytecode: SEED_DELEGATE_BYTECODE,
+      args: [EAS],
+    })
+    const deployedDelegate = (await publicClient.waitForTransactionReceipt({ hash: delegateHash })).contractAddress!
+    const seedDelegate = SEED_DELEGATE_ADDRESSES[optimismSepolia.id]!
+    await publicClient.request({
+      method: 'anvil_setCode' as never,
+      params: [seedDelegate, await publicClient.getCode({ address: deployedDelegate })] as never,
+    })
+
     for (const entryPoint of paymasterDepositWei > 0n ? [entryPoint06Address, entryPoint08Address] : []) {
       const hash = await deployer.writeContract({
         address: entryPoint,
@@ -248,6 +269,7 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
       bundlerUrl: `http://127.0.0.1:${bundlerProxy.port}`,
       paymasterUrl: `http://127.0.0.1:${paymasterService.port}`,
       paymaster,
+      seedDelegate,
       sentUserOps,
       gasEstimates,
       paymasterCalls,

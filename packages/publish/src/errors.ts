@@ -115,6 +115,28 @@ export class PublishTransactionRevertedError extends Error {
 }
 
 /**
+ * A `multiPublish` sent to an EOA on the Seed delegate (ADR 0040) whose transaction succeeded with no
+ * `Attested` event from the account. The delegate inherits `Simple7702Account`'s payable fallback,
+ * so a call it doesn't route lands and does nothing. Nothing was attested, so the attempt is closed
+ * as reverted and a retry sends again.
+ */
+export class MultiPublishAttestedNothingError extends PublishTransactionRevertedError {
+  readonly code = 'MULTI_PUBLISH_ATTESTED_NOTHING' as const
+
+  constructor(
+    transactionHash: string,
+    receipt: unknown,
+    public readonly attester: string,
+  ) {
+    super(transactionHash, receipt)
+    this.message =
+      `Transaction ${transactionHash} succeeded, but EAS recorded no attestation from ${attester}: ` +
+      'the account did not run multiPublish. Nothing was attested; a retry sends again.'
+    this.name = 'MultiPublishAttestedNothingError'
+  }
+}
+
+/**
  * Thrown instead of sending when an earlier attempt covering these seeds is still open: its
  * transaction may have landed, so a send could attest them twice. Nothing was sent.
  */

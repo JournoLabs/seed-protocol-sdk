@@ -5,7 +5,7 @@ import {
   type PublishAttemptStatus,
 } from '@seedprotocol/sdk'
 import debug from 'debug'
-import type { Address, Hex } from 'viem'
+import type { Address, Hex, TransactionReceipt } from 'viem'
 import {
   AttestationAttemptOpenError,
   isEip7702ModularAccountPublishError,
@@ -195,10 +195,19 @@ async function updatePublishAttemptPin(attemptId: string) {
   })
 }
 
-/** Waits for a sent attempt's receipt. A lost receipt leaves the attempt open: it may still land. */
-export async function waitForAttemptReceipt(attemptId: string, transactionHash: Hex) {
+/**
+ * Waits for a sent attempt's receipt. A lost receipt leaves the attempt open: it may still land.
+ * `check` runs on a successful receipt before the attempt moves to landed; a
+ * `PublishTransactionRevertedError` from it closes the attempt as reverted, as a revert does.
+ */
+export async function waitForAttemptReceipt(
+  attemptId: string,
+  transactionHash: Hex,
+  check?: (receipt: TransactionReceipt) => void,
+) {
   try {
     const receipt = await waitForPublishReceipt(transactionHash)
+    check?.(receipt)
     await moveAttempt(attemptId, 'landed')
     return receipt
   } catch (err) {
