@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, mock, test } from 'bun:test'
+import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { encodeAbiParameters, encodeEventTopics, zeroAddress } from 'viem'
+import { easAbi } from '../../helpers/abi/eas'
+import { getPublishConfig, setConfigRef } from '../../config'
 
 /** settleAttestationAttempt: an open attempt settled from the chain with no run waiting on it. */
 const realSdk = await import('@seedprotocol/sdk')
@@ -26,10 +29,29 @@ const updatePublishAttempt = mock(async (id: string, update: Partial<Row>) => {
 })
 mock.module('@seedprotocol/sdk', () => ({ ...realSdk, findOpenPublishAttempts, updatePublishAttempt }))
 
+setConfigRef({ uploadApiBaseUrl: 'https://upload.test' })
+afterAll(() => setConfigRef(null))
+
+/** A landed multiPublish: one Seed attestation from the attester on the configured EAS. */
+const landedReceipt = () => ({
+  status: 'success',
+  logs: [
+    {
+      address: getPublishConfig().easContractAddress,
+      topics: encodeEventTopics({
+        abi: easAbi,
+        eventName: 'Attested',
+        args: { recipient: zeroAddress, attester: `0x${'b'.repeat(40)}`, schemaUID: `0x${'1'.repeat(64)}` },
+      }),
+      data: encodeAbiParameters([{ type: 'bytes32' }], [`0x${'c'.repeat(64)}`]),
+    },
+  ],
+})
+
 let receipts: Record<string, () => Promise<unknown>> = {}
 mock.module('../../helpers/chainClient', () => ({
   ...realChainClient,
-  waitForPublishReceipt: (hash: string) => (receipts[hash] ?? (async () => ({ status: 'success' })))(),
+  waitForPublishReceipt: (hash: string) => (receipts[hash] ?? (async () => landedReceipt()))(),
 }))
 
 let sequence: () => Promise<bigint> = async () => 0n
