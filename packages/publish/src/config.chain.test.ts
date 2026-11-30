@@ -88,6 +88,11 @@ describe('publish chain resolution', () => {
     }
   })
 
+  test('OP Sepolia defaults to the deployed Seed delegate', () => {
+    setCfg({})
+    expect(getPublishConfig().seedDelegateAddress).toBe('0x0524B7cf7619224E054A29F334b33D8F3CB37970')
+  })
+
   test('an explicit seedDelegateAddress wins', () => {
     const explicit = '0x00000000000000000000000000000000000000df'
     delegateTable[baseSepolia.id] = '0x00000000000000000000000000000000000000de'

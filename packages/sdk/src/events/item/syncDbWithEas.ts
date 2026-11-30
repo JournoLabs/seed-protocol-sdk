@@ -37,7 +37,7 @@ import {
   generateId,
 } from '@/helpers'
 import { modelPropertiesToObject } from '@/helpers/model'
-import { GET_SEEDS, withSeedSchemaNames } from '@seedprotocol/eas'
+import { GET_SEEDS, isSeedAttestation, withSeedSchemaNames } from '@seedprotocol/eas'
 import {
   getAllAddressesFromDb,
   getItemStoragePropertiesForModel,
@@ -1162,8 +1162,9 @@ const getRelatedSeedsAndVersions = async (state: SyncRunState, signal?: AbortSig
     signal,
   )
   // Model names from each schema's definition, not from names attested onto it (ADR 0035). An
-  // attestation that isn't under a Seed model schema gets none, and isn't a seed to store.
-  const itemSeeds = (await abortable(withSeedSchemaNames(fetched), signal)).filter(
+  // attestation that isn't under a Seed model schema gets none, and isn't a seed to store. Nor is
+  // one with a refUID: a property can share a model's schema UID (`bytes32 author`), a seed can't.
+  const itemSeeds = (await abortable(withSeedSchemaNames(fetched.filter(isSeedAttestation)), signal)).filter(
     (seed) => (seed.schema?.schemaNames?.length ?? 0) > 0,
   )
 

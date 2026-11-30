@@ -37,10 +37,8 @@ let txCount = 0
 /** Set to the EntryPoint when the publish wallet's sender pins its nonce. */
 let pinsNonceOn: string | undefined
 
-/** eth_estimateGas: no estimate unless a test says otherwise, so the local cut stands. */
-const estimateGas = mock(async (_args: { data: string }): Promise<bigint> => {
-  throw new Error('fetch failed')
-})
+/** eth_estimateGas: well under the ceiling unless a test says otherwise, so the local cut stands. */
+const estimateGas = mock(async (_args: { data: string }): Promise<bigint> => 1_000_000n)
 const sendTransaction = mock(async (_tx: unknown) => ({ transactionHash: `0x${(++txCount).toString(16).padStart(64, '0')}` }))
 /** publish_attempts as far as these tests need it: the run of each attempt and whether it recorded. */
 let attemptRows: Array<{
@@ -215,12 +213,10 @@ beforeEach(() => {
   openAttempts = []
   spentKeys = new Set()
   txCount = 0
-  // Forces a split at small sizes: four new author seeds fit (1.94M with headroom), the Post doesn't.
-  publishConfig = { maxPublishGas: 2_000_000n }
+  // Forces a split at small sizes: four new author seeds fit (2.67M with headroom), the Post doesn't (3.48M).
+  publishConfig = { maxPublishGas: 2_700_000n }
   estimateGas.mockReset()
-  estimateGas.mockImplementation(async () => {
-    throw new Error('fetch failed')
-  })
+  estimateGas.mockImplementation(async () => 1_000_000n)
   sendTransaction.mockClear()
   sendTransaction.mockImplementation(async () => ({ transactionHash: `0x${(++txCount).toString(16).padStart(64, '0')}` }))
   claimPublishAttempt.mockClear()
@@ -272,6 +268,17 @@ describe('createAttestations: a publish over one transaction', () => {
     })
     await run()
     expect(sends()).toEqual([PART_1_AUTHORS, [POST]])
+  })
+
+  // PermaPress, split unread estimate: a part whose estimate timed out went out at its local floor and reverted.
+  test('a part whose gas estimate cannot be read sends nothing', async () => {
+    estimateGas.mockImplementation(async () => {
+      throw new Error('The request took too long to respond.')
+    })
+    const err = await run().catch((e: unknown) => e)
+    expect(err).toMatchObject({ code: 'GAS_ESTIMATE_UNAVAILABLE' })
+    expect(sendTransaction).not.toHaveBeenCalled()
+    expect(claimPublishAttempt).not.toHaveBeenCalled()
   })
 
   test('a landed part found by reconcile is recorded, then the rest is sent', async () => {

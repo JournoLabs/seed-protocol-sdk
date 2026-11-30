@@ -3,7 +3,7 @@ import { createPaymasterClient, entryPoint06Address } from 'viem/account-abstrac
 import { createSmartAccountClient } from 'permissionless'
 import { toThirdwebSmartAccount } from 'permissionless/accounts'
 import { requireManagedAccountFactoryAddress } from '../../config'
-import { isManagedAccountPublishError } from '../../errors'
+import { isManagedAccountPublishError, PublishServiceUnreachableError } from '../../errors'
 import { getPublishRpcUrl, getPublishViemChain } from '../chainConfig'
 import { brandTxSender, type SeedSigner, type SeedTxSender } from '../seedSigner'
 import { seedSignerToLocalAccount } from './permissionlessTxSender'
@@ -49,7 +49,8 @@ export async function createManagedAccountTxSender(
 ): Promise<SeedTxSender> {
   const { signer, bundlerUrl, sponsored = true } = options
   const chain = getPublishViemChain()
-  const publicClient = createPublicClient({ chain, transport: http(getPublishRpcUrl()) })
+  const rpcUrl = getPublishRpcUrl()
+  const publicClient = createPublicClient({ chain, transport: http(rpcUrl) })
 
   const account = await toThirdwebSmartAccount({
     client: publicClient,
@@ -80,9 +81,10 @@ export async function createManagedAccountTxSender(
     gas: sponsored ? { payer: 'sponsored', sponsor: 'paymaster' } : { payer: 'user' },
     sendTransaction: async (tx) => {
       try {
-        return { transactionHash: await sendUserOpWithHeadroom(client, tx, address) }
+        const services = { bundlerUrl, rpcUrl, ...(sponsored && { paymasterUrl: options.paymasterUrl ?? bundlerUrl }) }
+        return { transactionHash: await sendUserOpWithHeadroom(client, tx, address, services) }
       } catch (err) {
-        if (isManagedAccountPublishError(err)) throw err
+        if (isManagedAccountPublishError(err) || err instanceof PublishServiceUnreachableError) throw err
         const msg = err instanceof Error ? err.message : String(err)
         throw new Error(
           `@seedprotocol/publish: ManagedAccount UserOp from ${address} failed (${msg}). Check that bundlerUrl and paymasterUrl support EntryPoint v0.6 on ${chain.name}.`,

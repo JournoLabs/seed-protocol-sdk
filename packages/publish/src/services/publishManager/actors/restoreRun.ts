@@ -112,6 +112,12 @@ export async function startRestoredRun(
 
   // Item is an SDK class instance; persistence loses getters. Also strip mistaken XState actor stubs on item.
   patchPublishContextItemForRestore(parsed, seedLocalId, record)
+  // An invoked actor restarts from the input it was saved with, so its item needs the same patch:
+  // a run saved while preparing its uploads reads them for that item.
+  for (const child of Object.values(parsed.children ?? {})) {
+    const input = (child as { snapshot?: { input?: { context?: Record<string, unknown> } } } | null)?.snapshot?.input
+    if (input?.context) input.context.item = parsed.context!.item
+  }
   const reconcile = parkInterruptedAttestation(parsed)
 
   const publishProcess = createActor(publishMachine as unknown as import('xstate').AnyActorLogic, {

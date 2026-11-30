@@ -3,6 +3,7 @@ import type { PublishMachineContext } from '../../../types'
 import type { ArweaveTransactionInfo } from '../../../types'
 import type { PublishUpload, UnrecordedAttestation } from '../../../types'
 import { findOpenPublishAttempts, type IItem } from '@seedprotocol/sdk'
+import { attestedNothing } from './multiPublishReceipt'
 import { recordMultiPublishReceipt } from './recordMultiPublishReceipt'
 import { recordedLicenseOfferUid } from './recordedLicenseOffer'
 import { earlierPartUids } from './earlierPartUids'
@@ -15,12 +16,12 @@ import {
   assertExecutorModuleReadyForAccount,
   simulateCallFromAccount,
 } from '~/helpers/executorModuleReadiness'
-import { AttestationRecordError, ManagedAccountPublishError } from '~/errors'
+import { AttestationRecordError, ManagedAccountPublishError, MultiPublishAttestedNothingError } from '~/errors'
 import { explainUserOpError } from '~/helpers/describeRevert'
 import { estimatePublishGas, publishGasCeiling, publishGasLimit, type PublishGasEstimate } from '~/helpers/publishGas'
 import { fitPublishPart, partRequests, publishUnits } from '~/helpers/publishParts'
-import { partsSentUnderNonceKey } from '~/helpers/nonceKeyParts'
-import { assertPublishFits, localPublishGas } from '~/helpers/publishSize'
+import { partsSentUnderNonceKey, recordedPublishParts } from '~/helpers/nonceKeyParts'
+import { assertPublishFits } from '~/helpers/publishSize'
 import { assertMultiPublishRouted } from '~/helpers/multiPublishRoute'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
@@ -42,7 +43,12 @@ import debug from 'debug'
 
 const logger = debug('seedProtocol:services:publish:actors')
 
-type PublishInput = { input: { context: PublishMachineContext; event: unknown } }
+type PublishInput = {
+  input: { context: PublishMachineContext; event: unknown; parent?: { send: (event: PartsSentEvent) => void } }
+}
+
+/** What createAttestations tells its run about the publish's recorded parts (`partsSent` in the context). */
+type PartsSentEvent = { type: 'partsSent'; partsSent: number; done: boolean }
 
 type PublishRoutingInput = {
   useModularExecutor: boolean
@@ -113,13 +119,23 @@ type CreateAttestationsResult = {
 }
 
 export const createAttestations = fromPromise(
-  async ({ input: { context }, signal }: PublishInput & { signal: AbortSignal }): Promise<CreateAttestationsResult> => {
+  async ({ input: { context, parent }, signal }: PublishInput & { signal: AbortSignal }): Promise<CreateAttestationsResult> => {
     // Items this actor loads itself (a restored publish record carries the item as plain data)
     const loaded: IItem<any>[] = []
+    // Progress only: a count that can't be read leaves the last one.
+    const reportParts = async (item: { seedLocalId: string }, done: boolean) => {
+      if (!parent) return
+      try {
+        const partsSent = (await recordedPublishParts({ ...context, item })).length
+        parent.send({ type: 'partsSent', partsSent, done })
+      } catch (err) {
+        logger('counting the recorded parts failed: %O', err)
+      }
+    }
     try {
       // Sends only as the run's address (#89): with no such wallet nothing is sent.
       const wallet = await walletForAttestation(context, signal)
-      return await executeCreateAttestations(wallet ? { ...context, wallet, account: wallet } : context, loaded)
+      return await executeCreateAttestations(wallet ? { ...context, wallet, account: wallet } : context, loaded, reportParts)
     } finally {
       for (const item of loaded) item.unload()
     }
@@ -150,6 +166,11 @@ export async function resolveMultiPublishSender(source: {
   attesterAddress: string
   /** The gas `requests` need on this route, with headroom; `undefined` when it can't be estimated. */
   estimateMultiPublish: (requests: MultiPublishRequest[]) => Promise<PublishGasEstimate>
+  /**
+   * Throws `MultiPublishAttestedNothingError` when a successful receipt holds no attestation from
+   * the attester. Set on the Seed delegate route only, whose fallback accepts any call.
+   */
+  checkReceipt?: (receipt: TransactionReceipt, requests: MultiPublishRequest[]) => void
 }> {
   const { address } = source
   const { modularAccountModuleContract, useModularExecutor, seedDelegateAddress } = getPublishConfig()
@@ -275,7 +296,7 @@ export async function resolveMultiPublishSender(source: {
             codeOverride,
           },
     )
-    const tx = { ...unsized, gas: await publishGasLimit(from, unsized, localPublishGas(requests), { codeOverride }) }
+    const tx = { ...unsized, gas: await publishGasLimit(from, unsized, { codeOverride }) }
     const send: SendTx = async (nonceKey, onNonceKeyIgnored) => {
       try {
         return await activeWallet.txSender.sendTransaction(
@@ -292,6 +313,15 @@ export async function resolveMultiPublishSender(source: {
     sendMultiPublish: sendPublishTx,
     attesterAddress: routing.attesterAddress,
     estimateMultiPublish: (requests) => estimatePublishGas(from, encode(requests), { codeOverride }),
+    ...(delegate && {
+      checkReceipt: (receipt: TransactionReceipt, requests: MultiPublishRequest[]) => {
+        const attester = routing.attesterAddress
+        const { easContractAddress } = getPublishConfig()
+        if (attestedNothing({ receipt, requests, easContractAddress, attester })) {
+          throw new MultiPublishAttestedNothingError(receipt.transactionHash, receipt, attester)
+        }
+      },
+    }),
   }
 }
 
@@ -326,6 +356,7 @@ const heldRoot = (requests: unknown[], seedLocalId: string) =>
 async function executeCreateAttestations(
   context: PublishMachineContext,
   loaded: IItem<any>[],
+  reportParts: (item: { seedLocalId: string }, done: boolean) => Promise<void> = async () => {},
 ): Promise<CreateAttestationsResult> {
     const parts: RecordedPart[] = []
     const { address } = context
@@ -375,10 +406,13 @@ async function executeCreateAttestations(
       const receipt = await waitForPublishReceipt(unrecorded.transactionHash)
       parts.push(await recordPart(context, item, receipt, unrecorded))
       if (heldRoot(unrecorded.requests, item.seedLocalId)) {
+        await reportParts(item, true)
         await findRecordedOffer(unrecorded.attester)
         return finish()
       }
     }
+    // A restored or replacing run reads the parts recorded before it from the rows.
+    await reportParts(item, false)
 
     // Parts recorded under the host's key before this try, from the rows, so a reload between parts
     // goes on from the right key (ADR 0036). The part recorded just above is in them and in `parts`.
@@ -409,7 +443,7 @@ async function executeCreateAttestations(
 
     await getBlobStore().assertStored(uploadDataWithTxIds.map((u) => u.txId))
 
-    const { sendMultiPublish, attesterAddress, estimateMultiPublish } = await resolveMultiPublishSender({
+    const { sendMultiPublish, attesterAddress, estimateMultiPublish, checkReceipt } = await resolveMultiPublishSender({
       address: address as Address,
       wallet: context.wallet,
       account: context.account,
@@ -451,7 +485,11 @@ async function executeCreateAttestations(
       // Reconcile's resume names the first send only.
       resumeAttemptId = undefined
 
-      const receipt = await waitForAttemptReceipt(result.attemptId, result.transactionHash)
+      const receipt = await waitForAttemptReceipt(
+        result.attemptId,
+        result.transactionHash,
+        checkReceipt && ((r) => checkReceipt(r, part)),
+      )
       if (!receipt) {
         throw new Error('Failed to send transaction')
       }
@@ -463,7 +501,9 @@ async function executeCreateAttestations(
         attester: attesterAddress,
       }
       parts.push(await recordPart(context, item, receipt, landed))
-      if (heldRoot(part, item.seedLocalId) || isWhole) return finish()
+      const done = heldRoot(part, item.seedLocalId) || isWhole
+      await reportParts(item, done)
+      if (done) return finish()
     }
 }
 
@@ -591,7 +631,7 @@ async function finishAttested(
       effectiveRequests.find((r) => r?.localId === item.seedLocalId) ?? effectiveRequests[0]
     // The parts an earlier try of this run recorded come first: this try's parts are only the rest.
     const batchExtraUids: string[] = await earlierPartUids(
-      context.publishRunId,
+      { ...context, item },
       new Set(parts.map((p) => p.attemptId)),
     ).catch((err) => {
       logger('listing the uids of earlier parts failed: %O', err)

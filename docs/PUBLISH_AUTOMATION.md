@@ -234,7 +234,9 @@ sends under `publishNonceKey(nonceKey)`, the key a publish of one transaction us
 `publishNonceKey(nonceKey, k)`. `findPublishByNonceKey` reads parts 1, 2, … until a key with
 sequence 0 and lists them in `parts`, each with its `sequence` and `userOp`; `sequence` and `userOp`
 are part 1's. The item's Seed is in the last part of a finished publish, so read `seedUid` from the
-last entry of `parts`. A host that reads EntryPoint by its own key sees only part 1.
+last entry of `parts`. A host that reads EntryPoint by its own key sees only part 1. A try can finish
+a publish an earlier try left part-way only from the same Seed database; see
+[Resuming a publish on a server](PUBLISHING.md#resuming-a-publish-on-a-server).
 
 A key is spent once a UserOp lands under it, reverted or not. A publish fails with
 `PublishNonceKeyError` before anything is uploaded when its key is spent (`NONCE_KEY_SPENT`), its sender

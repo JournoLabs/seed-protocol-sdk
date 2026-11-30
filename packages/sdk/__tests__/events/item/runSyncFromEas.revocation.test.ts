@@ -564,6 +564,33 @@ describe.sequential('runSyncFromEas: revocations', () => {
     expect(relatedSeedRequests()).toEqual([])
   })
 
+  // A relation property and a model can share a schema UID (`bytes32 author`, ADR 0008 §3); only a
+  // seed has refUID zero. A relation value naming such a property isn't a seed to store.
+  it('does not store a relation target that is a property under a model schema', async () => {
+    const { runSyncFromEas } = await import('@/events/item/syncDbWithEas')
+    const modelSchemaUid = fakeEas.modelSchema!.id
+    // UIDs differ from the other sync test files: files run in one browser worker share its DB.
+    const seed = uid('ab')
+    const version = uid('ac')
+    const otherVersion = uid('ad')
+    const propertyTarget = uid('ae')
+
+    fakeEas.seeds = [
+      attestation(seed, uid('00'), modelSchemaUid, 4_000),
+      // What the indexer returns for that UID: a property attestation, refUID its Version.
+      attestation(propertyTarget, otherVersion, OTHER_MODEL_SCHEMA_UID, 4_010),
+    ]
+    fakeEas.versions = [attestation(version, seed, uid('5b'), 4_001)]
+    fakeEas.properties = [
+      property(uid('af'), version, AUTHOR_SCHEMA_UID, 'author_id', propertyTarget, 4_002),
+    ]
+    fakeEas.rawRequests = []
+    await runSyncFromEas({ addresses: [attester] })
+
+    expect(relatedSeedRequests()).toEqual([[propertyTarget]])
+    expect(await seedRow(propertyTarget)).toBeUndefined()
+  })
+
   // ADR 0021: the newest row wins, revoked or not. On a live seed a revoked newest row is a
   // retraction (no value), and an earlier version's value doesn't show through it.
   describe.sequential('readers take the newest row, revoked or not', () => {

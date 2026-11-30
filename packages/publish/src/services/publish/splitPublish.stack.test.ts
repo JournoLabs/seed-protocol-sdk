@@ -25,6 +25,8 @@ import { schemaRegistryAbi } from '../../helpers/abi/schemaRegistry'
 import { createManagedAccountTxSender } from '../../helpers/adapters/managedAccountTxSender'
 import { type MultiPublishRequest } from '../../helpers/contracts'
 import { publishGasCeiling } from '../../helpers/publishGas'
+import { PUBLISH_GAS_HEADROOM_BPS } from '../../helpers/publishGas'
+import { localPublishGas } from '../../helpers/publishSize'
 import { fitPublishPart, localPrefixLength, partRequests, publishUnits } from '../../helpers/publishParts'
 import { fromEthersWallet, type PublishWallet } from '../../helpers/seedSigner'
 import { resolveMultiPublishSender } from './actors/createAttestations'
@@ -193,9 +195,22 @@ describe('a split publish on the AA stack', () => {
     const fourAuthors = await gasOf(4)
     expect(fourAuthors).toBeGreaterThan(threeAuthors)
 
+    // The local floor cuts the first part and refuses a publish with no RPC call, so it must stay
+    // under the real cost, and close enough that the part it allows is near what the node accepts.
+    for (const [count, withHeadroom] of [[3, threeAuthors], [4, fourAuthors]] as const) {
+      const real = (withHeadroom * 10_000n) / PUBLISH_GAS_HEADROOM_BPS
+      const floor = localPublishGas(partRequests(units, count))
+      expect(floor).toBeLessThanOrEqual(real)
+      expect(floor * 10n).toBeGreaterThanOrEqual(real * 9n)
+    }
+
     // Lowered so the real estimate, not the default 16M limit, cuts this graph: a ceiling between
-    // the estimates of three and four authors leaves room for three per part.
-    const ceiling = (threeAuthors + fourAuthors) / 2n
+    // four authors' local floor (with headroom) and their real estimate lets the floor allow four
+    // while the node allows three.
+    const fourFloor = (localPublishGas(partRequests(units, 4)) * PUBLISH_GAS_HEADROOM_BPS) / 10_000n
+    expect(fourFloor).toBeLessThan(fourAuthors)
+    expect(threeAuthors).toBeLessThan(fourFloor)
+    const ceiling = (fourFloor + fourAuthors) / 2n
     initPublish({ ...baseConfig, maxPublishGas: ceiling })
     try {
       expect(await publishGasCeiling()).toBe(ceiling)

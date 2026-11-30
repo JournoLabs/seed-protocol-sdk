@@ -115,6 +115,28 @@ export class PublishTransactionRevertedError extends Error {
 }
 
 /**
+ * A `multiPublish` sent to an EOA on the Seed delegate (ADR 0040) whose transaction succeeded with no
+ * `Attested` event from the account. The delegate inherits `Simple7702Account`'s payable fallback,
+ * so a call it doesn't route lands and does nothing. Nothing was attested, so the attempt is closed
+ * as reverted and a retry sends again.
+ */
+export class MultiPublishAttestedNothingError extends PublishTransactionRevertedError {
+  readonly code = 'MULTI_PUBLISH_ATTESTED_NOTHING' as const
+
+  constructor(
+    transactionHash: string,
+    receipt: unknown,
+    public readonly attester: string,
+  ) {
+    super(transactionHash, receipt)
+    this.message =
+      `Transaction ${transactionHash} succeeded, but EAS recorded no attestation from ${attester}: ` +
+      'the account did not run multiPublish. Nothing was attested; a retry sends again.'
+    this.name = 'MultiPublishAttestedNothingError'
+  }
+}
+
+/**
  * Thrown instead of sending when an earlier attempt covering these seeds is still open: its
  * transaction may have landed, so a send could attest them twice. Nothing was sent.
  */
@@ -238,9 +260,15 @@ export type PublishGasErrorCode =
   | 'SELF_PAY_REFUSED'
   /** The sponsor declined and the user's account can't pay the UserOp's prefund (`AA21`). */
   | 'SELF_PAY_INSUFFICIENT_FUNDS'
+  /**
+   * The node couldn't estimate the transaction's gas (a timeout, a rate limit, an error it words
+   * its own way). The run stops before sending rather than guess a limit that may revert.
+   */
+  | 'GAS_ESTIMATE_UNAVAILABLE'
 
 /**
- * A publish transaction wasn't sent because nobody could pay its gas. Nothing reached the chain,
+ * A publish transaction wasn't sent because nobody could pay its gas, or its gas couldn't be
+ * estimated (`GAS_ESTIMATE_UNAVAILABLE`). Nothing reached the chain,
  * so a retry sends again; uploads already made are reused.
  */
 export class PublishGasError extends Error {
@@ -254,6 +282,67 @@ export class PublishGasError extends Error {
     super(message, cause === undefined ? undefined : { cause })
     this.name = 'PublishGasError'
   }
+}
+
+export type PublishServiceUnreachableCode =
+  /** The ERC-4337 bundler that sends the publish UserOp. */
+  | 'BUNDLER_UNREACHABLE'
+  /** The publish chain's RPC. */
+  | 'RPC_UNREACHABLE'
+  /** The Arweave upload API (`uploadApiBaseUrl`). */
+  | 'UPLOAD_SERVICE_UNREACHABLE'
+
+const SERVICE_NAMES: Record<PublishServiceUnreachableCode, string> = {
+  BUNDLER_UNREACHABLE: 'bundler',
+  RPC_UNREACHABLE: 'chain RPC',
+  UPLOAD_SERVICE_UNREACHABLE: 'upload API',
+}
+
+/**
+ * A request in a publish got no response: the connection failed or timed out, with no HTTP status.
+ * `cause` is the error the request threw. A service that answers with an error, a 5xx included,
+ * isn't this error.
+ */
+export class PublishServiceUnreachableError extends Error {
+  constructor(
+    public readonly code: PublishServiceUnreachableCode,
+    /** The URL that gave no response, with credentials, API keys and client ids removed. */
+    public readonly url: string,
+    /**
+     * Whether the bundler had accepted the publish UserOp: `false` when the failure came before
+     * `eth_sendUserOperation`, `true` when it came while waiting for the receipt, `undefined` when
+     * Seed can't tell (no answer to `eth_sendUserOperation`, a send through a thirdweb account, a
+     * request that isn't a UserOp's).
+     */
+    public readonly userOpSent: boolean | undefined,
+    cause: unknown,
+  ) {
+    super(
+      `The ${SERVICE_NAMES[code]} at ${url} didn't respond. ` +
+        (userOpSent === false
+          ? 'The publish UserOp was not sent.'
+          : userOpSent === true
+            ? 'The publish UserOp was sent; a retry checks whether it landed before sending again.'
+            : code === 'UPLOAD_SERVICE_UNREACHABLE'
+              ? 'A retry uploads again.'
+              : 'It may have been sent; a retry checks the chain before sending again.'),
+      { cause },
+    )
+    this.name = 'PublishServiceUnreachableError'
+  }
+}
+
+/** True when `e` is a {@link PublishServiceUnreachableError}, also in its JSON form after a restore. */
+export function isPublishServiceUnreachableError(e: unknown): e is PublishServiceUnreachableError {
+  if (e instanceof PublishServiceUnreachableError) return true
+  if (typeof e !== 'object' || e === null) return false
+  const o = e as { name?: unknown; code?: unknown; url?: unknown }
+  return (
+    o.name === 'PublishServiceUnreachableError' &&
+    typeof o.url === 'string' &&
+    typeof o.code === 'string' &&
+    o.code in SERVICE_NAMES
+  )
 }
 
 /** True when `e` is a {@link PublishGasError}, also across duplicate bundled class identities. */

@@ -131,7 +131,7 @@ mock.module('../../../helpers/publishGas', () => ({
   ...realPublishGas,
   publishGasLimit: async () => 1_234_567n,
   publishGasCeiling: async () => 16_000_000n,
-  estimatePublishGas: async () => undefined,
+  estimatePublishGas: async () => 1_000_000n,
 }))
 mock.module('../../arweaveL1Finalize/enqueue', () => ({
   enqueueArweaveL1FinalizeJobsFromPublishContext: async () => {},

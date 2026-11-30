@@ -26,6 +26,11 @@ export interface PublishProcessRecord {
   errorDetails?: string
   /** Stable error code (e.g. `ManagedAccountPublishError.code`) when the failure had one. */
   errorCode?: string
+  /**
+   * For a `PublishServiceUnreachableError`: JSON `{ url, userOpSent? }`, the URL that gave no
+   * response and whether the bundler had taken the UserOp.
+   */
+  errorService?: string
   persistedSnapshot: string
   createdAt?: number
   updatedAt?: number
@@ -47,9 +52,53 @@ export interface PublishProcessRecord {
  * another tab reads `awaitingRetry` here too; it is retried in that tab. `heldBy` is read again when
  * the row or this tab's run changes, and on `onPublishLockHolderChange` for the seed: when a tab
  * takes the lock, including this one taking over from a tab that closed.
+ *
+ * `partsSent` and `expectedParts` follow a split publish on the `multiPublish` route (ADR 0036): how
+ * many parts are recorded on chain and how many the publish is expected to take. A host waiting for
+ * a publish can extend its wait while `partsSent` rises. They come from this tab's run, else from the
+ * state the row last saved while it is `in_progress`, and are `undefined` before `checking` sets
+ * them, on direct EAS, and with no run or saved state.
  */
+type PartsProgress = { partsSent?: number; expectedParts?: number }
+
+function partsProgressOf(context: PartsProgress | undefined): PartsProgress {
+  return { partsSent: context?.partsSent, expectedParts: context?.expectedParts }
+}
+
+/** The parts progress a saved run's snapshot holds. */
+function savedPartsProgress(persistedSnapshot: string | undefined): PartsProgress {
+  if (!persistedSnapshot) return {}
+  try {
+    return partsProgressOf((JSON.parse(persistedSnapshot) as { context?: PartsProgress }).context)
+  } catch {
+    return {}
+  }
+}
+
+/** The run's parts progress, re-read on each of its snapshots. */
+function useRunPartsProgress(publishProcess: import('xstate').ActorRef<any, any> | null | undefined): PartsProgress | undefined {
+  const [progress, setProgress] = useState<PartsProgress | undefined>(undefined)
+  useEffect(() => {
+    if (!publishProcess) {
+      setProgress(undefined)
+      return
+    }
+    const read = (snapshot: { context?: PartsProgress }) => {
+      const next = partsProgressOf(snapshot?.context)
+      setProgress((prev) =>
+        prev && prev.partsSent === next.partsSent && prev.expectedParts === next.expectedParts ? prev : next,
+      )
+    }
+    read(publishProcess.getSnapshot())
+    const sub = publishProcess.subscribe(read)
+    return () => sub.unsubscribe()
+  }, [publishProcess])
+  return progress
+}
+
 export function useItemPublishStatus(seedLocalId: string | undefined) {
   const { publishProcess, value } = usePublishProcess(seedLocalId ?? '')
+  const runProgress = useRunPartsProgress(publishProcess)
   const arweaveL1 = useArweaveL1Finalize(seedLocalId)
 
   const db = BaseDb.getAppDb()
@@ -98,6 +147,12 @@ export function useItemPublishStatus(seedLocalId: string | undefined) {
   const publishValue =
     value ?? (heldBy === 'other-tab' && record?.status === 'in_progress' ? getPublishMachineValueForUi(record) : undefined)
 
+  const savedSnapshot = !publishProcess && record?.status === 'in_progress' ? record.persistedSnapshot : undefined
+  const { partsSent, expectedParts } = useMemo(
+    () => (publishProcess ? (runProgress ?? {}) : savedPartsProgress(savedSnapshot)),
+    [publishProcess, runProgress, savedSnapshot],
+  )
+
   const isActive =
     !describePublishRun(value).terminal && (!!publishProcess || record?.status === 'in_progress')
 
@@ -107,6 +162,8 @@ export function useItemPublishStatus(seedLocalId: string | undefined) {
     isActive,
     publishValue,
     heldBy,
+    partsSent,
+    expectedParts,
     arweaveL1Pending: arweaveL1.hasPendingL1,
     arweaveL1Jobs: arweaveL1.jobs,
     arweaveL1Summary: arweaveL1,

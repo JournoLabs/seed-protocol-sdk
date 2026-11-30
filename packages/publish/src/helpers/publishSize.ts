@@ -7,8 +7,15 @@ export const PUBLISH_MAX_GAS = 16_000_000n
 /** Below the 131,072 bytes nodes accept in a transaction, leaving room for a UserOp's wrapping. */
 export const PUBLISH_MAX_CALLDATA_BYTES = 120_000
 
-/** What EAS pays to store one byte of attestation data, and to create a seed with its version. */
+/**
+ * What EAS pays to store one byte of attestation data, to store one attestation, and to create a
+ * seed with its version. Measured on the OP Sepolia fork (`splitPublish.stack.test.ts`): an author
+ * with one 96-byte property attestation costs 576,301 gas and these count 558,160. PermaPress's
+ * 15-seed, 52-attestation, 9,344-byte part counts 95% of its estimate. Keep them under the real
+ * cost: `assertPublishFits` refuses on them with no RPC call.
+ */
 const GAS_PER_ATTESTED_BYTE = 710n
+const GAS_PER_ATTESTATION = 140_000n
 const GAS_PER_NEW_PAIR = 350_000n
 
 const ZERO_UID = `0x${'0'.repeat(64)}`
@@ -26,6 +33,12 @@ export function maxPublishGas(): bigint {
   return getPublishConfig().maxPublishGas ?? PUBLISH_MAX_GAS
 }
 
+function attestationCount(request: SizedRequest): number {
+  let count = 0
+  for (const attestation of request.listOfAttestations ?? []) count += attestation.data?.length ?? 0
+  return count
+}
+
 function attestedBytes(request: SizedRequest): number {
   let bytes = 0
   for (const attestation of request.listOfAttestations ?? []) {
@@ -35,14 +48,15 @@ function attestedBytes(request: SizedRequest): number {
 }
 
 /**
- * The least gas `requests` can cost when sent in one transaction. It leaves out the base cost of
- * each attestation, so a publish over it is over for certain and needs no RPC call to say so.
+ * The least gas `requests` can cost when sent in one transaction: a little under the node's
+ * estimate, so a publish over it is over for certain and needs no RPC call to say so.
  * `newPairs: false` is for a transaction that attests properties only.
  */
 export function localPublishGas(requests: readonly SizedRequest[], options?: { newPairs?: boolean }): bigint {
   let gas = 0n
   for (const request of requests) {
     gas += BigInt(attestedBytes(request)) * GAS_PER_ATTESTED_BYTE
+    gas += BigInt(attestationCount(request)) * GAS_PER_ATTESTATION
     const createsSeed = !request.seedUid || request.seedUid === ZERO_UID
     if (createsSeed && options?.newPairs !== false) gas += GAS_PER_NEW_PAIR
   }

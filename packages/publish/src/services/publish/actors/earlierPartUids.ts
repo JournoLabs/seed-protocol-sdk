@@ -2,6 +2,8 @@ import { findRecordedPublishParts } from '@seedprotocol/sdk'
 import debug from 'debug'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { getPublishConfig } from '~/config'
+import { recordedPublishParts } from '~/helpers/nonceKeyParts'
+import type { PublishMachineContext } from '~/types'
 import { attributeMultiPublishReceipt, partAttestationUids, type MultiPublishRequestLike } from './multiPublishReceipt'
 
 const logger = debug('seedProtocol:services:publish:actors:earlierPartUids')
@@ -44,13 +46,17 @@ async function recordedPartUids(row: RecordedPartRow): Promise<string[]> {
 }
 
 /**
- * The uids of the parts of run `publishRunId` that were recorded before this try, oldest first, so
- * `onPublished` lists every part of a split publish and not only the ones the finishing try sent.
- * `thisTry` names this try's own attempts, which the caller reads from the receipts it holds.
+ * The uids of the parts of this publish recorded before this try, oldest first, so `onPublished`
+ * lists every part of a split publish and not only the ones the finishing try sent: the parts run
+ * `publishRunId` recorded, and with a host `nonceKey` the item's parts recorded under it by any run
+ * (one that was stopped or replaced, in this process or an earlier one). `thisTry` names this try's
+ * own attempts, which the caller reads from the receipts it holds.
  */
-export async function earlierPartUids(publishRunId: string | undefined, thisTry: ReadonlySet<string>): Promise<string[]> {
-  if (!publishRunId) return []
-  const rows = await findRecordedPublishParts(publishRunId)
+export async function earlierPartUids(
+  context: Pick<PublishMachineContext, 'publishRunId' | 'nonceKey'> & { item?: { seedLocalId?: string } },
+  thisTry: ReadonlySet<string>,
+): Promise<string[]> {
+  const rows = await recordedPublishParts(context)
   const uids: string[] = []
   for (const row of rows) {
     if (thisTry.has(row.id)) continue

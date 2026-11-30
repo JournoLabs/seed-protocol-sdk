@@ -4,6 +4,7 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+- `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth` on the remote source leave out property attestations that share the model's schema UID (an `author` property under `bytes32 author`); they returned them as seeds of the model. `limit` and `skip` now count seeds only.
 - `diffVersionSnapshots` lists a snake_case property once in `changedKeys`, as snake_case. It listed the property under its camelCase alias as well, so `get_changelog` in `@seedprotocol/mcp` printed each change twice. `before` and `after` still carry both keys.
 - `EnsViemMissingError` documents that only Node's missing-module errors become it; a bundler's failure is not wrapped.
 - `getLicense({ seedUid, versionUid?, asOf?, catalog? })` and `getLicenseHistory(seedUid)`: the license offered on a Seed for a pinned Version and time, and every change of it, by the rule in ADR 0039. They read EAS on every call. Query now depends on `@seedprotocol/licensing`.

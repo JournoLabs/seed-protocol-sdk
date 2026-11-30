@@ -5,12 +5,13 @@ import {
   type PublishAttemptStatus,
 } from '@seedprotocol/sdk'
 import debug from 'debug'
-import type { Address, Hex } from 'viem'
+import type { Address, Hex, TransactionReceipt } from 'viem'
 import {
   AttestationAttemptOpenError,
   isEip7702ModularAccountPublishError,
   isManagedAccountPublishError,
   isPublishGasError,
+  isPublishServiceUnreachableError,
   PublishNonceKeyError,
   PublishTransactionRevertedError,
 } from '~/errors'
@@ -41,6 +42,8 @@ export function attemptStatusAfterFailedSend(err: unknown): 'notSent' | 'reverte
   if (isNonceTooLowError(err)) return 'notSent'
   // Raised only before the bundler accepted the UserOp.
   if (chain.some(isPublishGasError)) return 'notSent'
+  // A request that got no response before the bundler took the UserOp.
+  if (chain.some((e) => isPublishServiceUnreachableError(e) && e.userOpSent === false)) return 'notSent'
   // Refused before anything was signed.
   if (chain.some((e) => isEip7702ModularAccountPublishError(e) && e.code === 'EIP7702_DELEGATED_ELSEWHERE')) return 'notSent'
   const text = chain
@@ -192,10 +195,19 @@ async function updatePublishAttemptPin(attemptId: string) {
   })
 }
 
-/** Waits for a sent attempt's receipt. A lost receipt leaves the attempt open: it may still land. */
-export async function waitForAttemptReceipt(attemptId: string, transactionHash: Hex) {
+/**
+ * Waits for a sent attempt's receipt. A lost receipt leaves the attempt open: it may still land.
+ * `check` runs on a successful receipt before the attempt moves to landed; a
+ * `PublishTransactionRevertedError` from it closes the attempt as reverted, as a revert does.
+ */
+export async function waitForAttemptReceipt(
+  attemptId: string,
+  transactionHash: Hex,
+  check?: (receipt: TransactionReceipt) => void,
+) {
   try {
     const receipt = await waitForPublishReceipt(transactionHash)
+    check?.(receipt)
     await moveAttempt(attemptId, 'landed')
     return receipt
   } catch (err) {

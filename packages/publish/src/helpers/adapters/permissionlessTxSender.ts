@@ -16,12 +16,14 @@ import {
   isEip7702ModularAccountPublishError,
   isManagedAccountPublishError,
   PublishGasError,
+  PublishServiceUnreachableError,
 } from '../../errors'
 import { delegationTarget } from '../chainClient'
 import { SIMPLE_7702_ACCOUNT_ADDRESS } from '../constants'
 import type { SelfPayRequest } from '../../payment'
 import { pinnedNonce } from '../pinnedNonce'
 import { classifySponsorFailure, isInsufficientPrefund } from './sponsorDecline'
+import { unreachableUserOpError, type UserOpPhase } from '../serviceUnreachable'
 import { assertUserOpSucceeded, bundlerFeesPerGas } from './userOps'
 
 export type CreatePermissionlessTxSenderOptions = {
@@ -233,6 +235,11 @@ export async function createPermissionlessTxSender(
     // Only a signer that can authorize the move delegates the EOA there; routing reads this.
     ...(options.delegate && typeof signer.signAuthorization === 'function' && { delegatesTo: options.delegate }),
     sendTransaction: async (tx: SeedTxRequest) => {
+      // A request that got no response throws PublishServiceUnreachableError, saying whether the
+      // bundler had taken the UserOp.
+      const coded = (phase: UserOpPhase) => (err: unknown): never => {
+        throw unreachableUserOpError(err, { bundlerUrl, rpcUrl, paymasterUrl, phase }) ?? err
+      }
       const authorization = await authorizationForUserOp({
         signer,
         delegate: simpleAccount.authorization.address,
@@ -241,11 +248,15 @@ export async function createPermissionlessTxSender(
         currentDelegate: async () => delegationTarget(await publicClient.getCode({ address })),
         movableFrom: options.delegate ? [SIMPLE_7702_ACCOUNT_ADDRESS] : [],
         getNonce: () => publicClient.getTransactionCount({ address }),
-      })
+      }).catch(coded('beforeSend'))
       // Read once: viem draws a new nonce key on each send that has none, and a self-paid resend
       // must keep the declined op's nonce.
       const nonce =
-        tx.nonceKey !== undefined ? pinnedNonce(tx.nonceKey) : selfPayClient ? await simpleAccount.getNonce() : undefined
+        tx.nonceKey !== undefined
+          ? pinnedNonce(tx.nonceKey)
+          : selfPayClient
+            ? await simpleAccount.getNonce().catch(coded('beforeSend'))
+            : undefined
       const send = (client: typeof smartAccountClient) =>
         client.sendUserOperation({
           calls: [{ to: tx.to, data: tx.data, value: tx.value ?? 0n }],
@@ -257,12 +268,18 @@ export async function createPermissionlessTxSender(
         try {
           hash = await send(smartAccountClient)
         } catch (err) {
-          hash = await afterSponsoredSendFailed(err, send)
+          hash = await afterSponsoredSendFailed(err, (client) => send(client).catch(coded('send'))).catch(coded('send'))
         }
-        const receipt = await smartAccountClient.waitForUserOperationReceipt({ hash })
+        const receipt = await smartAccountClient.waitForUserOperationReceipt({ hash }).catch(coded('receipt'))
         return { transactionHash: assertUserOpSucceeded(receipt, simpleAccount.address) }
       } catch (err) {
-        if (isManagedAccountPublishError(err) || err instanceof PublishGasError || isEip7702ModularAccountPublishError(err)) throw err
+        if (
+          isManagedAccountPublishError(err) ||
+          err instanceof PublishGasError ||
+          err instanceof PublishServiceUnreachableError ||
+          isEip7702ModularAccountPublishError(err)
+        )
+          throw err
         const msg = err instanceof Error ? err.message : String(err)
         throw new Error(
           `@seedprotocol/publish: permissionless/EIP-7702 send failed (${msg}). Ensure bundlerUrl/paymasterUrl support EntryPoint v0.8, or use accountMode: 'eoa' / Thirdweb adapter.`,

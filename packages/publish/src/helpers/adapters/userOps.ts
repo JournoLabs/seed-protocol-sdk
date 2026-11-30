@@ -3,6 +3,7 @@ import { ManagedAccountPublishError } from '../../errors'
 import { userOpFailureError } from '../describeRevert'
 import { pinnedNonce } from '../pinnedNonce'
 import type { SeedTxRequest } from '../seedSigner'
+import { unreachableUserOpError, type UserOpPhase } from '../serviceUnreachable'
 
 /**
  * Headroom on the bundler's callGasLimit, in basis points (1.2x). The bundler's estimate tracks
@@ -75,23 +76,31 @@ export type UserOpClient = {
  *
  * @returns the bundle transaction's hash
  * @throws ManagedAccountPublishError when the UserOp fails inside a successful bundle
+ * @throws PublishServiceUnreachableError when a request to `services` got no response, saying
+ *   whether the bundler had taken the UserOp
  */
 export async function sendUserOpWithHeadroom(
   client: UserOpClient,
   tx: SeedTxRequest,
   sender: string,
+  services: { bundlerUrl: string; rpcUrl?: string; paymasterUrl?: string },
 ): Promise<Hex> {
+  const coded = (phase: UserOpPhase) => (err: unknown): never => {
+    throw unreachableUserOpError(err, { ...services, phase }) ?? err
+  }
   const calls = [{ to: tx.to, data: tx.data, value: tx.value ?? 0n }]
   const nonce = tx.nonceKey === undefined ? {} : { nonce: pinnedNonce(tx.nonceKey) }
-  const estimate = await client.estimateUserOperationGas({ calls, ...nonce })
+  const estimate = await client.estimateUserOperationGas({ calls, ...nonce }).catch(coded('beforeSend'))
   const raised = (estimate.callGasLimit * CALL_GAS_HEADROOM_BPS) / 10_000n
-  const hash = await client.sendUserOperation({
-    calls,
-    ...nonce,
-    ...estimate,
-    callGasLimit: tx.gas != null && tx.gas > raised ? tx.gas : raised,
-  })
-  const receipt = await client.waitForUserOperationReceipt({ hash })
+  const hash = await client
+    .sendUserOperation({
+      calls,
+      ...nonce,
+      ...estimate,
+      callGasLimit: tx.gas != null && tx.gas > raised ? tx.gas : raised,
+    })
+    .catch(coded('send'))
+  const receipt = await client.waitForUserOperationReceipt({ hash }).catch(coded('receipt'))
   return assertUserOpSucceeded(receipt, sender)
 }
 

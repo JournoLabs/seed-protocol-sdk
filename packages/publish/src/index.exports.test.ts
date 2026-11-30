@@ -25,3 +25,13 @@ describe('@seedprotocol/publish entry', () => {
     unsubscribe()
   })
 })
+
+describe('PublishServiceUnreachableError from the entry', () => {
+  test('is exported with its guard, which also matches the JSON form a restored run holds', async () => {
+    const entry = await import('./index')
+    const err = new entry.PublishServiceUnreachableError('RPC_UNREACHABLE', 'https://rpc.test', false, null)
+    expect(entry.isPublishServiceUnreachableError(err)).toBe(true)
+    expect(entry.isPublishServiceUnreachableError(JSON.parse(JSON.stringify(err)))).toBe(true)
+    expect(entry.isPublishServiceUnreachableError(new Error('Failed to fetch'))).toBe(false)
+  })
+})

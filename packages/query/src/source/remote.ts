@@ -11,6 +11,7 @@ import {
   GET_SEEDS_LEAN,
   modelSchemaDefinition,
   seedSchemaUid,
+  SEED_REF_FILTER,
 } from '@seedprotocol/eas'
 import type { AttestationLike } from '../types.js'
 import type { QueryDataSource, SeedListFilter } from './types.js'
@@ -53,8 +54,10 @@ export function createRemoteQueryDataSource(): QueryDataSource {
       const { startTs, endTs } = monthBoundsUnix(year, month)
       const where = withExcludeRevokedFilter({
         AND: [
-          // The model's schema by UID, not by name (ADR 0035).
+          // The model's schema by UID, not by name (ADR 0035), and refUID zero: a same-named
+          // relation property shares the UID but always has a refUID.
           { schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) } },
+          SEED_REF_FILTER,
           {
             timeCreated: { gte: startTs, lt: endTs },
           },
