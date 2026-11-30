@@ -174,28 +174,6 @@ export const GET_FILES_METADATA = graphql(/* GraphQL */ `
   }
 `) as TypedDocumentNode<{ filesMetadata: Attestation[] }>
 
-export const GET_IMAGE_SEEDS = graphql(/* GraphQL */ `
-  query GetImageSeeds($where: AttestationWhereInput!) {
-    imageSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {
-      id
-      decodedDataJson
-      attester
-      schema {
-        schemaNames {
-          name
-        }
-      }
-      refUID
-      revoked
-      schemaId
-      txid
-      timeCreated
-      time
-      isOffchain
-    }
-  }
-`) as TypedDocumentNode<{ imageSeeds: Attestation[] }>
-
 export const GET_IMAGE_VERSIONS = graphql(/* GraphQL */ `
   query GetImageVersions($where: AttestationWhereInput!) {
     imageVersions: attestations(

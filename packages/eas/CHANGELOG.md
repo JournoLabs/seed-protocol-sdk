@@ -4,6 +4,7 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+- **Breaking:** `GET_IMAGE_SEEDS` is removed. It listed every attestation under `bytes32 image`, so it returned `image` properties as Image seeds. List Image seeds with `getSeedsBySchemaName('Image')`.
 - `getSeedsBySchemaName`, `getSeedsFromSchemaUids` and `getSeedsByUidsFromEas` return only seeds, attestations with `refUID` zero. A single Relation, Image, File or Html property shares its model's schema UID when its key matches the model name (an `author` property and an `Author` model under `bytes32 author`), and these reads returned those property attestations as seeds. New `SEED_REF_FILTER` and `isSeedAttestation`.
 - License offers (ADR 0039): `LICENSE_OFFER_SCHEMA_DEF`, `LICENSE_OFFER_SCHEMA_UID`, `LICENSE_OFFER_SCHEMA_NAME` and `getLicenseOffersFromEas({ versionUids, attester })`. `getItemPropertiesFromEas` and `getAttestationChangesSince` leave offers out, as they leave out bag anchors.
 - New `getPairHalvesFromEas({ schemaUids, attesters?, recipients? })`: Inclusion or Staff halves by one of `attesters` or addressed to one of `recipients`, revoked ones included, as `PairHalfAttestation` with lowercase addresses. New `decodeInclusionHalf` and `decodeStaffHalf`, which return null for data that isn't the schema's.
