@@ -164,3 +164,20 @@ export function partAttestationUids(
   })
   return out
 }
+
+/**
+ * Whether a successful receipt attested none of what `requests` ask for: they ask for at least one
+ * attestation and the receipt holds no `Attested` event from `attester` on the configured EAS.
+ */
+export function attestedNothing(params: {
+  receipt: ReceiptLike
+  requests: MultiPublishRequestLike[]
+  easContractAddress: string
+  attester: string
+}): boolean {
+  const { receipt, requests, easContractAddress, attester } = params
+  const asks = requests.some(
+    (req) => isZero(req.seedUid) || isZero(req.versionUid) || expandPropertySlots(req).length > 0,
+  )
+  return asks && getAttestedUidsFromReceipt(receipt, easContractAddress, attester).length === 0
+}

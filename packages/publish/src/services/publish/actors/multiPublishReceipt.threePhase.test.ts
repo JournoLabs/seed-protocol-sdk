@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeEventTopics, parseAbi, zeroAddress } from 'viem'
 import { easAbi } from '../../../helpers/abi/eas'
-import { attributeMultiPublishReceipt } from './multiPublishReceipt'
+import { attestedNothing, attributeMultiPublishReceipt } from './multiPublishReceipt'
 
 /**
  * The three-phase multiPublish (SeedProtocolExtension / SeedProtocolExecutor) creates every seed
@@ -177,5 +177,31 @@ describe('attributeMultiPublishReceipt: three-phase multiPublish', () => {
         propertyPairs: [{ schemaUid: SCHEMA_AUTHOR_LATEST, attestationUid: AUTHOR_LATEST, propertyName: 'latestPost' }],
       },
     ])
+  })
+})
+
+/**
+ * A Seed delegate inherits Simple7702Account's payable fallback, so a call it doesn't know succeeds
+ * and attests nothing. Such a receipt has no `Attested` from the account.
+ */
+describe('attestedNothing', () => {
+  const check = (logs: unknown[], batch: typeof requests = requests) =>
+    attestedNothing({ receipt: { logs: logs as any }, requests: batch, easContractAddress: EAS, attester: ATTESTER })
+
+  test('a receipt with the batch\'s attestations attested', () => {
+    expect(check([...creations, ...properties])).toBe(false)
+  })
+
+  test('a receipt with no logs attested nothing', () => {
+    expect(check([])).toBe(true)
+  })
+
+  test("only another account's attestations, or the executor's own events, attested nothing", () => {
+    expect(check([attested(SCHEMA_AUTHOR_SEED, FAKE, OTHER_ACCOUNT), fakeCreated(SCHEMA_AUTHOR_SEED, FAKE)])).toBe(true)
+  })
+
+  test('a batch that asks for no attestation is never flagged', () => {
+    const empty = { ...requests[1]!, seedUid: TAG_SEED, versionUid: TAG_VERSION }
+    expect(check([], [empty])).toBe(false)
   })
 })

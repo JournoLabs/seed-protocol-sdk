@@ -79,6 +79,7 @@ export {
   type ArchiveAnchorResume,
   EasSchemasNotRegisteredError,
   PublishTransactionRevertedError,
+  MultiPublishAttestedNothingError,
   PublishRetractionError,
   UploadTooLargeError,
   UploadNeedsConfirmError,
