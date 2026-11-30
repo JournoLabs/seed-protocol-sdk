@@ -97,14 +97,15 @@
       "ignore": ["__tests__/fixtures/next-app/.next*/**"]
     },
     "packages/publish": {
-      // test-utils/parse5Loaded.bun.ts is a preload in bunfig.toml. compileAcceptAllPaymaster.ts is
-      // run by hand to regenerate acceptAllPaymaster.ts.
+      // test-utils/parse5Loaded.bun.ts is a preload in bunfig.toml. compileAcceptAllPaymaster.ts and
+      // compileSeedDelegate.ts are run by hand to regenerate acceptAllPaymaster.ts and seedDelegate.ts.
       "entry": [
         "src/index.ts",
         "src/thirdweb.ts",
         "src/**/*.test.{ts,tsx}",
         "test-utils/*.bun.ts",
-        "test-utils/aaStack/compileAcceptAllPaymaster.ts"
+        "test-utils/aaStack/compileAcceptAllPaymaster.ts",
+        "test-utils/aaStack/compileSeedDelegate.ts"
       ],
       "project": ["src/**/*.{ts,tsx}", "test-utils/**/*.ts"],
       // The aaStack tests run Alto's CLI by path, not by import.
