@@ -13,6 +13,7 @@ import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 const realSdk = await import('@seedprotocol/sdk')
 const realConfig = await import('../../../config')
 const realChainClient = await import('../../../helpers/chainClient')
+const realEas = await import('@seedprotocol/eas')
 
 const EAS = '0x00000000000000000000000000000000000000ea' as `0x${string}`
 const PUBLISHER = '0x00000000000000000000000000000000000000cc' as `0x${string}`
@@ -69,7 +70,9 @@ const recordPublishRequests = mock(async (records: Array<{ version?: unknown; pr
 const openAttempts: Array<Record<string, unknown>> = []
 const recordedAttempts: Array<Record<string, unknown>> = []
 /** License offers as EAS holds them, by uid. */
-const offersOnChain = new Map<string, { attester: string; revocationTime: bigint; data: string }>()
+const offersOnChain = new Map<string, { attester: string; time: bigint; revocationTime: bigint; data: string }>()
+/** Offers the EAS indexer lists on the post's Versions, from any client. */
+const indexedOffers: Array<{ uid: string; attester: string; timeCreated: number; revocationTime: number; termsHash: string }> = []
 const sendTransaction = mock(async () => ({ transactionHash: '0x01' }))
 const relatedImage = {
   seedLocalId: 'imageLocal2',
@@ -116,10 +119,22 @@ mock.module('../../../helpers/chainClient', () => ({
   getPublishPublicClient: () => ({
     readContract: async ({ functionName, args }: { functionName: string; args: [string] }) => {
       if (functionName !== 'getAttestation') return 0n
+      if (args[0] === POST_VERSION) return { uid: POST_VERSION, refUID: POST_SEED, attester: PUBLISHER, time: 1n, revocationTime: 0n, data: '0x' }
       const onChain = offersOnChain.get(args[0])
-      return onChain ? { uid: args[0], ...onChain } : { uid: ZERO, attester: zeroAddress, revocationTime: 0n, data: '0x' }
+      return onChain
+        ? { uid: args[0], refUID: POST_VERSION, ...onChain }
+        : { uid: ZERO, refUID: ZERO, attester: zeroAddress, time: 0n, revocationTime: 0n, data: '0x' }
     },
   }),
+}))
+mock.module('@seedprotocol/eas', () => ({
+  ...realEas,
+  getItemVersionsFromEas: async ({ seedUids }: { seedUids: string[] }) =>
+    seedUids.includes(POST_SEED) ? [{ id: POST_VERSION, attester: PUBLISHER }] : [],
+  getLicenseOffersFromEas: async ({ versionUids, attester }: { versionUids: string[]; attester: string }) =>
+    versionUids.includes(POST_VERSION)
+      ? indexedOffers.filter((o) => o.attester.toLowerCase() === attester.toLowerCase()).map((o) => ({ ...o, versionUid: POST_VERSION, spdx: 'X' }))
+      : [],
 }))
 mock.module('../helpers/receiptAttestationMs', () => ({
   attestationMsFromReceipt: async () => 1_700_000_000_000,
@@ -332,6 +347,7 @@ describe('createAttestations: a license offer', () => {
     })
     offersOnChain.set(OFFER, {
       attester: PUBLISHER,
+      time: 1_700_000_000n,
       revocationTime: 0n,
       data: encodeLicenseOfferData({ termsHash: terms, spdx: 'CC-BY-4.0' }),
     })
@@ -372,6 +388,7 @@ describe('createAttestations: a license offer', () => {
     const result = await toPromise(actor)
     recordedAttempts.length = 0
     offersOnChain.clear()
+    indexedOffers.length = 0
     const schemasSent = claimed.flatMap((c) =>
       (JSON.parse((c as { requests: string }).requests) as any[]).flatMap((r) => r.listOfAttestations.map((a: any) => a.schema)),
     )
@@ -394,6 +411,13 @@ describe('createAttestations: a license offer', () => {
 
   test("is sent when another run's offer has other terms", async () => {
     recordedOffer('run0', `0x${'cd'.repeat(32)}`)
+    const { schemasSent } = await runAllRecorded('run1')
+    expect(schemasSent).toContain(LICENSE_OFFER_SCHEMA_UID)
+  })
+
+  test("is sent when another client's later offer on the Seed has other terms", async () => {
+    recordedOffer('run0')
+    indexedOffers.push({ uid: `0x${'f'.repeat(64)}`, attester: PUBLISHER, timeCreated: 1_700_000_010, revocationTime: 0, termsHash: `0x${'cd'.repeat(32)}` })
     const { schemasSent } = await runAllRecorded('run1')
     expect(schemasSent).toContain(LICENSE_OFFER_SCHEMA_UID)
   })

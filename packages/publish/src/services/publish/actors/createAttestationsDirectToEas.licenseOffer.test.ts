@@ -12,6 +12,7 @@ const realSdk = await import('@seedprotocol/sdk')
 const realChainClient = await import('../../../helpers/chainClient')
 const realEasDirect = await import('../../../helpers/easDirect')
 const realConfig = await import('../../../config')
+const realEas = await import('@seedprotocol/eas')
 
 const EAS = '0x00000000000000000000000000000000000000eb' as `0x${string}`
 const PUBLISHER = '0x00000000000000000000000000000000000000cd' as `0x${string}`
@@ -51,7 +52,12 @@ const landedTxs = new Map<string, FakeTx>()
 const offerUidByTx = new Map<string, string>()
 const receiptMs = new Map<string, number>()
 /** License offers as EAS holds them, by uid. */
-const offersOnChain = new Map<string, { attester: string; revocationTime: bigint; data: string }>()
+const offersOnChain = new Map<string, { attester: string; time: bigint; revocationTime: bigint; data: string }>()
+/** When a landed offer was attested, unix seconds. */
+const OFFER_TIME = 1_700_000_000
+/** Offers the EAS indexer lists on the post's Versions, from any client. */
+const indexedOffers: Array<{ uid: string; attester: string; timeCreated: number; revocationTime: number; termsHash: string }> = []
+let indexerFailure: Error | undefined
 const ZERO_ADDRESS = `0x${'0'.repeat(40)}`
 
 const updateVersionUid = mock(async (_: unknown) => {})
@@ -130,10 +136,24 @@ mock.module('../../../helpers/chainClient', () => ({
   getPublishPublicClient: () => ({
     readContract: async ({ functionName, args }: { functionName: string; args: [string] }) => {
       if (functionName !== 'getAttestation') throw new Error(`unexpected read ${functionName}`)
+      if (args[0] === POST_VERSION) return { uid: POST_VERSION, refUID: POST_SEED, attester: PUBLISHER, time: 1n, revocationTime: 0n, data: '0x' }
       const onChain = offersOnChain.get(args[0])
-      return onChain ? { uid: args[0], ...onChain } : { uid: ZERO, attester: ZERO_ADDRESS, revocationTime: 0n, data: '0x' }
+      return onChain
+        ? { uid: args[0], refUID: POST_VERSION, ...onChain }
+        : { uid: ZERO, refUID: ZERO, attester: ZERO_ADDRESS, time: 0n, revocationTime: 0n, data: '0x' }
     },
   }),
+}))
+mock.module('@seedprotocol/eas', () => ({
+  ...realEas,
+  getItemVersionsFromEas: async ({ seedUids }: { seedUids: string[] }) => {
+    if (indexerFailure) throw indexerFailure
+    return seedUids.includes(POST_SEED) ? [{ id: POST_VERSION, attester: PUBLISHER }] : []
+  },
+  getLicenseOffersFromEas: async ({ versionUids, attester }: { versionUids: string[]; attester: string }) =>
+    versionUids.includes(POST_VERSION)
+      ? indexedOffers.filter((o) => o.attester.toLowerCase() === attester.toLowerCase()).map((o) => ({ ...o, versionUid: POST_VERSION, spdx: 'X' }))
+      : [],
 }))
 mock.module('../helpers/receiptAttestationMs', () => ({
   attestationMsFromReceipt: async (receipt: { hash: string }) => receiptMs.get(receipt.hash) ?? 0,
@@ -269,7 +289,13 @@ describe('createAttestationsDirectToEas: a license offer', () => {
 const landedOffer = (
   status: 'sent' | 'recorded',
   publishRunId = 'run1',
-  { terms = TERMS, uid = OFFER, attester = PUBLISHER, revocationTime = 0n }: { terms?: string; uid?: string; attester?: string; revocationTime?: bigint } = {},
+  {
+    terms = TERMS,
+    uid = OFFER,
+    attester = PUBLISHER,
+    revocationTime = 0n,
+    time = BigInt(OFFER_TIME),
+  }: { terms?: string; uid?: string; attester?: string; revocationTime?: bigint; time?: bigint } = {},
 ) => {
   const hash = `0xlanded-${uid}`
   landedTxs.set(hash, {
@@ -278,7 +304,7 @@ const landedOffer = (
     refUIDs: [POST_VERSION, POST_VERSION],
   })
   offerUidByTx.set(hash, uid)
-  offersOnChain.set(uid, { attester, revocationTime, data: encodeLicenseOfferData({ termsHash: terms, spdx: 'CC-BY-4.0' }) })
+  offersOnChain.set(uid, { attester, time, revocationTime, data: encodeLicenseOfferData({ termsHash: terms, spdx: 'CC-BY-4.0' }) })
   const attempt = {
     id: `attempt-${uid}`,
     publishRunId,
@@ -311,6 +337,8 @@ describe('createAttestationsDirectToEas: a license offer after a crash', () => {
     landedTxs.clear()
     offerUidByTx.clear()
     offersOnChain.clear()
+    indexedOffers.length = 0
+    indexerFailure = undefined
   })
 
   test("is reported from the run's landed transaction that reconcile recorded, and not sent again", async () => {
@@ -372,5 +400,58 @@ describe('createAttestationsDirectToEas: a license offer after a crash', () => {
 
     expect(multis().map((tx) => tx.schemas)).toEqual([[LICENSE_OFFER_SCHEMA_UID]])
     expect(result.publishedBatch?.licenseOfferUid).toBe(OFFER)
+  })
+
+  const OTHER_TERMS = `0x${'cd'.repeat(32)}`
+
+  test("is sent when another client's later offer on the Seed has other terms", async () => {
+    // The device recorded CC BY; another client then attested other terms from the same wallet.
+    landedOffer('recorded', 'run0', { uid: h('d') })
+    indexedOffers.push({ uid: h('f'), attester: PUBLISHER, timeCreated: OFFER_TIME + 10, revocationTime: 0, termsHash: OTHER_TERMS })
+
+    const result = await run(allRecorded, { publishRunId: 'run1' })
+
+    expect(multis().map((tx) => tx.schemas)).toEqual([[LICENSE_OFFER_SCHEMA_UID]])
+    expect(result.publishedBatch?.licenseOfferUid).toBe(OFFER)
+  })
+
+  test("is sent when another client's later same-terms offer was revoked", async () => {
+    landedOffer('recorded', 'run0', { uid: h('d') })
+    indexedOffers.push({ uid: h('f'), attester: PUBLISHER, timeCreated: OFFER_TIME + 10, revocationTime: OFFER_TIME + 20, termsHash: TERMS })
+
+    await run(allRecorded, { publishRunId: 'run1' })
+
+    expect(multis().map((tx) => tx.schemas)).toEqual([[LICENSE_OFFER_SCHEMA_UID]])
+  })
+
+  test('is not sent again when the only offer with other terms came before it', async () => {
+    landedOffer('recorded', 'run0', { uid: h('d') })
+    indexedOffers.push(
+      { uid: h('f'), attester: PUBLISHER, timeCreated: OFFER_TIME - 10, revocationTime: 0, termsHash: OTHER_TERMS },
+      { uid: h('d'), attester: PUBLISHER, timeCreated: OFFER_TIME, revocationTime: 0, termsHash: TERMS },
+    )
+
+    const result = await run(allRecorded, { publishRunId: 'run1' })
+
+    expect(multis()).toEqual([])
+    expect(result.publishedBatch?.licenseOfferUid).toBe(h('d'))
+  })
+
+  test("is not sent again when a later offer with other terms is another attester's", async () => {
+    landedOffer('recorded', 'run0', { uid: h('d') })
+    indexedOffers.push({ uid: h('f'), attester: `0x${'ef'.repeat(20)}`, timeCreated: OFFER_TIME + 10, revocationTime: 0, termsHash: OTHER_TERMS })
+
+    await run(allRecorded, { publishRunId: 'run1' })
+
+    expect(multis()).toEqual([])
+  })
+
+  test("is sent when the Seed's offers can't be listed", async () => {
+    landedOffer('recorded', 'run0', { uid: h('d') })
+    indexerFailure = new Error('indexer down')
+
+    await run(allRecorded, { publishRunId: 'run1' })
+
+    expect(multis().map((tx) => tx.schemas)).toEqual([[LICENSE_OFFER_SCHEMA_UID]])
   })
 })
