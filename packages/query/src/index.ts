@@ -20,6 +20,8 @@ export {
 export type { GetSeedAttestationsOptions } from './api.js'
 export { getInclusions, inclusionsForPosts, getStaff, mastheadsForIdentity, pendingFor } from './pairs.js'
 export type { Inclusion, PostInclusion, PairReadOptions, PendingHalf, PendingForFilter } from './pairs.js'
+export { getClaims, claimsByIdentity } from './claims.js'
+export type { Claim } from './claims.js'
 
 export {
   registerLocalQuerySource,

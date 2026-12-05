@@ -5,6 +5,7 @@ import {
   getItemVersionsFromEas,
   getItemPropertiesFromEas,
   getPairHalvesFromEas,
+  getAttestationsFromEas,
   EasClient,
   easName,
   withExcludeRevokedFilter,
@@ -115,6 +116,10 @@ export function createRemoteQueryDataSource(): QueryDataSource {
 
     async listPairHalves(opts) {
       return getPairHalvesFromEas(opts)
+    },
+
+    async listAttestations(opts) {
+      return getAttestationsFromEas(opts)
     },
   }
 }

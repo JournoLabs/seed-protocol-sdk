@@ -9,8 +9,7 @@ import {
 import { initializeQueryPlatform } from './bootstrap.js'
 import type { SeedDependencies } from './assembleSeeds.js'
 import { getQueryCacheManager } from './cache/index.js'
-import { checkedAtFor, checkWindowAged, findChangedItems, nowSeconds, type ItemChangeCheck } from './cache/changes.js'
-import type { CachedPairData } from './cache/types.js'
+import { cachedAnswers, seedAttesters } from './cachedAnswers.js'
 import { getRemoteQueryDataSource } from './source/index.js'
 import type { QueryDataSource } from './source/types.js'
 import type { AttestationLike, VersionPin } from './types.js'
@@ -124,16 +123,6 @@ type Side = 'publication' | 'other'
 
 const SCHEMA: Record<PairKind, string> = { inclusion: INCLUSION_SCHEMA_UID, staff: STAFF_SCHEMA_UID }
 
-/** Attester (lowercase) by seed uid, for the seeds EAS returns live. */
-async function seedAttesters(source: QueryDataSource, uids: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  if (uids.length === 0) return out
-  for (const seed of await source.getSeedsByUids(uids)) {
-    if (seed.attester && !seed.revoked) out.set(seed.id.toLowerCase(), seed.attester.toLowerCase())
-  }
-  return out
-}
-
 /**
  * Whether `versionUid` is a live Version of `postUid` by `postAttester` created by `at`. A pin to
  * anything else would name a state `getSeeds` can't show (ADR 0011).
@@ -246,58 +235,21 @@ async function pairsFor(
 ): Promise<Map<string, LivePair[]>> {
   await initializeQueryPlatform({ source: 'remote' })
   const source = getRemoteQueryDataSource()
-  const cache = getQueryCacheManager()
-  const useCache = options?.cache !== false && cache.enabled
-
+  const useCache = options?.cache !== false && getQueryCacheManager().enabled
   const wanted = [...new Set(uids.map((uid) => uid.trim().toLowerCase()).filter((uid) => BYTES32.test(uid)))]
-  const answers = new Map<string, LivePair[]>()
-
-  if (useCache) {
-    const checks = new Map<string, ItemChangeCheck>()
-    const cachedByUid = new Map<string, CachedPairData<LivePair[]>>()
-    for (const uid of wanted) {
-      const cached = cache.getPairAnswer<LivePair[]>(answerKey(kind, side, uid))
-      if (!cached) continue
-      cachedByUid.set(uid, cached)
-      checks.set(uid, cached)
-    }
-    if (checks.size > 0) {
-      const startedAt = nowSeconds()
-      const found = await findChangedItems(source, checks)
-      for (const [uid, cached] of cachedByUid) {
-        if (!found || found.changed.has(uid)) {
-          cache.clearPairAnswer(answerKey(kind, side, uid))
-          continue
-        }
-        if (checkWindowAged(cached, startedAt)) {
-          cache.setPairAnswer(answerKey(kind, side, uid), {
-            ...cached,
-            checkedAt: checkedAtFor(startedAt),
-            seenChangeKeys: found.seenChangeKeys.get(uid) ?? [],
-          })
-        }
-        answers.set(uid, cached.answer)
-      }
-    }
-  }
-
-  const missing = wanted.filter((uid) => !answers.has(uid))
-  if (missing.length > 0) {
-    const startedAt = nowSeconds()
-    const read = await readLivePairs(source, kind, side, missing)
-    for (const [uid, { pairs, dependencies }] of read) {
-      answers.set(uid, pairs)
-      if (useCache) {
-        cache.setPairAnswer(answerKey(kind, side, uid), {
-          answer: pairs,
-          dependencies,
-          checkedAt: checkedAtFor(startedAt),
-          seenChangeKeys: [],
-          lastUpdated: startedAt,
-        })
-      }
-    }
-  }
+  const answers = await cachedAnswers(
+    source,
+    wanted,
+    (uid) => answerKey(kind, side, uid),
+    async (missing) =>
+      new Map(
+        [...(await readLivePairs(source, kind, side, missing))].map(([uid, { pairs, dependencies }]) => [
+          uid,
+          { answer: pairs, dependencies },
+        ]),
+      ),
+    useCache,
+  )
 
   const out = new Map<string, LivePair[]>()
   for (const uid of uids) out.set(uid, answers.get(uid.trim().toLowerCase()) ?? [])
@@ -504,30 +456,18 @@ export async function pendingFor(filter: PendingForFilter, options?: PairReadOpt
 
   await initializeQueryPlatform({ source: 'remote' })
   const source = getRemoteQueryDataSource()
-  const cache = getQueryCacheManager()
-  const useCache = options?.cache !== false && cache.enabled
+  const useCache = options?.cache !== false && getQueryCacheManager().enabled
   const key = `pending:${attester ?? ''}:${publications ? [...publications].sort().join(',') : ''}`
-
-  if (useCache) {
-    const cached = cache.getPairAnswer<PendingHalf[]>(key)
-    if (cached) {
-      const startedAt = nowSeconds()
-      const found = await findChangedItems(source, new Map([[key, cached]]))
-      if (found && !found.changed.has(key)) {
-        if (checkWindowAged(cached, startedAt)) {
-          cache.setPairAnswer(key, { ...cached, checkedAt: checkedAtFor(startedAt), seenChangeKeys: found.seenChangeKeys.get(key) ?? [] })
-        }
-        return cached.answer
-      }
-      cache.clearPairAnswer(key)
-    }
-  }
-
-  const startedAt = nowSeconds()
-  const recipients = attester ? [attester] : [...new Set((await seedAttesters(source, [...publications!])).values())]
-  const { pending, dependencies } = await readPending(source, recipients, publications)
-  if (useCache) {
-    cache.setPairAnswer(key, { answer: pending, dependencies, checkedAt: checkedAtFor(startedAt), seenChangeKeys: [], lastUpdated: startedAt })
-  }
-  return pending
+  const answers = await cachedAnswers(
+    source,
+    [key],
+    (k) => k,
+    async () => {
+      const recipients = attester ? [attester] : [...new Set((await seedAttesters(source, [...publications!])).values())]
+      const { pending, dependencies } = await readPending(source, recipients, publications)
+      return new Map([[key, { answer: pending, dependencies }]])
+    },
+    useCache,
+  )
+  return answers.get(key) ?? []
 }

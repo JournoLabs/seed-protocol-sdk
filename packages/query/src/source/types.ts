@@ -76,6 +76,18 @@ export type QueryDataSource = {
   }): Promise<PairHalfAttestation[]>
 
   /**
+   * Optional: attestations of `schemaUids` with one of `refUIDs` as refUID, by one of `attesters`,
+   * or with one of `ids` as uid, revoked ones included. Claim reads need it; only the remote source
+   * has it.
+   */
+  listAttestations?(opts: {
+    schemaUids: string[]
+    refUIDs?: string[]
+    attesters?: string[]
+    ids?: string[]
+  }): Promise<PairHalfAttestation[]>
+
+  /**
    * Optional: read html/image bodies from local files instead of Arweave gateway.
    * Return null to fall back to remote hydrate.
    */

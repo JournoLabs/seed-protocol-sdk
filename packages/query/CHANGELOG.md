@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- New `getClaims(standInUids)` and `claimsByIdentity(identityUid)`: who holds a stand-in identity, and which stand-ins an identity holds, by Ask and Claim attestations (`seedprotocol.claimAsk`, `seedprotocol.claim`). A Claim counts when it and its Ask are unrevoked, the Ask is by the stand-in's attester, the Ask's key signed the Claim (`claimKeyDigest`), the Claim's attester attested the named identity, it is the first signed Claim on its Ask, and it is the newest such Claim on the stand-in. The stand-in's attester can claim it for their own identity with no Ask. Both reads check a cached answer against EAS before reusing it. Reading claims needs viem.
+
 ## 0.8.4 (2026-12-05)
 
 - `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth` on the remote source leave out property attestations that share the model's schema UID (an `author` property under `bytes32 author`); they returned them as seeds of the model. `limit` and `skip` now count seeds only.
