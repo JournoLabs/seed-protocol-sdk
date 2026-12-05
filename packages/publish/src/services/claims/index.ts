@@ -120,7 +120,7 @@ export async function attestClaimAsk(params: AttestClaimAskParams): Promise<Atte
  * claims it for an identity of theirs, with no Ask and an empty signature.
  *
  * Refuses before sending when the identity isn't live or the wallet isn't its attester; when the
- * Ask isn't a live Ask, or `askKey` isn't its key; or, for a stand-in, when the wallet isn't its
+ * Ask isn't a live Ask by the stand-in seed's attester, or `askKey` isn't its key; or, for a stand-in, when the wallet isn't its
  * attester. Throws {@link ClaimSchemaNotRegisteredError} when the schema is missing.
  */
 export async function attestClaim(params: AttestClaimParams): Promise<{ uid: Hex }> {
@@ -146,6 +146,9 @@ export async function attestClaim(params: AttestClaimParams): Promise<{ uid: Hex
       throw new Error(`askKey is not the key of Ask ${refUid}. The link may be for another Ask.`)
     }
     standInAttester = (await readLive(ask.refUID.toLowerCase() as Hex, 'The stand-in seed')).attester
+    if (!sameAddress(ask.attester, standInAttester)) {
+      throw new Error(`Ask ${refUid} is not by the stand-in seed's attester, ${standInAttester}, so a Claim on it wouldn't count.`)
+    }
     keySignature = await claimKeySignature({ askKey: params.askKey, askUid: refUid, identityUid, attester })
   } else {
     refUid = uidParam(params.standInUid, 'standInUid')

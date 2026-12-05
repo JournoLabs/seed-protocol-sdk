@@ -615,7 +615,7 @@ await attestClaim({ wallet: ownerWallet, identityUid: ownIdentityUid, standInUid
 
 Either side ends a claim by revoking its own attestation: the owner with `revokeClaimAsk({ wallet, uid: askUid })`, which also cancels an unanswered Ask, and the contributor with `revokeClaim({ wallet, uid })`. To claim again, the owner makes a new Ask with a new link.
 
-The helpers read the seeds and the Ask from the chain and refuse before sending when the wallet isn't the attester the table names (an automation session key never is), a seed or the Ask isn't live, the Ask isn't a claim Ask, or `askKey` isn't the Ask's key. Only the stand-in's own attester can claim it without an Ask. A missing schema throws `ClaimSchemaNotRegisteredError`.
+The helpers read the seeds and the Ask from the chain and refuse before sending when the wallet isn't the attester the table names (an automation session key never is), a seed or the Ask isn't live, the Ask isn't a claim Ask by the stand-in seed's attester, or `askKey` isn't the Ask's key. Only the stand-in's own attester can claim it without an Ask. A missing schema throws `ClaimSchemaNotRegisteredError`.
 
 To read who holds a stand-in, use `getClaims` and `claimsByIdentity` from `@seedprotocol/query`, which apply the claim rules ([its README](../packages/query/README.md#claims-getclaims-claimsbyidentity)).
 
