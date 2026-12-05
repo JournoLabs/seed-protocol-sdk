@@ -4,10 +4,19 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { waitFor } from 'xstate'
 import { eq } from 'drizzle-orm'
-import { BaseDb, generateId, importJsonSchema, Item, rewriteHtmlEmbeddedImagesOnDisk, versions } from '@seedprotocol/sdk'
+import {
+  BaseDb,
+  generateId,
+  importJsonSchema,
+  Item,
+  rewriteHtmlEmbeddedImagesOnDisk,
+  setBlobSources,
+  versions,
+} from '@seedprotocol/sdk'
 import { digestHex, getBagFile, validateBag, type Bag } from '../../src'
 import { writeBagDirectory } from '../../src/node'
 import { getPublicArweaveRawUrl } from '@seedprotocol/arweave'
+import { checksumAddress } from '@seedprotocol/eas'
 import { ArchiveExportError, exportArchive } from '../../src/seed/exportArchive'
 import { waitForPendingOutboxOps } from '../../../sdk/src/outbox'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../../sdk/__tests__/test-utils/client-init'
@@ -73,7 +82,7 @@ const contextOf = (item: Item<any>, propertyName: string) => {
 const text = (bag: Bag, p: string) => new TextDecoder().decode(getBagFile(bag, p)?.bytes)
 
 /** A post whose feature image is published as IMAGE_TX and whose Html points at it, marked published. */
-async function createPublishedPost(): Promise<Item<any>> {
+async function createPublishedPost(imageTx: string = IMAGE_TX): Promise<Item<any>> {
   const post = await Item.create({
     schemaName: SCHEMA_NAME,
     modelName: 'ArchivedPost',
@@ -98,7 +107,7 @@ async function createPublishedPost(): Promise<Item<any>> {
   await waitForPendingOutboxOps()
   const imageItem = (await Item.find({ seedLocalId: contextOf(post, 'featureImage').propertyValue! }))!
   const st = imageItem.internalProperties['storageTransactionId'] ?? imageItem.allProperties['storageTransactionId']
-  st!.value = IMAGE_TX
+  st!.value = imageTx
   await st!.save()
   await waitForIdle(imageItem, 'Item', 15000)
   await rewriteHtmlEmbeddedImagesOnDisk(post.seedLocalId, [], [contextOf(post, 'html').propertyValue!])
@@ -198,6 +207,13 @@ testDescribe('exportArchive', () => {
     expect(info).toContain('Source-Organization: Test Desk\n')
     expect(info).toContain(`Seed-Uid: ${post.seedUid}\n`)
     expect(info).toContain('Seed-Bag-Times: local-record\n')
+    // Checksummed, as a reproducible bag writes it; the agent is the package that made the bag
+    expect(checksumAddress(UNPUBLISH_TEST_PUBLISHER)).not.toBe(UNPUBLISH_TEST_PUBLISHER)
+    expect(info).toContain(`EAS-Attester: ${checksumAddress(UNPUBLISH_TEST_PUBLISHER)}\n`)
+    expect(info).toContain('Bag-Software-Agent: @seedprotocol/archive exportArchive (')
+    expect(premis).toContain(`<premis:agentIdentifierValue>${checksumAddress(UNPUBLISH_TEST_PUBLISHER)}</premis:agentIdentifierValue>`)
+    expect(premis).toContain('<premis:agentIdentifierValue>@seedprotocol/archive</premis:agentIdentifierValue>')
+    expect(premis).not.toContain('@seedprotocol/sdk')
 
     const bagitPy = findBagitPy()
     if (bagitPy || bagitPyRequired()) {
@@ -207,6 +223,31 @@ testDescribe('exportArchive', () => {
       await writeBagDirectory(bag, path.join(dir, 'bag'))
       const result = runBagitPy(bagitPy!, path.join(dir, 'bag'))
       expect(result.output).toContain('is valid')
+    }
+  }, 120000)
+
+  it('names an image stored under an ipfs:// id by that id, not as an Arweave transaction', async () => {
+    const id = 'ipfs://bafkreiexportarchiveimagecidxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'
+    setBlobSources([
+      {
+        id: 'ipfs',
+        key: (storageId) => (storageId.startsWith('ipfs://') ? storageId.slice('ipfs://'.length) : undefined),
+        urls: (key) => [`https://ipfs.test/ipfs/${key}`],
+      },
+    ])
+    try {
+      const post = await createPublishedPost(id)
+      const { bag, omitted, arweaveTransactions } = await exportArchive(post, { fetch: false })
+      expect(omitted).toEqual([])
+      const item = JSON.parse(text(bag, 'data/item.json'))
+      expect(item.properties.featureImage).toMatchObject({ storageId: id, file: `assets/${digestHex('sha256', PNG_BYTES)}.png` })
+      expect(item.properties.featureImage.arweaveTransactionId).toBeUndefined()
+      const premis = text(bag, 'metadata/premis.xml')
+      expect(premis).toContain(`<premis:originalName>${id}</premis:originalName>`)
+      expect(premis).not.toContain('ar://ipfs://')
+      expect(Object.values(arweaveTransactions)).not.toContain(id)
+    } finally {
+      setBlobSources([])
     }
   }, 120000)
 

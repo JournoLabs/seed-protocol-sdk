@@ -6,13 +6,26 @@ import { BaseFileManager } from '@/helpers'
 import { INTERNAL_PROPERTY_NAMES } from '@/helpers/constants'
 import { getPropertyClear } from '@/db/read/getPropertyClear'
 import type { UnpublishedRelatedItem } from '@/db/read/publishErrors'
-import { getPublishGraph, type PublishGraphNode, type PublishGraphProperty, type PublishMode } from '@/db/read/publishGraph'
+import {
+  getPublishGraph,
+  type PublishBackReferences,
+  type PublishGraphNode,
+  type PublishGraphProperty,
+  type PublishMode,
+} from '@/db/read/publishGraph'
 import { getPublishUploadSources, type PublishUploadSource } from '@/db/read/getPublishUploads'
+import { estimateEncryptedUploadBytes } from '@/helpers/encryptedUploadSize'
 
 export type { PublishMode }
 
 export type SummarizePublishWorkOptions = {
   publishMode?: PublishMode
+  /**
+   * How a reference back to an item this publish creates is counted, as `getPublishPayload` takes
+   * it: `'link'` (the publish contract) attests it now; `'defer'` (the default; direct EAS) leaves
+   * it for the item's next publish and doesn't count it.
+   */
+  backReferences?: PublishBackReferences
 }
 
 export type PublishWorkSummary = {
@@ -49,13 +62,17 @@ export function estimateDataUriByteLength(dataUri: string): number | null {
   return Math.max(0, Math.floor((b64.length * 3) / 4) - padding)
 }
 
-/** Bytes an upload carries (a composite's children summed, as before framing). */
+/**
+ * Bytes an upload carries: a composite's children summed, as before framing; a private upload's
+ * envelope size, at most.
+ */
 async function sourceBytes(source: PublishUploadSource): Promise<number> {
   let total = 0
   for (const filePath of source.children ? source.children.map((c) => c.filePath) : [source.filePath!]) {
     total += (await BaseFileManager.getFileSize(filePath)) ?? 0
   }
-  return total
+  // A private upload goes out as an envelope: padded, with a header and a key wrap.
+  return source.private && total > 0 ? estimateEncryptedUploadBytes(total) : total
 }
 
 /**
@@ -92,10 +109,23 @@ async function propertyWork(
   return clear.retract ? { attestations: 0, revocations: clear.retractScope.length } : { attestations: 1, revocations: 0 }
 }
 
+/** The seed (and property) whose storage transaction attests one upload. */
+export type PublishUploadTarget = Pick<
+  PublishUploadSource,
+  'seedLocalId' | 'versionLocalId' | 'itemPropertyName' | 'itemPropertyLocalId'
+>
+
 export type PublishUploadSummary = Pick<
   PublishWorkSummary,
   'uploadCount' | 'uploadBytes' | 'uploadSizes' | 'unpublishedRelatedItems'
->
+> & {
+  /**
+   * Every upload the publish makes, empty files included, in upload order. Each becomes a storage
+   * transaction attestation on its seed, so `validateItemForPublish` given one placeholder
+   * transaction id per target builds the payload the publish will send.
+   */
+  uploadTargets: PublishUploadTarget[]
+}
 
 async function summarizeUploads(sources: PublishUploadSource[]): Promise<Pick<PublishWorkSummary, 'uploadCount' | 'uploadBytes' | 'uploadSizes'>> {
   const acc = { uploadCount: 0, uploadBytes: 0, uploadSizes: [] as number[] }
@@ -117,11 +147,19 @@ async function summarizeUploads(sources: PublishUploadSource[]): Promise<Pick<Pu
  */
 export const summarizePublishUploads = async (
   item: { seedLocalId: string; modelName?: string },
-  options?: SummarizePublishWorkOptions,
+  // No `backReferences`: references don't change what a publish uploads.
+  options?: Pick<SummarizePublishWorkOptions, 'publishMode'>,
 ): Promise<PublishUploadSummary> => {
   const graph = await getPublishGraph(item, { publishMode: options?.publishMode ?? 'patch' })
-  const uploads = await summarizeUploads(await getPublishUploadSources(graph))
-  return { ...uploads, unpublishedRelatedItems: graph.unpublishedRelatedItems }
+  const sources = await getPublishUploadSources(graph)
+  const uploads = await summarizeUploads(sources)
+  const uploadTargets = sources.map(({ seedLocalId, versionLocalId, itemPropertyName, itemPropertyLocalId }) => ({
+    seedLocalId,
+    versionLocalId,
+    itemPropertyName,
+    itemPropertyLocalId,
+  }))
+  return { ...uploads, unpublishedRelatedItems: graph.unpublishedRelatedItems, uploadTargets }
 }
 
 /**
@@ -133,7 +171,7 @@ export const summarizePublishWork = async (
   options?: SummarizePublishWorkOptions,
 ): Promise<PublishWorkSummary> => {
   const publishMode: PublishMode = options?.publishMode ?? 'patch'
-  const graph = await getPublishGraph(item, { publishMode })
+  const graph = await getPublishGraph(item, { publishMode, backReferences: options?.backReferences })
   const sources = await getPublishUploadSources(graph)
   const acc: PublishWorkSummary = {
     publishMode,

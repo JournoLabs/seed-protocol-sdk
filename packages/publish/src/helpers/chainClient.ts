@@ -7,13 +7,33 @@ import {
   type TransactionReceipt,
 } from 'viem'
 import { getPublishConfig } from '../config'
-import { PublishTransactionRevertedError } from '../errors'
+import { PublishServiceUnreachableError, PublishTransactionRevertedError } from '../errors'
 import { getPublishRpcUrl, getPublishViemChain } from './chainConfig'
+import { redactServiceUrl } from './serviceUnreachable'
 
 type PublishPublicClient = PublicClient
 
 let _client: PublishPublicClient | null = null
 let _clientKey: string | null = null
+
+/** viem's default request timeout, used when `PublishConfig.rpcTimeoutMs` is unset. */
+const VIEM_DEFAULT_TIMEOUT_MS = 10_000
+
+/**
+ * When the oldest request since the client's last response was made, or `null` when every request
+ * has been answered. Any HTTP response counts, error statuses included.
+ */
+type RpcSilence = { unansweredSince: number | null }
+
+let _silence: RpcSilence = { unansweredSince: null }
+
+function publishRpcTimeoutMs(): number | undefined {
+  try {
+    return getPublishConfig().rpcTimeoutMs
+  } catch {
+    return undefined
+  }
+}
 
 function publishRpcFetchOptions(): { headers: { 'x-secret-key': string } } | undefined {
   try {
@@ -29,9 +49,20 @@ function createPublishPublicClient(): PublishPublicClient {
   const chain = getPublishViemChain()
   const rpcUrl = getPublishRpcUrl()
   const fetchOptions = publishRpcFetchOptions()
+  const timeout = publishRpcTimeoutMs()
+  const silence = _silence
   return createPublicClient({
     chain,
-    transport: http(rpcUrl, fetchOptions ? { fetchOptions } : undefined),
+    transport: http(rpcUrl, {
+      ...(fetchOptions && { fetchOptions }),
+      ...(timeout !== undefined && { timeout }),
+      onFetchRequest: () => {
+        silence.unansweredSince ??= performance.now()
+      },
+      onFetchResponse: () => {
+        silence.unansweredSince = null
+      },
+    }),
   })
 }
 
@@ -47,9 +78,10 @@ export function getPublishPublicClient(): PublishPublicClient {
   } catch {
     secret = ''
   }
-  const key = `${chain.id}:${rpcUrl}:${secret ? '1' : '0'}:${secret}`
+  const key = `${chain.id}:${rpcUrl}:${secret ? '1' : '0'}:${secret}:${publishRpcTimeoutMs() ?? ''}`
   if (!_client || _clientKey !== key) {
     _clientKey = key
+    _silence = { unansweredSince: null }
     _client = createPublishPublicClient()
   }
   return _client
@@ -62,14 +94,49 @@ export function resetPublishPublicClient(): void {
 }
 
 /**
- * Waits for `transactionHash` to be mined and returns its receipt.
+ * Waits for `transactionHash` to be mined and returns its receipt. A receipt that isn't found yet
+ * keeps it waiting, up to viem's 180 s timeout.
+ *
+ * viem drops the errors of the requests it polls with, so an RPC that stops answering would
+ * otherwise hold the wait until that timeout. Once a request has gone unanswered for three request
+ * timeouts (`PublishConfig.rpcTimeoutMs`, default 10 s, so 30 s), with no response to any request
+ * since, the wait fails instead. viem's polling goes on in the background until it finds the
+ * receipt or times out.
  *
  * @throws PublishTransactionRevertedError when the transaction reverted. A successful receipt
  * only covers the outer transaction: for a sponsored (relayed) send, check the receipt's logs to
  * confirm the inner call did what it should.
+ * @throws PublishServiceUnreachableError `RPC_UNREACHABLE` when the RPC stopped answering. The
+ * transaction may still land.
  */
 export async function waitForPublishReceipt(transactionHash: Hex): Promise<TransactionReceipt> {
-  const receipt = await getPublishPublicClient().waitForTransactionReceipt({ hash: transactionHash })
+  const client = getPublishPublicClient()
+  const silence = _silence
+  const limitMs = 3 * (publishRpcTimeoutMs() ?? VIEM_DEFAULT_TIMEOUT_MS)
+  const wait = client.waitForTransactionReceipt({ hash: transactionHash })
+  let timer: ReturnType<typeof setInterval> | undefined
+  const unreachable = new Promise<never>((_, reject) => {
+    timer = setInterval(() => {
+      const since = silence.unansweredSince
+      if (since === null || performance.now() - since < limitMs) return
+      const url = getPublishRpcUrl()
+      reject(
+        new PublishServiceUnreachableError(
+          'RPC_UNREACHABLE',
+          redactServiceUrl(url),
+          undefined,
+          new Error(`No response from the RPC for ${limitMs} ms while waiting for ${transactionHash}`),
+        ),
+      )
+    }, Math.min(1_000, limitMs / 3))
+  })
+  let receipt: TransactionReceipt
+  try {
+    receipt = await Promise.race([wait, unreachable])
+  } finally {
+    clearInterval(timer)
+    wait.catch(() => {})
+  }
   if (receipt.status === 'reverted') throw new PublishTransactionRevertedError(transactionHash, receipt)
   return receipt
 }
@@ -110,6 +177,12 @@ export function accountCodeKind(code: string | undefined | null): 'none' | 'eip7
   if (!code || code === '0x') return 'none'
   if (code.toLowerCase().startsWith(EIP7702_DELEGATION_PREFIX)) return 'eip7702-delegated'
   return 'contract'
+}
+
+/** The address an EIP-7702 delegated EOA's code points at, lower-cased; `undefined` for other code. */
+export function delegationTarget(code: string | undefined | null): Address | undefined {
+  if (accountCodeKind(code) !== 'eip7702-delegated') return undefined
+  return `0x${code!.slice(EIP7702_DELEGATION_PREFIX.length, EIP7702_DELEGATION_PREFIX.length + 40).toLowerCase()}` as Address
 }
 
 export async function getAccountCodeKind(address: string): Promise<ReturnType<typeof accountCodeKind>> {

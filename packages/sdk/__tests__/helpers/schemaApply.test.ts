@@ -138,6 +138,15 @@ testDescribe('applySchemaFile', () => {
     expect(result.skipped).toBe(true)
   }, 60_000)
 
+  it('derives the ids @seedprotocol/rdf derives for a schema file without ids', () => {
+    // rdf's withSchemaIds (packages/rdf/src/schemaIds.ts) checks the same vector.
+    expect([deriveSchemaFileId('Blog'), deriveSchemaFileId('Blog', 'Post'), deriveSchemaFileId('Blog', 'Post', 'title')]).toEqual([
+      '5945b0f13a',
+      '313a8733b8',
+      'd594dfebd3',
+    ])
+  })
+
   it('assigns missing ids once, from the names, and keeps them when the schema changes', async () => {
     const name = 'Apply Stable Ids'
     const base: SchemaFileInput = {
@@ -236,7 +245,7 @@ testDescribe('applySchemaFile', () => {
           indexes: ['title'],
           properties: {
             title: { id: 'apply-next-fields-title', type: 'Text', validation: { maxLength: 80 }, description: 'Headline' },
-            body: { id: 'apply-next-fields-body', type: 'Html', htmlEmbeddedDataUriPolicy: 'preserve' },
+            body: { id: 'apply-next-fields-body', type: 'Html', htmlEmbeddedDataUriPolicy: 'preserve', private: true },
           },
         },
       },
@@ -259,7 +268,16 @@ testDescribe('applySchemaFile', () => {
       description: 'Headline',
     })
     expect(saved?.models.FieldsPost.properties.body.htmlEmbeddedDataUriPolicy).toBe('preserve')
+    expect(saved?.models.FieldsPost.properties.body.private).toBe(true)
+    expect(saved?.models.FieldsPost.properties.title.private).toBeUndefined()
     expect(Object.keys(saved?.models ?? {}).sort()).toEqual(['FieldsNote', 'FieldsPost'])
+
+    // The flag is part of the property's definition, where publish will read it.
+    const { getPropertyDefinitions } = await import('@/helpers/propertyDefinition')
+    const [modelRow] = await BaseDb.getAppDb()!.select().from(modelsTable).where(eq(modelsTable.schemaFileId, 'apply-next-fields-post'))
+    const definitions = await getPropertyDefinitions(modelRow!.id)
+    expect(definitions.get("body")?.private).toBe(true)
+    expect(definitions.get("title")?.private).toBeUndefined()
   }, 60_000)
 
   it('syncSchemaFromSource replaces a changed file of the same id and version', async () => {

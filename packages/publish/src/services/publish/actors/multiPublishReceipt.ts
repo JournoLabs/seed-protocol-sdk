@@ -21,6 +21,8 @@ export type MultiPublishRequestLike = {
     _propertyName?: string
     _metadataLocalId?: string
     _attestedValue?: string
+    /** A license offer (ADR 0039), not a property. */
+    _licenseOffer?: boolean
   }>
 }
 
@@ -41,6 +43,8 @@ export type RequestAttestations = {
   /** Version attestation created for the request (only when it had no version uid). */
   versionUid?: string
   propertyPairs: AttributedPropertyPair[]
+  /** The license offer this request carried, kept out of {@link propertyPairs}. */
+  licenseOfferUid?: string
 }
 
 const isZero = (uid: string | undefined): boolean =>
@@ -50,7 +54,13 @@ const sameSchema = (a: string | undefined, b: string | undefined): boolean =>
   !!a && !!b && toHex32Normalized(a) === toHex32Normalized(b)
 
 /** Property attestations EAS creates for one request: one per data entry of each list entry. */
-type PropertySlot = { schema?: string; propertyName?: string; metadataLocalId?: string; value?: string }
+type PropertySlot = {
+  schema?: string
+  propertyName?: string
+  metadataLocalId?: string
+  value?: string
+  licenseOffer?: boolean
+}
 
 function expandPropertySlots(req: MultiPublishRequestLike): PropertySlot[] {
   const out: PropertySlot[] = []
@@ -63,7 +73,8 @@ function expandPropertySlots(req: MultiPublishRequestLike): PropertySlot[] {
         ? att._metadataLocalId
         : undefined
     const value = typeof att?._attestedValue === 'string' ? att._attestedValue : undefined
-    for (let k = 0; k < count; k++) out.push({ schema: att?.schema, propertyName, metadataLocalId, value })
+    const licenseOffer = att?._licenseOffer === true
+    for (let k = 0; k < count; k++) out.push({ schema: att?.schema, propertyName, metadataLocalId, value, licenseOffer })
   }
   return out
 }
@@ -109,6 +120,10 @@ export function attributeMultiPublishReceipt(params: {
     for (const slot of expandPropertySlots(req)) {
       const attestationUid = take(slot.schema)
       if (!attestationUid || !slot.schema) continue
+      if (slot.licenseOffer) {
+        out[i]!.licenseOfferUid = attestationUid
+        continue
+      }
       out[i]!.propertyPairs.push({
         schemaUid: slot.schema,
         attestationUid,
@@ -119,4 +134,50 @@ export function attributeMultiPublishReceipt(params: {
     }
   })
   return out
+}
+
+/**
+ * Every attestation uid one multiPublish part holds, request by request: the seed, the version,
+ * the properties and the license offer. A seed or version the request already had counts too.
+ * `requests` are as sent; `attributed` is {@link attributeMultiPublishReceipt}'s answer for them.
+ * Without zero uids or repeats.
+ */
+export function partAttestationUids(
+  requests: MultiPublishRequestLike[],
+  attributed: RequestAttestations[],
+): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  const add = (uid: string | undefined) => {
+    if (isZero(uid)) return
+    const hex = toHex32Normalized(uid!)
+    if (seen.has(hex)) return
+    seen.add(hex)
+    out.push(hex)
+  }
+  requests.forEach((req, i) => {
+    const created = attributed[i]
+    add(isZero(req.seedUid) ? created?.seedUid : req.seedUid)
+    add(isZero(req.versionUid) ? created?.versionUid : req.versionUid)
+    for (const pair of created?.propertyPairs ?? []) add(pair.attestationUid)
+    add(created?.licenseOfferUid)
+  })
+  return out
+}
+
+/**
+ * Whether a successful receipt attested none of what `requests` ask for: they ask for at least one
+ * attestation and the receipt holds no `Attested` event from `attester` on the configured EAS.
+ */
+export function attestedNothing(params: {
+  receipt: ReceiptLike
+  requests: MultiPublishRequestLike[]
+  easContractAddress: string
+  attester: string
+}): boolean {
+  const { receipt, requests, easContractAddress, attester } = params
+  const asks = requests.some(
+    (req) => isZero(req.seedUid) || isZero(req.versionUid) || expandPropertySlots(req).length > 0,
+  )
+  return asks && getAttestedUidsFromReceipt(receipt, easContractAddress, attester).length === 0
 }

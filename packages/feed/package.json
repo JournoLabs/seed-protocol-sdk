@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/feed",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "description": "RSS 2.0, Atom and JSON Feed generation for Seed Protocol items, with HTTP handlers, ETag caching and RFC 5005 archives",
   "keywords": [
     "seed-protocol",
@@ -36,7 +36,7 @@
   ],
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && vite build && node ../../scripts/fix-dts-specifiers.js",
-    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js"
+    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "dependencies": {
     "@seedprotocol/arweave": "workspace:*",
@@ -44,13 +44,15 @@
     "@seedprotocol/query": "workspace:*",
     "debug": "^4.4.1",
     "feedsmith": "^2.9.0",
-    "image-size": "^1.1.1",
+    "image-size": "^2.1.0",
     "pluralize": "^8.0.0",
     "rss-parser": "^3.13.0",
+    "turndown": "7.2.0",
     "xmlbuilder2": "^4.0.3"
   },
   "devDependencies": {
     "@types/bun": "1.4.3",
+    "@types/turndown": "5.0.5",
     "typescript": "~5.9.3",
     "vite": "^8.0.0"
   },

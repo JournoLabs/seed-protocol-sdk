@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/mapping",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "description": "Map markdown and RSS/Atom sources onto Seed Protocol model properties: headless mapping helpers plus an optional React FieldMapper UI",
   "keywords": [
     "seed-protocol",
@@ -43,7 +43,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && vite build && node ../../scripts/fix-dts-specifiers.js --alias '~/'",
-    "prepublishOnly": "npm run build && node ../../scripts/sync-versions.js",
+    "prepublishOnly": "npm run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js",
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {

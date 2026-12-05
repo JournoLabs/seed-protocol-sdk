@@ -22,19 +22,24 @@ afterEach(() => {
 })
 
 describe('localPublishGas', () => {
-  test('counts 710 gas per attested byte and 350k per new seed', () => {
-    expect(localPublishGas([request('a', 1_000)])).toBe(710_000n)
-    expect(localPublishGas([request('a', 1_000, ZERO)])).toBe(1_060_000n)
+  test('counts 710 gas per attested byte, 140k per attestation and 350k per new seed', () => {
+    expect(localPublishGas([request('a', 1_000)])).toBe(850_000n)
+    expect(localPublishGas([request('a', 1_000, ZERO)])).toBe(1_200_000n)
+  })
+
+  test('counts each attestation in a list', () => {
+    const twoEntries = { localId: 'a', seedUid: SEED, listOfAttestations: [{ data: [{ data: bytes(10) }, { data: bytes(10) }] }] }
+    expect(localPublishGas([twoEntries])).toBe(2n * 140_000n + 20n * 710n)
   })
 
   test('leaves out new seeds for a transaction of properties only', () => {
-    expect(localPublishGas([request('a', 1_000, ZERO)], { newPairs: false })).toBe(710_000n)
+    expect(localPublishGas([request('a', 1_000, ZERO)], { newPairs: false })).toBe(850_000n)
   })
 })
 
 describe('assertPublishFits', () => {
   test('passes a publish at the limit', () => {
-    const fits = request('a', Math.floor(16_000_000 / 710))
+    const fits = request('a', Math.floor((16_000_000 - 140_000) / 710))
     expect(() => assertPublishFits(FROM, [fits])).not.toThrow()
   })
 
@@ -63,7 +68,7 @@ describe('assertPublishFits', () => {
   })
 
   test('takes the limit from maxPublishGas', () => {
-    publishConfig = { maxPublishGas: 1_000n }
+    publishConfig = { maxPublishGas: 140_710n }
     expect(() => assertPublishFits(FROM, [request('a', 1)])).not.toThrow()
     expect(() => assertPublishFits(FROM, [request('a', 2)])).toThrow(
       expect.objectContaining({ code: 'PUBLISH_TOO_LARGE' }),

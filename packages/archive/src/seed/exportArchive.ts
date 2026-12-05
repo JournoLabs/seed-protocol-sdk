@@ -7,10 +7,12 @@ import { premisXml, type PremisEvent, type PremisFile } from '../premis'
 import { verifyInstructions } from '../verifyArchive'
 import {
   fetchArweaveRawBytesAcrossGateways,
+  hasUriScheme,
   normalizeRelationPropertyValue,
   resolveSeedIdsFromRefString,
 } from '@seedprotocol/arweave'
 import {
+  checksumAddress,
   getEasAttestationExplorerUrl,
   getEasChainDeployment,
   getEasReadChainId,
@@ -24,6 +26,7 @@ import { parseEasPropertyMetadata, readSeedAtTime, type SeedAtTime } from '@seed
 import {
   BaseFileManager,
   decodeCompositeUpload,
+  fetchBlobBytes,
   findEmbeddedImageFilePath,
   findRelatedSeedRow,
   findSeedRow,
@@ -42,6 +45,7 @@ import {
   normalizeDataType,
   publishPropertyKind,
   refsOf,
+  resolveBlobSource,
   resolveItemStorageChildFile,
   resolveModelRecordByNameOrType,
   resolveStorageDisplay,
@@ -141,10 +145,16 @@ export class ArchiveExportError extends Error {
  */
 export type ArchiveClockSource = 'chain-block' | 'local-record' | 'export-device'
 
+const snapshotSchemaName = (snapshot: object | undefined): string | undefined => {
+  const context = snapshot && 'context' in snapshot ? (snapshot.context as { schemaName?: unknown } | undefined) : undefined
+  return typeof context?.schemaName === 'string' ? context.schemaName : undefined
+}
+
 export type ExportableItem = {
   seedLocalId: string
   modelName?: string
-  getService?: () => { getSnapshot: () => { context: { schemaName?: string } } }
+  /** An Item's actor; its snapshot's `context.schemaName` names the schema when it has one. */
+  getService?: () => { getSnapshot: () => object }
 }
 
 /**
@@ -159,6 +169,8 @@ type ItemJsonProperty = {
   value?: string | string[] | null
   file?: string
   arweaveTransactionId?: string
+  /** The storage id when it isn't an Arweave transaction id (`ipfs://<cid>`). */
+  storageId?: string
   attestationUid?: string
   attestedAt?: string
   attestedAtClock?: ArchiveClockSource
@@ -199,9 +211,10 @@ type ArchiveSource = {
 }
 
 const ARWEAVE_TX_ID = /^[a-z0-9_-]{43}$/i
-const SOFTWARE_AGENT = '@seedprotocol/sdk exportArchive (https://github.com/JournoLabs/seed-protocol-sdk)'
+const SOFTWARE_AGENT = '@seedprotocol/archive exportArchive (https://github.com/JournoLabs/seed-protocol-sdk)'
 /** Raise it when a change would alter a reproducible bag's bytes (ADR 0028). */
-const REPRODUCIBLE_BAG_FORMAT = '1'
+// 2: checksummed EAS-Attester and the @seedprotocol/archive agents (ADR 0031); 1 named the SDK
+const REPRODUCIBLE_BAG_FORMAT = '2'
 
 const isoFromMs = (ms: number | null | undefined): string | undefined =>
   typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : undefined
@@ -283,7 +296,7 @@ async function localSource(item: ExportableItem, fetch: boolean): Promise<Archiv
     versionUid: version.uid,
     versionMs: version.attestationCreatedAt,
     modelName: root.modelName,
-    attester: seedRow?.publisher ?? undefined,
+    attester: seedRow?.publisher ? checksumAddress(seedRow.publisher) : undefined,
     properties: root.properties.map((property) => ({
       key: property.key,
       definition: property.definition,
@@ -348,7 +361,7 @@ function attestedValue(
   return typeof decoded === 'string' ? decoded : JSON.stringify(decoded)
 }
 
-/** The Arweave transaction a storage seed held at `asOf`. */
+/** The storage id (an Arweave transaction, or a URI such as `ipfs://<cid>`) a storage seed held at `asOf`. */
 async function chainStorageTransaction(seedUid: string, asOf: number): Promise<string | undefined> {
   const state = await readSeedFromChain(seedUid, asOf)
   for (const attestation of state?.properties ?? []) {
@@ -356,7 +369,7 @@ async function chainStorageTransaction(seedUid: string, asOf: number): Promise<s
     if (!parsed.ok || attestation.revoked) continue
     const { name, value } = parsed.metadata
     const isSlot = name === 'storage_transaction_id' || name === 'transaction_id'
-    if (isSlot && typeof value === 'string' && ARWEAVE_TX_ID.test(value)) return value
+    if (isSlot && typeof value === 'string' && (ARWEAVE_TX_ID.test(value) || hasUriScheme(value))) return value
   }
   return undefined
 }
@@ -413,6 +426,13 @@ async function chainSource(
   // First, so everything read after it includes what the caller is waiting for.
   await assertChainReports(expectedAttestations)
   let state = await readSeedFromChain(seedUid, asOf)
+  if (asOf !== undefined && (!state || state.versions.length === 0)) {
+    // Nothing at asOf: the indexer may be behind, or the seed may have had no Version yet then.
+    const latest = await readSeedFromChain(seedUid)
+    if (latest && latest.versions.length > 0) {
+      throw new ArchiveExportError('not_published', `${model.name} ${seedUid} has no live Version at ${asOf}`)
+    }
+  }
   if (!state) throw new ArchiveExportError('not_synced', `EAS has no seed attestation ${seedUid}`)
   if (state.versions.length === 0) throw new ArchiveExportError('not_synced', `EAS reports no Version of ${seedUid} yet`)
   const seedRevoked = state.seed.revoked && (asOf === undefined || state.seed.revocationTime <= asOf)
@@ -465,7 +485,16 @@ async function chainSource(
 
   const downloads = new Map<string, Promise<Uint8Array | undefined>>()
   const readTransaction = (txId: string): Promise<Uint8Array | undefined> => {
-    const download = downloads.get(txId) ?? fetchArweaveRawBytesAcrossGateways(txId)
+    // The transaction's bytes, not a read transform's output: a bag keeps what was published (ADR 0028).
+    // An id with a scheme (`ipfs://<cid>`) is read through the blob source that claims it, if any.
+    const sourced = hasUriScheme(txId) ? resolveBlobSource(txId) : undefined
+    const read = () =>
+      hasUriScheme(txId)
+        ? sourced
+          ? fetchBlobBytes(sourced)
+          : Promise.resolve(undefined)
+        : fetchArweaveRawBytesAcrossGateways(txId, { decode: false })
+    const download = downloads.get(txId) ?? read()
     downloads.set(txId, download)
     return download
   }
@@ -474,7 +503,7 @@ async function chainSource(
     seedUid,
     versionUid: version.id,
     modelName: model.name,
-    attester: chainState.seed.attester,
+    attester: checksumAddress(chainState.seed.attester),
     chain: chainState,
     // Attested properties only: a bag describes the record, not the schema around it, so a property
     // added to the schema later doesn't change it.
@@ -574,7 +603,7 @@ export async function exportArchive(
   const chain = getEasChainDeployment(chainId)
   const explorerUrl = (uid: string) => (chain ? getEasAttestationExplorerUrl(chain, uid) : undefined)
   // Left out of a reproducible bag: it's the caller's name for the schema, and isn't on chain.
-  const localSchemaName = 'seedLocalId' in item ? item.getService?.().getSnapshot().context.schemaName : item.schemaName
+  const localSchemaName = 'seedLocalId' in item ? snapshotSchemaName(item.getService?.().getSnapshot()) : item.schemaName
   const schemaName = reproducible ? undefined : localSchemaName
 
   const omitted: ArchiveOmission[] = []
@@ -653,10 +682,17 @@ export async function exportArchive(
     }
     const file = await source.readStorageSeed(property, storageKind)
     const { bytes, arweaveTransactionId } = file
-    if (arweaveTransactionId) entry.arweaveTransactionId = arweaveTransactionId
+    if (arweaveTransactionId) {
+      if (hasUriScheme(arweaveTransactionId)) entry.storageId = arweaveTransactionId
+      else entry.arweaveTransactionId = arweaveTransactionId
+    }
     if (!bytes) {
       const what = storageKind === 'html' ? 'Html' : 'file'
-      omitted.push({ property: key, reason: `its ${what} could not be read or downloaded` })
+      const unread =
+        arweaveTransactionId && hasUriScheme(arweaveTransactionId) && !resolveBlobSource(arweaveTransactionId)
+          ? `its ${what} is stored as ${arweaveTransactionId}, and no blob source in SeedConfig.blobSources reads it`
+          : `its ${what} could not be read or downloaded`
+      omitted.push({ property: key, reason: unread })
       continue
     }
     if (storageKind === 'html') {
@@ -763,8 +799,13 @@ export async function exportArchive(
           fixity: { 'SHA-256': digestHex('sha256', file.bytes), 'SHA-512': digestHex('sha512', file.bytes) },
           size: file.bytes.byteLength,
           formatName: info?.mimeType ?? 'application/octet-stream',
-          // ar:// rather than a gateway URL: the gateway is configured per device.
-          originalName: info?.arweaveTransactionId ? `ar://${info.arweaveTransactionId}` : undefined,
+          // ar:// rather than a gateway URL: the gateway is configured per device. An id that is
+          // already a URI (`ipfs://<cid>`) is the name as it is.
+          originalName: info?.arweaveTransactionId
+            ? hasUriScheme(info.arweaveTransactionId)
+              ? info.arweaveTransactionId
+              : `ar://${info.arweaveTransactionId}`
+            : undefined,
         }
       }),
     ],
@@ -775,7 +816,7 @@ export async function exportArchive(
       ...(attester
         ? [{ identifiers: [{ type: 'EVM address', value: attester }], note: `EAS attester on chain ${chainId}` }]
         : []),
-      { identifiers: [{ type: 'software', value: '@seedprotocol/sdk' }], name: '@seedprotocol/sdk', type: 'software' as const },
+      { identifiers: [{ type: 'software', value: '@seedprotocol/archive' }], name: '@seedprotocol/archive', type: 'software' as const },
     ],
   })
 
@@ -809,8 +850,9 @@ export async function exportArchive(
   })
   const arweaveTransactions = chainRecord
     ? Object.fromEntries(
+        // Arweave ids only: the path manifest an anchor builds from these names Arweave transactions.
         [...fileInfo].flatMap(([path, { arweaveTransactionId }]) =>
-          arweaveTransactionId ? [[`data/${path}`, arweaveTransactionId]] : [],
+          arweaveTransactionId && !hasUriScheme(arweaveTransactionId) ? [[`data/${path}`, arweaveTransactionId]] : [],
         ),
       )
     : {}
@@ -911,7 +953,7 @@ async function localHistoryEvents(
 
 /** The bag's own events: its checksums and the package itself. */
 const bagEvents = (stamp: Stamp, seedUid: string, chainId: number, reproducible: boolean): PremisEvent[] => {
-  const agents = [{ type: 'software', value: '@seedprotocol/sdk', role: 'executing program' }]
+  const agents = [{ type: 'software', value: '@seedprotocol/archive', role: 'executing program' }]
   const objects = [{ type: 'Seed Protocol seed UID', value: seedUid }]
   const time = reproducible
     ? `Dated with the time the bag covers so every client builds the same bag; time: ${describeClock(stamp.clock, chainId)}.`

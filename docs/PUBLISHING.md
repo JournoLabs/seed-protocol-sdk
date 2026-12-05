@@ -36,10 +36,11 @@ When using the publish package with `ConnectButton` and its publish flow:
    stops the publish with `RelatedItemUnpublishedError`. The graph is read once from the local rows
    (`getPublishGraph`): each seed's model definitions and the current row of each property, after
    pending edits are written. The payload, uploads (`getPublishUploads`, the publish package's
-   `getPublishUploadData`), `summarizePublishWork`, `getUnpublishedRelatedItems`, the Html passes and
+   `getPublishUploadData`), `summarizePublishWork`, `summarizePublishUploads`, the Html passes and
    `ensureEasSchemasForItem` read that graph; none of them reads a loaded Item. In a cycle (A ↔ B, or a draft pointing back at the draft
    being published), a publish through the contract attests both sides, since the contract creates
-   every seed first (`getPublishPayload` option `backReferences: 'link'`). Direct EAS can only attest
+   every seed of a transaction first (`getPublishPayload` option `backReferences: 'link'`); a cycle
+   always goes out in one transaction, as step 3 describes. Direct EAS can only attest
    the uid of a seed created before the item, so there the reference back to the item still being
    walked is left out of this publish (`'defer'`, the default); it keeps no attestation uid, and the
    next publish of its item attests it with the target's uid.
@@ -50,12 +51,40 @@ When using the publish package with `ConnectButton` and its publish flow:
    account that is not deployed yet is refused rather than sent down this path: deploy it first,
    then publish.
 
-   The publish contract takes the whole payload in one transaction. It creates every Seed and
+   The publish contract takes a payload in one `multiPublish` transaction. It creates every Seed and
    Version first, then writes each new Seed uid into the properties that reference it
    (`propertiesToUpdate`: a relation, or one element of a list), then attests the properties.
    Before sending, `encodeMultiPublish` puts a placeholder in each of those slots and refuses a
    payload the contract would revert on, or one that still attests a draft's local id that no
    reference fills.
+
+   A payload too large for one transaction goes out in several, in the same publish
+   ([ADR 0036](adr/0036-a-publish-splits-across-transactions.md)). The requests are grouped into
+   units: one request, or every request of one cycle of references, which is never split. Units
+   keep the payload's referenced-first order, so a part only references parts sent before it. Each
+   part is the longest run of leading units whose local gas estimate, with 30% headroom, is under
+   `maxPublishGas` and whose calldata is under 120,000 bytes, shortened by bisection until the RPC
+   gas estimate from the sending account, with the same headroom, is under the lower of
+   `maxPublishGas` and the block gas limit. When that estimate can't be made, nothing is sent: the
+   publish fails with `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE`, keeps its uploads, and Retry
+   estimates again. `PublishConfig.rpcTimeoutMs` gives a node that estimates slowly longer than
+   viem's 10 seconds. A reference from a part to a later one is dropped from the earlier part's request.
+
+   Once a part is recorded (step 4), its Seeds are published, so the payload is built again from
+   the rows: it holds only what is left, and the relation slots of later parts hold the recorded
+   Seed uids. The publish ends when the part holding the item has been recorded. An edit saved
+   between parts to an item no part has sent yet goes out with it. An edit to an item an earlier
+   part published waits until that item is published itself, since the payload doesn't include a
+   published related item. Between parts a reader sees the earlier parts' Seeds
+   published and the item not yet; if a part fails, those Seeds stay published and a retry, a
+   restore or a new publish carries on with what is left. `snapshot.context.expectedPublishTransactions`
+   says, after `checking`, how many parts the local estimate expects; the RPC estimates can raise
+   it. `snapshot.context.partsSent` counts the parts of the publish recorded so far, including those
+   an earlier try recorded, and `expectedParts` the parts it is expected to take in all: `partsSent`
+   at `checking` plus `expectedPublishTransactions`, one more than `partsSent` when the parts outrun
+   the estimate, and equal to `partsSent` once the item's part records. `useItemPublishStatus`
+   returns both. `ManagedAccountPublishError` with code `PUBLISH_TOO_LARGE` now means one item, or one cycle,
+   is too large for a transaction on its own; `checking` refuses it before anything is uploaded.
 
    Direct EAS attests requests in order, so a link must target its own request or a later one; it
    refuses a payload that doesn't (`ManagedAccountPublishError`, `PUBLISH_PREFLIGHT_FAILED`) before
@@ -184,10 +213,67 @@ The nonce key comes from the attempt, so it covers tries that share a database a
 whose tries don't, such as a server job that creates a new item per try, passes its own id as
 `CreatePublishOptions.nonceKey`; see [Tries that don't share a database](PUBLISH_AUTOMATION.md#tries-that-dont-share-a-database).
 
+A publish split across transactions (step 3 of the [publish flow](#publish-flow-recommended)) sends
+each part as its own attempt, so each part has its own row and its own nonce key, and a part's
+attempt is recorded before the next part claims one. A retry or restore that finds a part landed
+records it and sends the rest. With a host `nonceKey`, the number of parts already sent is read from
+the publish's recorded attempts, so a tab that reloads between parts goes on under the next part's
+key. Each part clears its Seeds' co-publish rows as it records. The `createAttestations` output
+(`easPayload`, and `publishedBatch` in the context) holds the parts the finishing try recorded; a
+publish that went on from parts recorded by an earlier try leaves those out.
+
+### A service that doesn't respond
+
+A request in a publish that gets no response at all (the connection fails, is dropped or times out,
+with no HTTP status) throws `PublishServiceUnreachableError` with the original error as `cause`.
+Its `code` says which service:
+
+| `code` | Service | Thrown by |
+| --- | --- | --- |
+| `BUNDLER_UNREACHABLE` | The ERC-4337 bundler | The EIP-7702 and ManagedAccount senders, and a send through a thirdweb account |
+| `RPC_UNREACHABLE` | The publish chain's RPC | The same senders, for the reads a UserOp needs, and `waitForPublishReceipt` |
+| `UPLOAD_SERVICE_UNREACHABLE` | The upload API's batch route | The Arweave blob store's upload |
+
+`url` is the address that didn't respond, with user info, query values named like a key, secret,
+token, auth or client, and path segments or host labels of 20 or more letters, digits, `-` or `_`
+(API keys, thirdweb client ids) replaced by `REDACTED`. `userOpSent` says whether the bundler had
+taken the UserOp: `false` when the failure came before `eth_sendUserOperation`, so the attempt closes
+as not sent and Retry sends again without a chain read; `true` when it came while waiting for the
+receipt; `undefined` when Seed can't tell. With `true` or `undefined` the attempt stays open, and Retry
+reads the chain before it sends. A service that answers with an error, a 5xx included, keeps the error
+it gave, and a paymaster with no response is `PublishGasError` `SPONSOR_UNREACHABLE` as before.
+
+`waitForPublishReceipt`, the wait for a publish transaction's receipt, throws `RPC_UNREACHABLE` with
+`userOpSent` `undefined` once a request to the RPC has gone unanswered for three times
+`PublishConfig.rpcTimeoutMs` (30 seconds at viem's default of 10,000) with no response to any request
+since. A receipt the RPC answers as not found yet keeps the wait going, up to viem's 180 second
+timeout. The transaction may still land, so the attempt stays open and Retry reads the chain first.
+
+thirdweb's `sendTransaction` estimates, sends and waits for the receipt in one call, so through a
+thirdweb account `userOpSent` is `undefined`. When that call fails as `fetch` does with no response,
+Seed sends `eth_chainId` once to the chain RPC and then to the bundler
+(`PublishConfig.thirdweb.bundlerUrl`, else thirdweb's for the chain), each with a 5 second limit, and
+codes the first that gets no response. When both answer, the original error is rethrown uncoded. A
+gas estimate the publish chain client can't make stays `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE`.
+
+The run saves `code` as the row's `errorCode`, and `url` and `userOpSent` as JSON in the
+`publish_processes` column `error_service` (`latestRecord.errorService` from `useItemPublishStatus`), so
+a restored run reads the same as a live one. `isPublishServiceUnreachableError(error)` also matches
+the JSON form of the error a restored run holds in `snapshot.context.error`:
+
+```typescript
+const { latestRecord } = useItemPublishStatus(seedLocalId)
+if (latestRecord?.errorCode === 'BUNDLER_UNREACHABLE' && latestRecord.errorService) {
+  const { url, userOpSent } = JSON.parse(latestRecord.errorService) as { url: string; userOpSent?: boolean }
+}
+```
+
 Show `attestationOutcomeUnknown` to the author, since Publishing again is refused until it settles.
 `describePublishRun` gives it `awaitingRetry: true`, `item.publish` rejects, and
 `snapshot.context.error` is an `AttestationOutcomeUnknownError` (code `ATTESTATION_OUTCOME_UNKNOWN`)
-with `attemptId` and `transactionHash`.
+with `attemptId`, `transactionHash` and `reason`: `pinnedNotLanded` (another run's pinned UserOp
+hasn't landed), `noEvidence` (no hash and no pin) or `chainUnreadable` (the receipt, the nonce or the
+UserOp logs couldn't be read).
 `retryAttestations` looks again and never sends blind. To settle it:
 
 ```typescript
@@ -198,11 +284,143 @@ await PublishManager.resolveAttestationAttempt(seedLocalId, { txHash })
 await PublishManager.resolveAttestationAttempt(seedLocalId, { resend: true })
 ```
 
+`resolveAttestationAttempt` retries only a publish that runs in this tab. With no run it updates the
+attempt, and the next publish reconciles from it.
+
+To settle a seed's open attempts with no run, after a reload for example, call
+`PublishManager.settleAttestationAttempt(seedLocalId, publisherAddress)`. It reads the chain as a retry
+does, records a landed transaction with `publisherAddress` on its rows, closes a reverted one, and never
+sends. It resolves `{ status: 'settled' }` once no attempt is open, `{ status: 'unknown', attempt, reason }`
+for one it can't settle (with the same `reason` values as above), or `{ status: 'running' }` without
+reading anything while a publish of the seed runs or waits in this tab, or another tab holds its lock;
+`retryAttestations` settles it there. It waits for `PublishManager.ready()` first, so a publish that
+restore brings back counts as running.
+
+A publish waiting in `attestationFailureRecoverable`, `attestationFailureRecoverableDirectToEas` or
+`attestationOutcomeUnknown` ends with `PublishManager.giveUpPublish(seedLocalId)`. It goes to `failure`
+with its error kept, so the row reads `failed` with `errorCode`, where `stopPublish` records
+`interrupted` and clears the error. While an attempt is open it doesn't end: it passes through
+`checkingGiveUp` and goes back to the state it came from, since a send that may still land must not be
+hidden. It then logs a warning naming the open attempt and what settles it. From
+`attestationOutcomeUnknown` that is `resolveAttestationAttempt` with the transaction hash, or
+`{ resend: true }`, which sends again; `settleAttestationAttempt` refuses while the run waits. From the
+other two states, `retryAttestations` settles the attempt and a second `giveUpPublish` ends the run.
+Read `PublishManager.query(seedLocalId)` to see which happened. A publish saved during that check is
+restored in the state it came from.
+
+Nothing goes to `failure` on its own. `isRepeatingAttestationError(error)` is true for errors that come
+back on every retry until something outside the publish changes: `PublishNonceKeyError`,
+`PublishChainConfigError`, and `ManagedAccountPublishError` with `PUBLISH_PREFLIGHT_FAILED`,
+`PUBLISH_TOO_LARGE`, `MULTI_PUBLISH_NOT_ROUTED`, `USEROP_REVERTED`, `USEROP_FAILED_NO_REASON`,
+`MANAGED_ACCOUNT_NOT_DEPLOYED` or `EXECUTOR_MODULE_NOT_INSTALLED`. A host can offer giving up first for
+these. A retry can still succeed after the author deploys the account, installs the module or adds
+funds.
+
+Publishing a seed whose publish waits in `attestationFailureRecoverable` or
+`attestationFailureRecoverableDirectToEas` in this tab, with no open attempt, replaces that publish:
+it is stopped and recorded `interrupted`, as `stopPublish` does, and the new publish starts. The new
+publish reuses an upload of the old one when its property and content hash match and the blob store
+still holds it; anything else, such as a file edited since, uploads again. It also takes the old
+publish's `nonceKey`, unless the host passes its own, and with it the parts sent under that key, so a
+split publish sends its next part under the next part's key. A different key, or none, starts at
+part 1. If the old publish was retried after Publish found it waiting, it keeps running and Publish
+gives `already_publishing`. A Publish sent while restore is running waits for it, so a waiting
+publish that restore brings back is replaced too. While an attempt for the seed is open, in any
+state, Publishing again starts nothing: `startPublish` and `ensureWalletThenPublish` return
+`{ outcome: 'attempt_open' }`, `item.publish` rejects naming `retryAttestations`, and
+`PublishManager.createPublish` resolves `undefined`. Settle the attempt with `retryAttestations`,
+`settleAttestationAttempt` or `resolveAttestationAttempt` first. `PublishManager.publishBlocker(seedLocalId)`
+says which applies: `'none'`, `'running'`, `'parked'`, `'attempt_open'`, or, for a publish another tab
+holds, `'parked_in_other_tab'` or `'running_in_other_tab'`. A publish in any other
+state still gives `already_publishing`, as does one another tab runs. A publish another tab holds
+parked after a failed attestation gives `{ outcome: 'parked_in_other_tab' }` and `item.publish` rejects
+saying so; retry it in that tab.
+
 Restoring in-progress publishes is reported, since a publish that wasn't restored has no process to
 retry. `PublishManager.getRestoreStatus()` returns `outcome`, one of `pending`, `restored`, `dbNotReady`
 or `failed`, and `onRestoreStatus(listener)` calls back when it changes. `dbNotReady` restores by itself
 when the database arrives. `failed` holds `error` and isn't tried again until the next load.
 `unreadableSeedLocalIds` lists saved publishes that couldn't be parsed; their rows stay `in_progress`.
+
+A publish is restored, at load or by another tab, only once the registered publish wallet publishes
+as the address the publish runs as (the row's `context.address`). Until then its row stays
+`in_progress` and nothing runs it; a page that restores before its wallet reconnects resumes its
+publishes when `setPublishWallet` registers that wallet.
+
+A running publish attests with the registered wallet only while it publishes as that address. If the
+account changes partway (without `PublishManager.stopAll()`), or `retryAttestations` runs with no
+wallet registered, nothing is sent: the run stops at the attestation step with its row `in_progress`,
+`publishLockHolder` answers `'none'`, and the publish resumes, reconciling first, once a wallet that
+publishes as the address registers. A wallet passed to `createPublish` or `retryAttestations` is used as
+given, and `retryAttestations(seedLocalId)` with no account keeps the run's wallet rather than picking
+up the registered one.
+
+A publish whose tab closes doesn't wait for a reload: an open tab of the app whose wallet publishes as
+that address takes it over and resumes it the same way. See [Multiple tabs](MULTI_TAB.md).
+
+## Resuming a publish on a server
+
+A server host that publishes under its own `nonceKey` and restarts between tries, or ends a try that
+runs too long, can finish a split publish from the next try, as long as every try of a job uses the
+same Seed database. Parts are matched to the database's rows: the next part's key comes from the
+`publish_attempts` rows recorded under the job's key, and the Seeds earlier parts published are
+referenced by uid instead of being sent again. A try on a new database finds part 1's key spent with
+no row to explain it and fails with `PublishNonceKeyError` `NONCE_KEY_SPENT`.
+
+Keep the database in a directory named for the job (`filesDir`), from the first try until the job
+succeeds or is given up. Each process of a try then does this, in this order:
+
+```ts
+import { client, Item } from '@seedprotocol/sdk'
+import { initPublish, PublishManager, setPublishWallet } from '@seedprotocol/publish'
+
+initPublish({ ...publishConfig, dataItemSigner: dataItemWallet.signer, onPublished })
+await client.init({ config: { filesDir: `jobs/${jobId}/seed`, schema } })
+// Restore waits for a wallet that publishes as the run's address.
+await setPublishWallet(onChainWallet)
+// Node doesn't start the publish manager on its own; this runs restore.
+await PublishManager.ready()
+
+if (!PublishManager.getPublish(postLocalId)) {
+  // The item the first try created, found again: a new item would be a new Seed.
+  const post = await Item.find({ seedLocalId: postLocalId })
+  if (!(post instanceof Item)) throw new Error(`Job ${jobId}: item ${postLocalId} isn't in its database`)
+  await PublishManager.createPublish(post, managedAddress, onChainWallet, { nonceKey: `job:${jobId}` })
+}
+```
+
+Save the item's `seedLocalId` with the job on the first try, which creates it.
+
+`dataItemSigner` and `onPublished` go in the config because a saved publish keeps no functions: a run
+that restore brings back signs its uploads with `PublishConfig.dataItemSigner` and calls
+`PublishConfig.onPublished`, never the ones an earlier process passed to `createPublish`. Without the
+wallet registered, restore leaves the run's row `in_progress` and nothing runs it.
+
+What the try finds depends on how the last one ended:
+
+- **The process ended during attestation.** Restore brings the run back, reads a part it left open
+  from the chain, and sends the parts left. `PublishManager.getPublish` returns it; wait for it to finish
+  rather than starting another (`createPublish` resolves `undefined` while it runs, and
+  `publishBlocker` says `'running'`).
+- **The host stopped the run** (`PublishManager.stopPublish`). Its row is `interrupted` and restore
+  leaves it. `createPublish` with the same `nonceKey` starts a run whose `checking` counts the parts
+  recorded under the key, uploads again what no part has published, and sends the next part under
+  the next part's key.
+- **A part failed and the run waits for a retry.** Restore brings it back waiting, and `createPublish`
+  replaces it, reusing its uploads.
+- **A part was sent and not settled.** A restored run that can't read the part from the chain stops at
+  `attestationOutcomeUnknown`, and `createPublish` resolves `undefined` while the attempt is open.
+  `retryAttestations` settles it for a run in this process, `settleAttestationAttempt` with none (see
+  [Interrupted publishes](#interrupted-publishes)).
+
+`onPublished`'s `attestationUids` lists every part's uids, those an earlier try recorded included.
+While a try runs, `snapshot.context.partsSent` rises as parts record, so a host can extend its wait
+while parts are landing; `expectedParts` is the total expected.
+
+`findPublishByNonceKey` reads what landed under a key from EntryPoint, with no local rows. With the
+database kept it isn't needed to resume. It is still how a host checks a job whose database is lost,
+or whose first try ran on another machine: its `parts` say what is on chain, and the Seeds it lists
+can't be continued from a new database.
 
 ## Arweave upload tags
 
@@ -332,6 +550,39 @@ initPublish({
 - `decodePublishedByData(decodedDataJson)` / `verifyPublishedByBatch({ attestationUids, batchHash })`
 
 Allowlist clients: filter non-revoked PublishedBy rows by the known tool attester, then treat only the listed UIDs (or a matching `batchHash`) as tool-endorsed — later author patches outside that batch are not covered.
+
+## Inclusion and Staff halves
+
+An Inclusion puts a post in a publication; Staff names an identity in a publication. Both need the two sides to agree, so each side attests its own half under the same schema, and either side ends the pair by revoking its half. Which half a record is follows from its attester.
+
+| Schema | Definition | Half | Attested by | `refUID` |
+|--------|------------|------|-------------|----------|
+| `seedprotocol.inclusion` | `bytes32 publication,bytes32 post,bytes32 version` | author | the post seed's attester; `version` is zero | the owner half it answers, or zero (an offer) |
+| | | owner | the publication seed's attester; `version` is the Version of the post it pins | the author half it answers or updates, or zero (an ask) |
+| `seedprotocol.staff` | `bytes32 publication,bytes32 identity` | owner | the publication seed's attester | zero (an ask) |
+| | | person | the identity seed's attester | the owner half it answers |
+
+Both are revocable with the zero resolver; `INCLUSION_SCHEMA_UID` and `STAFF_SCHEMA_UID` in `@seedprotocol/eas` are the same on every chain. Every half's `recipient` is the attester of the other side's seed, so a party's waiting halves can be found by recipient.
+
+### APIs (`@seedprotocol/publish`)
+
+- `ensureInclusionSchema(wallet)` / `ensureStaffSchema(wallet)`: register and name the schema once per chain, from any wallet that isn't a session key.
+- `attestInclusionHalf({ wallet, half: 'author', publicationUid, postUid, refUid? })`
+- `attestInclusionHalf({ wallet, half: 'owner', publicationUid, postUid, versionUid, refUid? })`
+- `attestStaffHalf({ wallet, half: 'owner', publicationUid, identityUid })`
+- `attestStaffHalf({ wallet, half: 'person', publicationUid, identityUid, refUid })`
+- `revokeInclusionHalf({ wallet, uid })` / `revokeStaffHalf({ wallet, uid })`: only the half's attester can revoke it.
+
+The attest helpers read the seeds, the Version and the referenced half from the chain, and refuse before sending when:
+
+- the wallet doesn't send as the half's attester (an automation session key never does: send a ManagedAccount's half from the account itself);
+- both seeds have the same attester;
+- `versionUid` isn't a live Version of the post by the post seed's attester;
+- `refUid` isn't a live half of the same schema by the other side's attester, naming the same seeds.
+
+A missing schema throws `PairSchemaNotRegisteredError`. Each helper resolves to `{ uid, schemaUid, recipient, refUid }`.
+
+To read which pairs are live, use `getInclusions`, `inclusionsForPosts`, `getStaff` and `mastheadsForIdentity` from `@seedprotocol/query`, which apply the pair rules; `pendingFor` lists the offers and asks still waiting on an answer ([its README](../packages/query/README.md#publications-getinclusions-getstaff-pendingfor)).
 
 ## Revoking (Unpublishing)
 

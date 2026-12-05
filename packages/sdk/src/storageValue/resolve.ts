@@ -5,6 +5,7 @@ import { getItemStorageSubdir, getStorageSubdirForDataType } from '@/helpers/sto
 import { ImageSize } from '@/helpers/constants'
 import { STORAGE_SUBDIR, type StorageKind } from './content'
 import { findFileInDir } from './findFile'
+import { blobFileKey } from './blobSources'
 
 /** A property whose value is held in a file: a storage seed of its own, or the item's own file. */
 export type StoredValueKind = StorageKind | 'itemStorage'
@@ -89,6 +90,10 @@ export async function resolveStorageRef(kind: StoredValueKind, row: StorageRef):
     if (out.refResolvedValue && !out.localStorageDir) out.localStorageDir = '/html'
   }
   if (kind === 'image' && out.refResolvedValue && !out.localStorageDir) out.localStorageDir = '/images'
+  // A configured blob source's id (e.g. `ipfs://<cid>`) names its downloaded file by its key.
+  if ((kind === 'image' || kind === 'file') && out.refResolvedValue) {
+    out.refResolvedValue = blobFileKey(out.refResolvedValue)
+  }
   return out
 }
 
@@ -100,11 +105,44 @@ export function missingFileOf(
   kind: StoredValueKind,
   row: { propertyValue?: unknown; refResolvedValue?: string | null },
   display: { ref: StorageRef; renderValue?: string },
-): { path?: string } | null {
+): { path?: string; encrypted?: true; transactionId?: string } | null {
   if (display.renderValue !== undefined) return null
   if (row.propertyValue == null && !row.refResolvedValue) return null
   const name = display.ref.refResolvedValue
   return name ? { path: BaseFileManager.getFilesPath(storageSubdir(kind, display.ref.localStorageDir), name) } : {}
+}
+
+/**
+ * {@link missingFileOf}, marked `encrypted` when this device holds the file's transaction only as an
+ * envelope it couldn't open (ADR 0033): the value is private and this device has no key for it.
+ * `transactionId` lets a property read again when that envelope's plaintext lands under any name.
+ */
+export async function missingFileWithEnvelope(
+  kind: StoredValueKind,
+  row: { propertyValue?: unknown; refResolvedValue?: string | null; localStorageDir?: string | null },
+  missing: { path?: string; encrypted?: true; transactionId?: string } | null,
+): Promise<{ path?: string; encrypted?: true; transactionId?: string } | null> {
+  if (!missing || (kind !== 'image' && kind !== 'file' && kind !== 'html')) return missing
+  const transactionId = await storageTransactionIdOf(kind, row)
+  const { hasEncryptedDownload } = await import('@/helpers/envelopeContent')
+  if (!transactionId || !(await hasEncryptedDownload(transactionId))) return missing
+  return { ...missing, encrypted: true, transactionId }
+}
+
+/** The Arweave transaction an Image, File or Html value's file comes from, when the row says. */
+async function storageTransactionIdOf(
+  kind: 'image' | 'file' | 'html',
+  row: { propertyValue?: unknown; refResolvedValue?: string | null; localStorageDir?: string | null },
+): Promise<string | undefined> {
+  const propertyValue = typeof row.propertyValue === 'string' ? row.propertyValue.trim() : undefined
+  if (kind === 'html') {
+    if (!propertyValue) return undefined
+    const { resolveHtmlStorageSeedLocalId } = await import('@/helpers/readHtmlBodyForStorageSeed')
+    const seedLocalId = await resolveHtmlStorageSeedLocalId(propertyValue)
+    return storageSeedTransactionId(seedLocalId ? { seedLocalId } : { seedUid: propertyValue })
+  }
+  const ref = await resolveStorageRef(kind, { propertyValue, refResolvedValue: row.refResolvedValue, localStorageDir: row.localStorageDir })
+  return ref.refResolvedValue?.split('.')[0] || undefined
 }
 
 export type StorageDisplayOptions = {

@@ -1,3 +1,4 @@
+
 /**
  * Extracts Arweave transaction IDs from a publish process record's persisted snapshot.
  * Returns an empty array on parse error or when no transactions exist.

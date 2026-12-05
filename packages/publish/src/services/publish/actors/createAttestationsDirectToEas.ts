@@ -13,15 +13,17 @@ import {
   type DirectAttestationTarget,
 } from './recordDirectAttestation'
 import { recordRelatedSeedUid } from './recordMultiPublishReceipt'
+import { recordedLicenseOfferUid } from './recordedLicenseOffer'
 import { sendAttested, waitForAttemptReceipt } from './sendAttested'
 import { waitForItem } from './utils'
 import { verifyAttestations } from '../helpers/verifyAttestations'
 import { AttestationVerificationError, ManagedAccountPublishError } from '../../../errors'
 import { findPropertiesToUpdateTargetingEarlierRequest } from './publishRequestNormalize'
-import { verifyArweaveTransactionsExist } from '../helpers/verifyArweaveTransactionsExist'
+import { getBlobStore } from '~/blobStore'
 import { enqueueArweaveL1FinalizeJobsFromPublishContext } from '../../arweaveL1Finalize/enqueue'
 import { assertPublishFits } from '~/helpers/publishSize'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
+import { walletForAttestation } from '../helpers/attestingWallet'
 import {
   prepareEasAttest,
   prepareEasMultiAttest,
@@ -143,11 +145,13 @@ type CreateAttestationsDirectToEasResult = {
 }
 
 export const createAttestationsDirectToEas = fromPromise(
-  async ({ input: { context } }: PublishInput): Promise<CreateAttestationsDirectToEasResult> => {
+  async ({ input: { context }, signal }: PublishInput & { signal: AbortSignal }): Promise<CreateAttestationsDirectToEasResult> => {
     // Items this actor loads itself (a restored publish record carries the item as plain data)
     const loaded: IItem<any>[] = []
     try {
-      return await executeCreateAttestationsDirectToEas(context, loaded)
+      // Sends only as the run's address (#89): with no such wallet nothing is sent.
+      const wallet = await walletForAttestation(context, signal)
+      return await executeCreateAttestationsDirectToEas(wallet ? { ...context, wallet, account: wallet } : context, loaded)
     } finally {
       for (const item of loaded) item.unload()
     }
@@ -204,7 +208,7 @@ async function executeCreateAttestationsDirectToEas(
       },
     )
 
-    await verifyArweaveTransactionsExist(uploadDataWithTxIds.map((u) => u.txId))
+    await getBlobStore().assertStored(uploadDataWithTxIds.map((u) => u.txId))
 
     const requestData = await (
       item.getPublishPayload as (
@@ -296,6 +300,10 @@ async function executeCreateAttestationsDirectToEas(
     }
 
     let lastAttestationMs = Date.now()
+    // The Seed's newest offer, when it has the same terms, is reported and not sent again.
+    let licenseOfferUid = context.licenseOffer
+      ? await recordedLicenseOfferUid({ seedLocalId: item.seedLocalId, offer: context.licenseOffer, attester: txSender.address })
+      : undefined
     const batchExtraUids: string[] = []
     /** Seed attestations this publish created, by request localId, with their attestation time. */
     const createdSeeds = new Map<string, { seedUid: string; attestationMs: number }>()
@@ -336,7 +344,8 @@ async function executeCreateAttestationsDirectToEas(
         sender: txSender,
         attester: txSender.address,
         step,
-        send: (nonceKey) => txSender.sendTransaction(nonceKey === undefined ? tx : { ...tx, nonceKey }),
+        send: (nonceKey, onNonceKeyIgnored) =>
+          txSender.sendTransaction(nonceKey === undefined ? tx : { ...tx, nonceKey, onNonceKeyIgnored }),
         ...(resumeAttemptId ? { resumeAttemptId } : {}),
       })
       resumeAttemptId = undefined
@@ -432,6 +441,14 @@ async function executeCreateAttestationsDirectToEas(
         })),
       }))
 
+      // The offer goes with the root's properties, on its Version (ADR 0039).
+      const withOffer = !!context.licenseOffer && !licenseOfferUid && request.localId === item.seedLocalId
+      if (withOffer) {
+        const { licenseOfferAttestation } = await import('../../licenseOffer')
+        const { _licenseOffer: _, ...offer } = licenseOfferAttestation(context.licenseOffer!, newVersionUid as `0x${string}`)
+        multiRequests.push(offer)
+      }
+
       if (multiRequests.length > 0) {
         const multiTx = prepareEasMultiAttest(multiRequests)
         // Relation and list values are recorded as the seed uids they attested (resolvedUids: the
@@ -447,10 +464,12 @@ async function executeCreateAttestationsDirectToEas(
               ...(_metadataLocalId !== undefined ? { _metadataLocalId } : {}),
               ...(_attestedValue !== undefined ? { _attestedValue } : {}),
             })),
+            ...(withOffer ? { licenseOffer: true } : {}),
           },
           multiTx,
         )
         lastAttestationMs = recorded.attestationMs
+        if (recorded.licenseOfferUid) licenseOfferUid = recorded.licenseOfferUid
         logger('created property attestations for request', i)
         batchExtraUids.push(...recorded.uids)
       }
@@ -503,6 +522,7 @@ async function executeCreateAttestationsDirectToEas(
           seedUid: String(rootReq.seedUid),
           versionUid: rootReq.versionUid ? String(rootReq.versionUid) : undefined,
           extraUids: batchExtraUids,
+          licenseOfferUid,
         })
       : null
 

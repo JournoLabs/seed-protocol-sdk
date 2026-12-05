@@ -26,6 +26,8 @@ export type PublishUpload = {
   seedLocalId: string
   versionLocalId: string
   transactionToSign: unknown
+  /** Hex SHA-256 of the upload's content, when known: a run replacing this one reuses it on a match. */
+  contentHash?: string
 }
 
 /** Arweave transaction info used in publish/upload flow. */
@@ -50,6 +52,12 @@ export interface PublishMachineContext {
   wallet?: PublishWallet
   /** @deprecated Prefer `wallet`. Kept for snapshot restore during transition. */
   account?: PublishWallet | SeedSigner
+  /**
+   * `wallet` is the registered publish wallet the run took when it started, not one its host passed
+   * it: the attestation then uses the registered wallet, and only one that publishes as `address`
+   * (#89).
+   */
+  walletFromRegistry?: boolean
   seedId?: string
   existingSeedUid?: string
   arweaveTransactions?: ArweaveTransactionInfo[]
@@ -93,6 +101,26 @@ export interface PublishMachineContext {
    * fall back to `getPublishConfig().useDirectEas`.
    */
   attestationStrategy?: 'multiPublish' | 'directEas'
+  /**
+   * Set when leaving `checking` on the `multiPublish` route: how many transactions the publish is
+   * expected to go out in (ADR 0036). A lower bound from the local gas estimate; the RPC estimates
+   * the send makes can raise it. Absent on direct EAS.
+   */
+  expectedPublishTransactions?: number
+  /**
+   * How many parts of this publish are recorded on chain (ADR 0036), on the `multiPublish` route:
+   * the parts this run recorded and, with a host `nonceKey`, the item's parts any run recorded
+   * under it. Set when leaving `checking`, when `createAttestations` starts (so a restored run reads
+   * it from the rows again) and after each part records.
+   */
+  partsSent?: number
+  /**
+   * How many parts this publish is expected to take in all: {@link partsSent} when `checking` ran
+   * plus {@link expectedPublishTransactions}, which counts what was left. Raised to one more than
+   * `partsSent` while a part sent beyond the estimate hasn't held the item, and equal to `partsSent`
+   * once the publish is attested.
+   */
+  expectedParts?: number
   /** `patch` (default): attest only pending properties on current Version. `new_version`: new Version + full snapshot. */
   publishMode?: PublishMode
   /**
@@ -125,10 +153,20 @@ export interface PublishMachineContext {
   confirmUpload?: boolean
   /** A `multiPublish` that landed and failed to record: a retry records it instead of sending. */
   unrecordedAttestation?: UnrecordedAttestation
+  /**
+   * Uploads of the parked run this run replaced (ADR 0036). An upload whose `itemPropertyLocalId`
+   * and `contentHash` match one this run needs, and that the blob store still holds, is used as it
+   * is rather than uploaded again.
+   */
+  reusableUploads?: Array<PublishUpload & { txId: string }>
   /** CreatePublishOptions.nonceKey: the host's id that the attestation nonce key comes from. */
   nonceKey?: string
   /** An attempt reconcile found not landed: the next send repeats it under its nonce key. */
   resumeAttemptId?: string
+  /** The waiting state a `giveUp` left, to go back to while an attempt is open. */
+  giveUpFrom?: 'attestationFailureRecoverable' | 'attestationFailureRecoverableDirectToEas' | 'attestationOutcomeUnknown'
+  /** CreatePublishOptions.licenseOffer: an offer attested with the root's Version (ADR 0039). */
+  licenseOffer?: import('./services/licenseOffer').LicenseOfferInput
   /** Resolved batch from attest actors; set on transition to success. */
   publishedBatch?: import('./services/publishedBy').PublishedBatchResult | null
   [key: string]: unknown

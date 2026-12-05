@@ -53,6 +53,24 @@ describe('decodePropertyAttestation / buildFlatSnapshotFromProperties', () => {
     })
   })
 
+  // Batch 16 item 22: an unfilled reference names no seed, as in records
+  it('leaves out a relation holding an unfilled reference, and drops one from a list', () => {
+    const placeholder = `0x${'0'.repeat(63)}2`
+    const seed = `0x${'ab'.repeat(32)}`
+    const single = propAttestation({ id: 'p1', refUID: 'v1', schemaId: 's', timeCreated: 10, name: 'author_id', value: placeholder, type: 'bytes32' })
+    expect(decodePropertyAttestation(single)).toBeNull()
+    const list = propAttestation({
+      id: 'p2',
+      refUID: 'v1',
+      schemaId: 's',
+      timeCreated: 10,
+      name: 'tag_ids',
+      value: [seed, placeholder],
+      type: 'bytes32[]',
+    })
+    expect(decodePropertyAttestation(list)?.value).toEqual([seed])
+  })
+
   // ADR 0010: the indexer gives uint8 as a number and uint256 as { type: 'BigNumber', hex }.
   it.each([
     ['uint8', 42, '42'],
@@ -112,6 +130,20 @@ describe('diffVersionSnapshots', () => {
     expect(entries[1]!.before.title).toBe('A')
     expect(entries[1]!.after.title).toBe('B')
     expect(entries[2]!.changedKeys).toEqual(['body', 'tag'])
+  })
+
+  it('lists a snake_case property once, not again under its camelCase alias', () => {
+    const snapshot = (value: string) =>
+      buildFlatSnapshotFromProperties([
+        propAttestation({ id: 'p', refUID: 'v', schemaId: 's', timeCreated: 1, name: 'date_published', value }),
+      ])
+    const entries = diffVersionSnapshots([
+      { versionUid: 'v1', at: 100, data: snapshot('2026-01-01') },
+      { versionUid: 'v2', at: 200, data: snapshot('2026-02-01') },
+    ])
+    expect(entries[0]!.changedKeys).toEqual(['date_published'])
+    expect(entries[1]!.changedKeys).toEqual(['date_published'])
+    expect(entries[1]!.after.datePublished).toBe('2026-02-01')
   })
 })
 

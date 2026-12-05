@@ -2,19 +2,100 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
+
+- `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth` on the remote source leave out property attestations that share the model's schema UID (an `author` property under `bytes32 author`); they returned them as seeds of the model. `limit` and `skip` now count seeds only.
+- `diffVersionSnapshots` lists a snake_case property once in `changedKeys`, as snake_case. It listed the property under its camelCase alias as well, so `get_changelog` in `@seedprotocol/mcp` printed each change twice. `before` and `after` still carry both keys.
+- `EnsViemMissingError` documents that only Node's missing-module errors become it; a bundler's failure is not wrapped.
+- `getLicense({ seedUid, versionUid?, asOf?, catalog? })` and `getLicenseHistory(seedUid)`: the license offered on a Seed for a pinned Version and time, and every change of it, by the rule in ADR 0039. They read EAS on every call. Query now depends on `@seedprotocol/licensing`.
+- New pair reads: `getInclusions(publicationUids)`, `inclusionsForPosts(postUids)`, `getStaff(publicationUids)` and `mastheadsForIdentity(identityUid)`, with types `Inclusion`, `PostInclusion` and `PairReadOptions`. They list the posts live in a publication and the identities on its staff by the Inclusion and Staff pair rules (ADR 0037): both halves by the right seed attesters, the newest of each unrevoked and linked, and for an Inclusion a live pinned Version of the post by its attester. Each Inclusion carries a `pin` to pass to `getSeeds(uids, { pins })`. Halves by anyone else and pairs whose seeds share an attester are ignored.
+- New `pendingFor({ publicationUids?, attester? })`, with types `PendingHalf` and `PendingForFilter`: the Inclusion and Staff first halves no one has answered, meaning offers to the given publications and offers or asks waiting on the given attester. A half counts as answered once a half of the same schema by the other side's seed attester references it, revoked or not, so it doesn't wait again after a Remove or a Leave. Each row has `kind`, `half` (`'author'` for an offer, `'owner'` for an ask), the uid, schema, attester, recipient, `timeCreated` and the seeds it names. Answers are cached and checked like the other pair reads.
+- The cache's change check can also ask for attestations of given schemas by, or addressed to, given addresses (`SeedDependencies.halves`, `QueryDataSource.listChangesSince({ halves })`), so a cached pair answer sees a new offer, whose `refUID` is zero, and a revoked half on either side. `AttestationChange` has optional `schemaId`, `attester` and `recipient`. `QueryDataSource` has an optional `listPairHalves`, which the remote source implements.
+
+### Commits
+
+#### Features
+
+- pendingFor lists unanswered Inclusion and Staff halves (b92a7d07)
+- live Inclusion and Staff pair reads (b3501fa8)
+- getLicense and getLicenseHistory (b1f5e35c)
+
+#### Fixes
+
+- eas: seed reads return only attestations with refUID zero (4ebfc7f7)
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- list a snake_case property once in a version diff (dc2a2d65)
+- a pinned Version revoked by asOf has no license (59efd547)
+
+## 0.8.3 (2026-11-23)
+
+- **Breaking:** `viem` is an optional peer dependency, used only by `@seedprotocol/query/ens`. Apps that read ENS add `viem@^2` themselves; `archive`, `rdf` and other installs of query no longer pull it in. Without it, `@seedprotocol/query/ens` still imports and `decodeContenthash` and `parseSeedPublicationRecord` work, while `getEnsContenthash`, `getSeedPublication` and `getEnsNames` reject with the new `EnsViemMissingError` (code `ENS_VIEM_MISSING`).
+- **Breaking:** `queryBySchema` and `queryBySchemaForMonth` give every record the model's EAS name (`easName`), as `getSeed` and `getSeeds` do, whatever form the name was passed in. `queryBySchema('Post')` returned records with `schemaName: 'Post'`, and a later `getSeed` of one of them returned `'Post'` from the item cache where a fresh read returned `'post'`. Collections are cached under the EAS name too, so `queryBySchema('Post')` and `queryBySchema('post')` share one, and `CacheManager.clearCollection` and `getCollection` take the name in any form. `clearCollection('post')` left a collection read as `'Post'` cached.
+- **Breaking:** A custom `QueryDataSource` receives the model's EAS name (`easName`) as `schemaName` in `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth`, as `queryBySchema` and `queryBySchemaForMonth` now pass it. It received the name as the caller passed it, so a source that compares it to a stored name in the caller's case should compare the EAS name.
+- `getSeeds` and `getSeed` with `include: 'data+changelog'` read the properties once and build the data from the changelog's read: three indexer requests (seeds, versions, properties) before related seeds, not four. `getSeed` with a changelog also no longer reads the seed and its versions a second time.
+- `decodeContenthash` throws a `TypeError` for a contenthash whose codec is cut off mid-varint (`0xe3`), as its JSDoc says. It threw the `RangeError` from `multiformats`.
+
+### Commits
+
+#### Fixes
+
+- EAS schema names, one property read, contenthash varint, viem optional peer (4c9371bb)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking:** `queryBySchema` and `queryBySchemaForMonth` list Seeds under the model's schema UID (`bytes32 <easName>`, zero resolver, revocable) instead of any schema carrying the name (ADR 0035). A schema someone else named the same no longer adds its attestations, and `BlogPost` lists the same Seeds as `blog_post`. A name in another case finds the model's Seeds: `queryBySchema('Post')` listed none and now lists the `post` Seeds.
+- **Breaking:** `readSeedAtTime` reads by the rule `getSeedAttestations({ asOf })` uses: it reads a uid in any case, throws a `RangeError` for an `asOf` that isn't finite, returns undefined for a seed created after `asOf`, and lists only the Versions made by then. It starts the query platform as the other reads do, with the one-copy check. It was case-sensitive, returned a seed before it existed and Versions after `asOf`, and threw `QueryClient not configured` in a fresh process.
+- A body no read gateway returned is read again on the next cache hit. `getSeed`, `getSeeds` and `queryBySchema` cached such a record with its transaction URL in place of the body and served it until the seed changed on EAS, so a post read while gateways didn't have its body yet showed the URL for good in that process. The cached entry is updated once the body loads. Within `maxAge`, a collection still comes back without the retry.
+- `SeedRecord.unreadStorage` names the storage fields whose body no read gateway returned; absent when every body was read. `hydrateArweaveRichTextInItems` returns the same names for each item.
+- `getSeeds` takes `getSeed`'s `include` and `changelog` options and returns `GetSeedResult` records, each with its own `changelog`. Every seed's changelog is built from one request for the properties of all their live Versions, so 40 seeds with `include: 'changelog'` are three indexer requests rather than three per seed. `since` and `limit` filter each seed's entries after that request. With `include: 'changelog'`, a seed whose Versions are all revoked is left out. The option types share the new `ChangelogReadOptions`.
+- A cached changelog from `getSeed` is read again when any of the seed's live Versions changes. It depended only on the Versions its entries named, so with `since` set, a patch to an older Version left the cached changelog in place.
+- `QueryModels` accepts a `SchemaFileFormat['models']` from `@seedprotocol/sdk` with no cast, as its JSDoc said. It failed to compile (TS2559): every field of its property type was optional and shared none with a schema file's.
+- An unfilled reference slot (a non-zero relation value below 2^32 that the publisher's `multiPublish` never filled) is left out of changelog entries and `getSeedAttestations`, as records leave it out: a relation holding one is absent and a list drops it. A changelog showed the placeholder as a value change, and `getSeedAttestations` returned it as a related seed uid.
+- `hydrateArweaveRichTextInItems` leaves the link in place when the body is an encrypted envelope (ADR 0033) that no read transform decrypted.
+- `@seedprotocol/query/ens` reads ENS names through a viem client you pass in (ADR 0032, [docs/ENS.md](../../docs/ENS.md)). `getSeedPublication` reads the `io.seedprotocol.publication` text record (JSON: `schema`, `publisher`, `feed`, `chainId`) and the contenthash, and returns the `schemaName` and `publisher` to pass to `queryBySchema`. `getEnsContenthash` and `decodeContenthash` decode EIP-1577 contenthashes for IPFS, IPNS, Swarm and Arweave. `getEnsNames` maps attester addresses to primary names. Wildcard names and CCIP-Read resolvers work through the Universal Resolver. viem and `multiformats` are now dependencies; the package root doesn't import them.
+
+### Commits
+
+#### Breaking
+
+- eas, sdk, publish: identify schemas by definition-derived UID, not by name (63610e20)
+- eas, rdf: QueryModels typing, unfilled references, readSeedAtTime, uid case (d122f018)
+
+#### Features
+
+- changelogs for many seeds in one getSeeds read (eb4cc6db)
+- sdk: keep unopened encrypted envelopes out of text and media reads (ee9a618e)
+- read ENS names through @seedprotocol/query/ens (7d9aaea4)
+
+#### Fixes
+
+- read an unread Arweave body again on a cache hit (0c4822d2)
+
+## 0.8.1 (2026-11-04)
 
 - `getSeedAttestations` takes `asOf` (unix seconds) and reads what EAS held then, by `readSeedAtTime`'s rule: attestations made later are left out, and one revoked after `asOf` counts as live. It reads EAS, so `source: 'local'` throws and `'auto'` reads remote. A pin's own `asOf` or `versionUid` narrows it further. The new `GetSeedAttestationsOptions` type names the options.
 - `SeedAttestations` has `versions`: the seed attester's live Versions up to the record's Version, oldest first (`SeedVersionAttestation`: `attestationUid`, `attester`, `timeCreated`). Code that builds its own `SeedAttestations` (a mock, say) needs the field.
 - `listRelationEasName(propertyName, ref)` is exported: the EAS name the SDK publishes a List relation under.
 - `readSeedAtTime(seedUid, asOf?)` reads what EAS held for a seed at `asOf` (unix seconds): its Versions from the seed's attester, the newest Version live then, and per property schema on that Version the attestation current then, from the Version's attester. The newest live attestation is current, else the newest one, which comes back `revoked` (a retraction). `revoked` means revoked by `asOf`. Without `asOf` it reads the latest state and reports the time of the last attestation or revocation on the Version. It moved from the SDK, where reproducible archive exports use it.
 
+### Commits
+
+#### Features
+
+- getSeedAttestations takes asOf and returns the Version history (c555dec5)
+- rdf: read a Schema's sidecar as a lens over the state graph (27c71f5e)
+
+#### Other
+
+- readSeedAtTime moves from the SDK (e1631af4)
+- item cache key codes are e6 and e7 (9791787f)
+
 ## 0.8.0 (2026-10-30)
 
 - Only `bytes32` and `bytes32[]` properties are relations. Since 0.7.13 a property of any type whose EAS name ended in `_id` or `_ids` came back without the suffix (a `string external_id` as `external`, with no `external_id` or `externalId`), in every `relations` mode and in changelog entries; it is back under its own name. Its value was also fetched as a related seed (before 0.7.13 too) and, with `'expand'`, replaced by that seed when one matched. The name rule now applies only to an attestation with no type. `getSeedAttestations` reports `isRelation` by the same rule, so RDF export no longer links a `string external_id` as a related seed. The item cache codes for `'expand'` and `'uids'` changed (`e6`, `e7`), so records cached in the 0.7.13 shape aren't read.
-- `initializeQueryPlatform({ models })` (or `setQueryModels(models)`) takes your schema file's `models`, and List relations come back under their schema keys: `co_author_identity_ids` as `coAuthors` and `featured_portfolio_clip_ids` as `featured`, in every `relations` mode, in changelog entries and in `getSeedAttestations` records. Without models the key is still the EAS name's first word, plural (`cos`, `featureds`): the EAS name doesn't keep where the key ends and the related model starts. Cache keys include the models. `models` and each model's `properties` can be objects keyed by name or arrays with a `name` on each entry.
-- `relations` set to anything but `'expand'` or `'uids'`, such as the removed `'urls'` from JavaScript, throws a `TypeError` before any request. `'urls'` fetched related seeds like `'expand'`, returned UIDs like `'uids'` and cached under the key `undefined-h1`.
-- `queryBySchema` results have `listed`: the number of Seeds the listing returned for the page, before Seeds with no Version were left out. Page on while `listed` equals `limit`; a short or empty page with `listed === limit` has more after it. Without it, finding the end took a second listing through `getRemoteQueryDataSource().listSeedsBySchemaName`. Code that builds its own `QueryBySchemaResult` (a mock, say) needs the field.
+- `initializeQueryPlatform({ models })` (or `setQueryModels(models)`) takes your schema file's `models`, and List relations come back under their schema keys: `co_author_identity_ids` as `co_authors` and its camelCase copy `coAuthors`, and `featured_portfolio_clip_ids` as `featured`, in every `relations` mode, in changelog entries and in `getSeedAttestations` records. Without models the key is still the EAS name's first word, plural (`cos`, `featureds`): the EAS name doesn't keep where the key ends and the related model starts. Cache keys include the models. `models` and each model's `properties` can be objects keyed by name or arrays with a `name` on each entry.
+- **Breaking:** `relations` set to anything but `'expand'` or `'uids'`, such as the removed `'urls'` from JavaScript, throws a `TypeError` before any request. `'urls'` fetched related seeds like `'expand'`, returned UIDs like `'uids'` and cached under the key `undefined-h1`.
+- **Breaking:** `queryBySchema` results have `listed`: the number of Seeds the listing returned for the page, before Seeds with no Version were left out. Page on while `listed` equals `limit`; a page with `listed` below `limit` is the last. A short or empty page with `listed === limit` may have more after it, or may end the listing when it held the last `limit` Seeds, in which case the next page is empty. Without it, finding the end took a second listing through `getRemoteQueryDataSource().listSeedsBySchemaName`. Code that builds its own `QueryBySchemaResult` (a mock, say) needs the field.
 - Assembled records leave out a relation whose value is an unfilled reference (`isUnfilledReference` in @seedprotocol/eas) and drop such members from a list; neither is fetched as a related seed. Only `0x…20` was skipped before.
 - New `getSeedAttestations(seedUids, { source, pins })`: each seed's record with the property attestations it is assembled from, as attested (`easName`, `easType`, `value`, `isRelation`, attestation and schema uids, attester, time). A `SeedRecord` keeps neither the EAS type nor the EAS name, which RDF export needs. It reads the same seeds, versions and pins as `getSeeds`, assembles with `relations: 'uids'` and no storage hydration, and doesn't use the query cache.
 

@@ -10,6 +10,10 @@ import {
   type PublishConfig,
 } from './config'
 import { getPublishThirdwebChain } from './helpers/thirdwebChain'
+import { SEED_DELEGATE_ADDRESSES } from './helpers/constants'
+
+/** The chain table, writable for these tests (it is read-only to callers). */
+const delegateTable = SEED_DELEGATE_ADDRESSES as Record<number, `0x${string}`>
 import { encodeEasMultiRevoke, encodeRegisterSchema } from './helpers/contracts'
 import { getPublishChainName } from './helpers/chainConfig'
 
@@ -72,6 +76,34 @@ describe('publish chain resolution', () => {
     expect(requireManagedAccountFactoryAddress()).toBe(factory)
   })
 
+  test('seedDelegateAddress from the chain table', () => {
+    const delegate = '0x00000000000000000000000000000000000000de' as const
+    setCfg({ chain: baseSepolia })
+    expect(getPublishConfig().seedDelegateAddress).toBeUndefined()
+    delegateTable[baseSepolia.id] = delegate
+    try {
+      expect(getPublishConfig().seedDelegateAddress).toBe(delegate)
+    } finally {
+      delete delegateTable[baseSepolia.id]
+    }
+  })
+
+  test('OP Sepolia defaults to the deployed Seed delegate', () => {
+    setCfg({})
+    expect(getPublishConfig().seedDelegateAddress).toBe('0x0524B7cf7619224E054A29F334b33D8F3CB37970')
+  })
+
+  test('an explicit seedDelegateAddress wins', () => {
+    const explicit = '0x00000000000000000000000000000000000000df'
+    delegateTable[baseSepolia.id] = '0x00000000000000000000000000000000000000de'
+    try {
+      setCfg({ chain: baseSepolia, seedDelegateAddress: explicit })
+      expect(getPublishConfig().seedDelegateAddress).toBe(explicit)
+    } finally {
+      delete delegateTable[baseSepolia.id]
+    }
+  })
+
   test('unknown chain requires EAS addresses', () => {
     expect(() =>
       initPublish({ uploadApiBaseUrl: 'https://example.com', rpcUrl: 'https://rpc.invalid', chain: customChain }),
@@ -125,12 +157,18 @@ describe('thirdweb chain and wallet options', () => {
       bundlerUrl: undefined,
       sponsorGas: true,
       modularWalletMode: 'EIP7702',
+      authOptions: ['farcaster', 'email', 'passkey', 'phone'],
     })
     expect(
       resolveThirdwebWalletOptions({
         thirdweb: { bundlerUrl: ' http://127.0.0.1:4337 ', sponsorGas: false, modularWalletMode: 'EOA' },
       }),
-    ).toEqual({ bundlerUrl: 'http://127.0.0.1:4337', sponsorGas: false, modularWalletMode: 'EOA' })
+    ).toEqual({
+      bundlerUrl: 'http://127.0.0.1:4337',
+      sponsorGas: false,
+      modularWalletMode: 'EOA',
+      authOptions: ['farcaster', 'email', 'passkey', 'phone'],
+    })
   })
 
   test('thirdweb.bundlerUrl does not switch accountMode (unlike bundlerUrl)', () => {

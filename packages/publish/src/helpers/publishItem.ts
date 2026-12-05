@@ -1,10 +1,10 @@
-import { Item, type IItem, type ItemPublishOptions } from '@seedprotocol/sdk'
+import { countRecordedPublishParts, Item, type IItem, type ItemPublishOptions } from '@seedprotocol/sdk'
 import type { ActorRef } from 'xstate'
 import type { CreatePublishOptions } from '../config'
 import { PublishManager } from '../services/publishManager'
 import { PublishMachineStates } from './constants'
 import { ensureWalletThenPublish } from './ensureWalletThenPublish'
-import { PublishRetractionError, UploadNeedsConfirmError, UploadTooLargeError } from '../errors'
+import { PublishRetractionError, PublishWalletMissingError, UploadNeedsConfirmError, UploadTooLargeError } from '../errors'
 
 /**
  * States where attestation failed but the actor stays alive waiting for a `retry`
@@ -31,7 +31,26 @@ function errorMessage(error: unknown): string | undefined {
 type PublishSnapshot = {
   value: unknown
   status?: string
-  context?: { error?: unknown; errorStep?: string }
+  context?: { error?: unknown; errorStep?: string; publishRunId?: string; expectedPublishTransactions?: number }
+}
+
+/**
+ * "N of M parts are on chain" for a run of a split publish that has recorded parts (ADR 0036), read
+ * from its attempt rows. Empty when none is recorded, and when the rows can't be read. M is left
+ * out when the run has no estimate.
+ */
+async function partsOnChainNote(context: PublishSnapshot['context']): Promise<string> {
+  if (!context?.publishRunId) return ''
+  let recorded = 0
+  try {
+    recorded = await countRecordedPublishParts([context.publishRunId])
+  } catch {
+    return ''
+  }
+  if (recorded === 0) return ''
+  const total = context.expectedPublishTransactions
+  if (total === undefined || total < recorded) return `${recorded} ${recorded === 1 ? 'part is' : 'parts are'} on chain.`
+  return `${recorded} of ${total} parts are on chain.`
 }
 
 /**
@@ -52,18 +71,41 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
 
     const check = (snapshot: PublishSnapshot) => {
       const value = snapshot.value as string
+      // The failures a part can cause say how much of the publish is already on chain.
+      if (
+        value === PublishMachineStates.FAILURE ||
+        value === 'attestationOutcomeUnknown' ||
+        RECOVERABLE_FAILURE_STATES.has(value)
+      ) {
+        if (settled) return
+        void partsOnChainNote(snapshot.context).then((note) => finishFailure(snapshot, note))
+        return
+      }
+      finishFailure(snapshot, '')
+    }
+
+    const finishFailure = (snapshot: PublishSnapshot, partsNote: string) => {
+      const value = snapshot.value as string
       const cause = snapshot.context?.error
       const detail = errorMessage(cause)
       if (value === PublishMachineStates.SUCCESS) {
         finish()
       } else if (value === PublishMachineStates.FAILURE) {
-        // Passed through as-is, so the app can check instanceof and show the estimate they carry
-        if (cause instanceof UploadTooLargeError || cause instanceof UploadNeedsConfirmError) {
+        // Passed through as-is, so the app can check instanceof (and show the upload estimate)
+        if (
+          cause instanceof UploadTooLargeError ||
+          cause instanceof UploadNeedsConfirmError ||
+          cause instanceof PublishWalletMissingError
+        ) {
           finish(cause)
           return
         }
         const step = snapshot.context?.errorStep ? ` at ${snapshot.context.errorStep}` : ''
-        finish(new Error(`Publish of ${seedLocalId} failed${step}: ${detail ?? 'unknown error'}`, { cause }))
+        finish(
+          new Error(`Publish of ${seedLocalId} failed${step}: ${detail ?? 'unknown error'}${partsNote && `. ${partsNote}`}`, {
+            cause,
+          }),
+        )
       } else if (value === 'retractionFailureRecoverable') {
         finish(
           new PublishRetractionError(
@@ -77,6 +119,7 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
         finish(
           new Error(
             `${detail ?? `Publish of ${seedLocalId} can't tell whether its transaction landed.`} ` +
+              (partsNote && `${partsNote} `) +
               `Publishing again could attest twice. Retry with PublishManager.retryAttestations('${seedLocalId}') ` +
               `to look again, or settle it with PublishManager.resolveAttestationAttempt('${seedLocalId}', ...).`,
             { cause },
@@ -86,6 +129,7 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
         finish(
           new Error(
             `Creating attestations for ${seedLocalId} failed: ${detail ?? 'unknown error'}. ` +
+              (partsNote && `${partsNote} `) +
               `Uploads are kept; retry with PublishManager.retryAttestations('${seedLocalId}').`,
             { cause },
           ),
@@ -114,8 +158,10 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
  * the same way {@link ensureWalletThenPublish} does.
  *
  * Rejects when no wallet or address is available, when the smart account still needs
- * deploying, when the seed is already publishing (in this tab or another), or when the
- * publish fails.
+ * deploying, when the seed is already publishing (in this tab or another), when an attestation
+ * attempt for it is open, or when the publish fails. A publish of the seed parked after a failed
+ * attestation in this tab is replaced, reusing its uploads; one parked in another tab rejects, and is
+ * retried there.
  */
 export async function publishItem(item: IItem<any>, options?: ItemPublishOptions): Promise<void> {
   // Held until the publish settles: an item the caller looked up without a hold would otherwise
@@ -137,10 +183,18 @@ async function runPublishItem(item: IItem<any>, options?: ItemPublishOptions): P
       break
     case 'already_publishing':
       throw new Error(`Publish of ${item.seedLocalId} did not start: it is already publishing in this tab or another.`)
-    case 'no_wallet':
+    case 'parked_in_other_tab':
       throw new Error(
-        'No publish wallet is connected. Connect one (useSeedWallet().connect, or setPublishWallet) before publishing.',
+        `Publish of ${item.seedLocalId} did not start: it is parked after a failed attestation in another tab of this app. Retry it there.`,
       )
+    case 'attempt_open':
+      throw new Error(
+        `Publish of ${item.seedLocalId} did not start: an attestation transaction for it is still open and may land. ` +
+          `Settle it with PublishManager.retryAttestations('${item.seedLocalId}') or ` +
+          `PublishManager.settleAttestationAttempt('${item.seedLocalId}', publisher) first.`,
+      )
+    case 'no_wallet':
+      throw new PublishWalletMissingError()
     case 'no_address':
       throw new Error('The publish wallet has no publisher address.')
     case 'needs_deploy':

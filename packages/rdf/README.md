@@ -39,6 +39,10 @@ toQuads(graph)    // RDF/JS quads for N3.js, Comunica, Oxigraph or rdf-ext
 
 To export seeds you have already read, pass the entries of `getSeedAttestations` to `stateGraph`.
 
+`jsonLdScript(toJsonLd(graph))` gives the graph as a `<script type="application/ld+json">` element
+for a page's `<head>`, with `<`, `>` and `&` escaped so no value can end the element. See
+[Pages agents can read](../../docs/AGENT_READABLE.md).
+
 ## What the graph contains
 
 For each seed, at its head Version (or the pinned one):
@@ -183,8 +187,11 @@ seed-rdf suggest            # draft schema.org / dcterms terms for unmapped name
 seed-rdf suggest --write    # add them to the sidecar, creating it if needed
 ```
 
-Each command reads `seedSchema.json` and `seedSchema.context.jsonld` in the working directory;
-`--schema` and `--sidecar` take other paths. `sync` and `suggest` print what they would write
+Each command reads `seed.schema.json` and `seed.schema.context.jsonld` in the working directory;
+`--schema` and `--sidecar` take other paths. A schema file without ids works: missing ids are derived
+from `metadata.name` and the model and property names, as the SDK derives them when it loads the file.
+The commands exit 0 when done, 1 when `check` finds stale or unreadable terms, 2 on a usage or input
+error, and 3 on anything else, such as a sidecar they can't write. `sync` and `suggest` print what they would write
 unless given `--write`, and `sync` keeps stale terms: removing a mapping is your call. The same
 functions are exported as `checkSidecar`, `syncSidecar`, `suggestTerms` and `sidecarContext`.
 

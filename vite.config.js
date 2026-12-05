@@ -64,12 +64,15 @@ const workspaceSourceAliases = (platform) => {
   })
   return [
     exact('@seedprotocol/archive/node', 'archive/src/node/index.ts'),
+    exact('@seedprotocol/archive/seed', 'archive/src/seed/index.ts'),
     exact('@seedprotocol/archive', 'archive/src/index.ts'),
+    exact('@seedprotocol/encryption', 'encryption/src/index.ts'),
     exact('@seedprotocol/eas/node', 'eas/src/node/index.ts'),
     exact('@seedprotocol/eas', 'eas/src/index.ts'),
     exact('@seedprotocol/arweave/node', 'arweave/src/node/index.ts'),
     exact('@seedprotocol/arweave', 'arweave/src/index.ts'),
     exact('@seedprotocol/query/node', 'query/src/node/index.ts'),
+    exact('@seedprotocol/query/ens', 'query/src/ens/index.ts'),
     exact('@seedprotocol/query', platform === 'browser' ? 'query/src/index.ts' : 'query/src/index.node.ts'),
     exact('@seedprotocol/react', 'react/src/index.ts'),
     exact('@seedprotocol/gateway-hyper', 'gateway-hyper/src/index.ts'),
@@ -324,10 +327,12 @@ export default defineConfig({
             'packages/archive/__tests__/seed/**/*.test.ts',
             // Other publish tests use bun:test and run via `bun run --filter @seedprotocol/publish test`.
             'packages/publish/src/services/publish/actors/createArweaveDataItemsPhase2.test.ts',
+            'packages/publish/src/services/publish/actors/createArweaveDataItems.private.test.ts',
             'packages/publish/src/services/publish/helpers/getPublishUploadData.test.ts',
             'packages/publish/src/services/publish/helpers/ensureEasSchemas.savedRowSchemaUid.test.ts',
             'packages/publish/src/services/publish/helpers/ensureEasSchemas.attestedOnly.test.ts',
             'packages/publish/src/services/publish/helpers/ensureEasSchemas.forModels.test.ts',
+            'packages/publish/src/services/publish/splitPublish.restart.test.ts',
             'packages/react/__tests__/**/*.node.test.tsx',
           ],
           // Paths are relative to `dir: '.'` (the repo root). The old `node/**`-style patterns were written for
@@ -348,6 +353,7 @@ export default defineConfig({
             'packages/sdk/__tests__/browser/db/nestedWorkerShim.test.ts',
             'packages/sdk/__tests__/browser/db/opfsHandleHeld.test.ts',
             'packages/sdk/__tests__/browser/helpers/tabCoordinator.test.ts',
+            'packages/sdk/__tests__/browser/helpers/publishLockMessages.test.ts',
             // Browser-only: covers setupTestEnvironment's browser path (shared OPFS database).
             'packages/sdk/__tests__/browser/setupTestEnvironmentAddresses.test.ts',
             'packages/sdk/__tests__/browser/helpers/tabEvents.test.ts',

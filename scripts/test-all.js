@@ -17,15 +17,19 @@ const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const PACKAGE_TESTS = [
   '@seedprotocol/bundler-core',
   '@seedprotocol/archive',
+  '@seedprotocol/encryption',
+  '@seedprotocol/licensing',
   '@seedprotocol/vite',
   '@seedprotocol/query',
   '@seedprotocol/rdf',
+  '@seedprotocol/mcp',
   '@seedprotocol/eas',
   '@seedprotocol/arweave',
   '@seedprotocol/feed-hyper',
   '@seedprotocol/gateway-hyper',
   '@seedprotocol/next',
   '@seedprotocol/publish',
+  '@seedprotocol/ipfs',
 ]
 
 const STEPS = [
@@ -41,9 +45,10 @@ const STEPS = [
   'node scripts/check-knip.js',
   'node scripts/check-browser-entry-graph.js --fail',
   'node scripts/check-publish-core-no-thirdweb.js',
-  'node scripts/check-archive-verify-no-sdk.js',
+  'node scripts/check-archive-no-sdk.js',
   'node scripts/check-eas-sdk-node-import.js',
   'node scripts/check-dts-consumer.js',
+  'node scripts/check-released-changelogs.js',
   'bun run test:scripts',
 ]
 

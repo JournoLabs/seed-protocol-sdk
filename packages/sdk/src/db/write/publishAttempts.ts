@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm'
+import { and, asc, eq, inArray } from 'drizzle-orm'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { publishAttempts, type PublishAttemptType } from '@/seedSchema'
 
@@ -20,7 +20,7 @@ const OPEN_STATUSES: PublishAttemptStatus[] = ['sending', 'sent', 'landed']
 
 export type NewPublishAttempt = Omit<
   PublishAttemptType,
-  'seedLocalIds' | 'txHash' | 'status' | 'createdAt' | 'updatedAt'
+  'seedLocalIds' | 'txHash' | 'attestationUids' | 'status' | 'createdAt' | 'updatedAt'
 > & { seedLocalIds: string[] }
 
 const overlaps = (row: PublishAttemptType, seeds: Set<string>): boolean =>
@@ -36,6 +36,76 @@ export async function findOpenPublishAttempts(seedLocalIds: string[]): Promise<P
     .where(inArray(publishAttempts.status, OPEN_STATUSES))
   const seeds = new Set(seedLocalIds)
   return open.filter((row) => overlaps(row, seeds))
+}
+
+/**
+ * How many `multiPublish` transactions the runs `publishRunIds` recorded: the parts of a split
+ * publish already on chain (ADR 0036). Read from the rows rather than a run's saved state, which a
+ * reload between parts can leave behind.
+ */
+export async function countRecordedPublishParts(publishRunIds: string[]): Promise<number> {
+  if (publishRunIds.length === 0) return 0
+  const db = BaseDb.getAppDb()
+  if (!db) throw new Error('countRecordedPublishParts: the database is not ready')
+  const rows: Array<{ id: string }> = await db
+    .select({ id: publishAttempts.id })
+    .from(publishAttempts)
+    .where(
+      and(
+        inArray(publishAttempts.publishRunId, publishRunIds),
+        eq(publishAttempts.step, 'multiPublish'),
+        eq(publishAttempts.status, 'recorded'),
+      ),
+    )
+  return rows.length
+}
+
+/**
+ * Attempts that sent under EntryPoint nonce key `nonceKey` (a decimal string), from any run and of
+ * any status: with a host `nonceKey`, each part of a split publish sends under its own key, so the
+ * rows under a key say what became of that part (ADR 0036).
+ */
+export async function findPublishAttemptsByNonceKey(nonceKey: string): Promise<PublishAttemptType[]> {
+  const db = BaseDb.getAppDb()
+  if (!db) throw new Error('findPublishAttemptsByNonceKey: the database is not ready')
+  return db
+    .select()
+    .from(publishAttempts)
+    .where(eq(publishAttempts.nonceKey, nonceKey))
+    .orderBy(asc(publishAttempts.createdAt))
+}
+
+/**
+ * The multiPublish parts a run recorded, oldest first: each part's transaction and, when it was
+ * recorded after attempt rows kept them, the uids it attested (`attestationUids`, a JSON array).
+ */
+export async function findRecordedPublishParts(publishRunId: string): Promise<PublishAttemptType[]> {
+  const db = BaseDb.getAppDb()
+  if (!db) throw new Error('findRecordedPublishParts: the database is not ready')
+  return db
+    .select()
+    .from(publishAttempts)
+    .where(
+      and(
+        eq(publishAttempts.publishRunId, publishRunId),
+        eq(publishAttempts.step, 'multiPublish'),
+        eq(publishAttempts.status, 'recorded'),
+      ),
+    )
+    .orderBy(asc(publishAttempts.createdAt))
+}
+
+/** Recorded attempts covering any of `seedLocalIds`, from any run, any step, oldest first. */
+export async function findRecordedPublishAttempts(seedLocalIds: string[]): Promise<PublishAttemptType[]> {
+  const db = BaseDb.getAppDb()
+  if (!db) throw new Error('findRecordedPublishAttempts: the database is not ready')
+  const recorded: PublishAttemptType[] = await db
+    .select()
+    .from(publishAttempts)
+    .where(eq(publishAttempts.status, 'recorded'))
+    .orderBy(asc(publishAttempts.createdAt))
+  const seeds = new Set(seedLocalIds)
+  return recorded.filter((row) => overlaps(row, seeds))
 }
 
 /**
@@ -69,15 +139,25 @@ export async function claimPublishAttempt(
   })
 }
 
-/** Moves an attempt on, in `db` when given (a transaction). */
+/**
+ * Moves an attempt on, in `db` when given (a transaction). `nonceKey: null` and `entryPoint: null`
+ * record that the send went out under a key of the wallet's own, so reconcile doesn't read the
+ * attempt's key.
+ */
 export async function updatePublishAttempt(
   id: string,
-  update: { status: PublishAttemptStatus; txHash?: string },
+  update:
+    | { status: PublishAttemptStatus; txHash?: string; attestationUids?: string[] }
+    | { nonceKey: null; entryPoint: null },
   { db = BaseDb.getAppDb() }: { db?: NonNullable<ReturnType<typeof BaseDb.getAppDb>> | null } = {},
 ): Promise<void> {
   if (!db) throw new Error('updatePublishAttempt: the database is not ready')
   await db
     .update(publishAttempts)
-    .set({ ...update, updatedAt: Date.now() })
+    .set({
+      ...update,
+      ...('attestationUids' in update && update.attestationUids && { attestationUids: JSON.stringify(update.attestationUids) }),
+      updatedAt: Date.now(),
+    })
     .where(eq(publishAttempts.id, id))
 }

@@ -17,6 +17,7 @@ SDK EAS sync (`client.syncFromEas()`) persists the same EAS graph into SQLite us
 - Resolve mode: **latest Version** (or a pinned one), then newest property attestation per `(version, schemaId)`
 - **`source: 'local' | 'remote' | 'auto'`** — pluggable backends (default `'remote'`)
 - **Shared collection + item cache** for **remote** reads (memory → disk)
+- `@seedprotocol/query/ens` — ENS contenthash, the `io.seedprotocol.publication` text record and attester names ([docs/ENS.md](../../docs/ENS.md))
 
 ### Published vs authoring
 
@@ -92,6 +93,8 @@ const { items: owned } = await queryBySchema('publication', {
 
 Options on every API: `relations` (default `'expand'`), `hydrateStorage` (default `true`), `cache` (default: follow env; pass `false` to bypass), `source` (default `'remote'`).
 
+With `hydrateStorage`, a storage field whose body no read gateway returned keeps its Arweave transaction URL, and the record's `unreadStorage` names it (a List's name for one of its elements). `unreadStorage` is absent when every body was read, so a host can tell an unread body from a value that is a URL without matching the field.
+
 `relations` sets how relation properties come back. `'expand'` resolves Html/File relations to Arweave URLs and nests other related seeds as objects. `'uids'` leaves every relation as a seed UID and fetches no related seeds, so a listing makes three indexer requests (seeds, versions, properties) instead of up to seven; `hydrateStorage` still reads the requested seeds' own storage fields.
 
 A relation is a `bytes32` or `bytes32[]` property (an attestation with no type counts when its name ends in `_id` or `_ids`); a `string external_id` is not one and keeps its name. In every mode a relation is returned under its schema key, worked out from its EAS name: `author_id` becomes `author`, and a list's `author_identity_ids` becomes `authors`. A list's EAS name is the singular key plus the related model plus `Ids`, which keeps neither where the key ends and the model starts nor whether the key was plural. Without your schema, query takes the first word and makes it plural: `co_author_identity_ids` comes back as `cos`, `featured_portfolio_clip_ids` as `featureds`. Pass your schema file's models to get the keys the schema has:
@@ -114,7 +117,7 @@ const clips = await getSeeds(clipUids, { hydrateStorage: false })
 
 Seeds may be of different schemas; each record's `schemaName` is its own. Seeds that aren't found, are revoked, or lack their pinned version are left out of the map. UIDs are read lowercase and deduplicated in any case; the map keeps the first spelling of each.
 
-The seeds not in the cache are assembled together, so the number of indexer requests doesn't grow with the number of seeds: seeds, versions and properties, then the same for related seeds, plus storage bodies when `hydrateStorage` is on. Cached seeds are checked for changes in one request. Records share the item cache with `getSeed` under the same options. With `source: 'auto'`, seeds the local source doesn't have are read from remote. There's no changelog option.
+The seeds not in the cache are assembled together, so the number of indexer requests doesn't grow with the number of seeds: seeds, versions and properties, then the same for related seeds, plus storage bodies when `hydrateStorage` is on. Cached seeds are checked for changes in one request. Records share the item cache with `getSeed` under the same options. With `source: 'auto'`, seeds the local source doesn't have are read from remote. `include` and `changelog` work as for `getSeed` (see [Changelog](#changelog)).
 
 ## One version (`versionUid`, `asOf`)
 
@@ -129,6 +132,47 @@ const posts = await getSeeds(postUids, {
 ```
 
 `versionUid` names one of the seed's live versions by its attester; it returns null (or no map entry) when the seed has no such version. A `patch` publish adds property attestations to the seed's current version instead of making a new one, so a version uid alone shows later patches to that version. `asOf` (unix seconds) leaves out attestations made after it, so the read shows the version as it was then; with `asOf` alone, the seed's newest version created by then is read. Relations, storage and attester filtering work as for the latest version, and related seeds are assembled at their latest version. With `include: 'data+changelog'`, `data` is the pinned version and the changelog still covers every version. See [ADR 0011](../../docs/adr/0011-reading-a-seed-at-a-version.md).
+
+## Publications (`getInclusions`, `getStaff`, `pendingFor`)
+
+Which posts are in a publication, and who is on its staff, are attestation pairs: each side attests its own half, and the pair counts only while both agree ([docs/PUBLISHING.md](../../docs/PUBLISHING.md#inclusion-and-staff-halves) covers the schemas and the write helpers). These reads apply the pair rules, so every Seed client lists the same posts and staff.
+
+```ts
+const inclusions = await getInclusions([publicationUid])
+// Map<publicationUid, { postUid, versionUid, pinTime, ownerHalfUid, authorHalfUid, pin }[]>
+const rows = inclusions.get(publicationUid)!
+const posts = await getSeeds(rows.map((row) => row.postUid), {
+  pins: new Map(rows.map((row) => [row.postUid, row.pin])),
+})
+
+await inclusionsForPosts([postUid]) // Map<postUid, { publicationUid, versionUid, pinTime }[]>
+await getStaff([publicationUid]) // Map<publicationUid, identityUid[]>
+await mastheadsForIdentity(identityUid) // publicationUid[]
+```
+
+An Inclusion of post S in publication P is live when, with A the newest author half (by S's seed attester) and O the newest owner half (by P's seed attester), each taken whether revoked or not:
+
+1. neither A nor O is revoked;
+2. one's `refUID` is the other's uid;
+3. no owner half linked to A is revoked, so revoking an old owner half that A answered ends the Inclusion;
+4. O's `version` is a live Version of S, by S's attester, created by O's `timeCreated`.
+
+`pin` is `{ versionUid: O.version, asOf: O.timeCreated }`, the post as it was when the owner pinned it (ADR 0011). Staff for identity I in P is live when the newest owner half and the newest person half (by I's seed attester) are both unrevoked and the person half's `refUID` is the owner half. "Newest" means the latest `timeCreated`, then the greater uid.
+
+Only halves by those two attesters count. A half by anyone else is ignored even when its `refUID` points at a real half, and a pair whose two seeds share an attester is skipped: a publication's own posts and identities need no pair, and the app merges them in. A revoked or missing seed has no pairs. Halves are found by schema and by attester or `recipient`, so a half whose `recipient` isn't the other side's seed attester is not seen; the write helpers in `@seedprotocol/publish` always set it. Results are keyed by the uids as given, newest pin (or newest agreement, for Staff) first; a value that isn't a 32-byte uid gets an empty list.
+
+### Waiting halves (`pendingFor`)
+
+```ts
+await pendingFor({ publicationUids: [publicationUid] }) // offers to the publication
+await pendingFor({ attester }) // offers and asks waiting on this attester's answer
+// PendingHalf[]: { kind, half, uid, schemaUid, attester, recipient, timeCreated, publicationUid,
+//   postUid and versionUid (Inclusion) or identityUid (Staff) }
+```
+
+A first half has a zero `refUID`: an author half offering a post, or an owner half asking a post's author or a person. It waits until a half of the same schema by the other side's seed attester references it. That answer counts whether or not it was later revoked, so a half doesn't wait again after a Remove or a Leave; a new offer or ask after that is a new first half. Revoked halves, halves not by their own side's seed attester, halves whose `recipient` isn't the other side's seed attester, same-attester pairs and halves naming a revoked or missing seed are left out. With both filters, a half must match both. Newest first. A call with neither filter throws a `TypeError`; an attester that isn't an address, or no valid publication uid, returns `[]`.
+
+The reads always go to EAS (there is no local source for halves). Each one is a request for the seeds, one for the halves, one for the other side's seeds and, for Inclusions, one for the posts' Versions. With the cache on, an answer is cached per uid in memory and checked before reuse: a new or revoked half by or addressed to the seed's attester, a new or revoked Version of a listed post, or a listed seed revoked, reads it again. Pass `{ cache: false }` to skip the cache. See [ADR 0037](../../docs/adr/0037-pair-rules-live-in-query.md).
 
 ## Source (`local` / `remote` / `auto`)
 
@@ -165,7 +209,7 @@ const published = await getPublishedSeedRecord('0x...', { source: 'local' })
 
 Authoring UIs keep using `Item` / liveQuery for drafts; published JSON snapshots use query + `source`.
 
-## Changelog (`getSeed` only)
+## Changelog
 
 ```ts
 const withHistory = await getSeed('0x...', {
@@ -186,6 +230,8 @@ const withHistory = await getSeed('0x...', {
 - **Property granularity** — one entry per property attestation change (`previousValue` / `nextValue`).
 - Historical snapshots are **flat** (no relation expand / Arweave hydrate). Collections stay latest-only.
 - Works for `source: 'local'` when versions + attested metadata exist in the DB.
+- **`getSeeds`** takes the same `include` and `changelog`. Every seed's changelog is built from one request for the properties of all their live Versions, so a read of 40 seeds with `include: 'changelog'` is three requests: seeds, versions, properties. `since` and `limit` filter each seed's entries after that read; they don't shorten it, because a property entry's `previousValue` comes from an older attestation. A pin applies to `data`, and the changelog covers every Version. With `include: 'changelog'`, a seed whose Versions are all revoked is left out.
+- A cached changelog is read again when any of the seed's live Versions changes, including ones `since` left out.
 
 ## Caching
 
@@ -205,10 +251,11 @@ Behavior:
 - **`maxAge`** — off by default. With `maxAge: 60` (or `CACHE_MAX_AGE=60`), a collection checked less than 60 seconds ago in this process is returned with no request, so new, changed and revoked seeds show up to 60 seconds late. The time is kept in memory per schema, options and `limit`.
 - **Item cache** — keyed by `seedUid` + options fingerprint (`relations` / `hydrateStorage` / `include` / changelog filters / `versionUid` / `asOf`). Default latest-only key is `e6-h1`; `relations` maps to `e6` (`'expand'`) and `e7` (`'uids'`). Filled by remote `getSeed` and `getSeeds` and write-through from collection/month queries; a `getSeed` or `getSeeds` hit is checked for changes first.
 - **ETags** — from content, so they change with any edit (not only a new `versionUid`).
-- **Arweave bodies** — cached in memory by transaction id (their content never changes), whether or not the query cache is enabled.
+- **Arweave bodies** — cached in memory by transaction id (their content never changes), whether or not the query cache is enabled. A body no read gateway returned isn't cached: the field keeps its transaction URL and the record lists it in `unreadStorage`. Every later cache hit, item or collection, fetches those bodies again, and the entry is updated once one is read. Within `maxAge`, a collection comes back without that retry.
 - **Read-only results** — records from a cached read are the cache's own objects, shared with every later caller, so `SeedRecord` is typed read-only (`data: SeedData`, `changelog: readonly ChangelogEntry[]`). Outside `NODE_ENV=production`, records are also deep-frozen as they enter the memory cache (stored, or loaded from disk), so a write throws a `TypeError` instead of silently changing what later callers see and leaving the ETag stale. Production skips the freeze. Copy before changing anything, nested values included (copy-on-write, as feed's `applyFeedDefaultsDeep` does). `queryBySchema`'s `items` array is the caller's own. Set `freezeRecords` on the cache config to override.
 - **`cache: false`** — skip all cache reads/writes for that call.
 - **`skip > 0`** — no collection cache; still write-through items when cache is enabled.
+- **Pair reads** — `getInclusions`, `inclusionsForPosts`, `getStaff`, `mastheadsForIdentity` and `pendingFor` answers are cached in memory only, per uid (per filter for `pendingFor`), and checked like items; the change check also asks for Inclusion and Staff halves by or addressed to the seed's attester, since a new offer references nothing cached.
 - **Local source** — no query CacheManager (SQLite is authoritative).
 - Refresh lock — concurrent remote `queryBySchema` calls for the same schema, options and `limit` share one in-flight refresh.
 
@@ -228,6 +275,17 @@ Init only fills in what is missing. EAS and Arweave clients that are already reg
 `source: 'remote'` (the default) always reads EAS, even when a local source is registered.
 
 For local reads, also ensure the SDK client has initialized (registers `registerLocalQuerySource`) or call `registerSeedQueryLocalSource()` / `registerLocalQuerySource` yourself.
+
+## ENS (`@seedprotocol/query/ens`)
+
+Go from an ENS name to its publication's Seeds, decode a contenthash, and show attesters by name. Every function takes a viem client on the ENS chain; `viem` is an optional peer, so install it yourself (`npm install viem`). See [docs/ENS.md](../../docs/ENS.md).
+
+```ts
+import { getSeedPublication } from '@seedprotocol/query/ens'
+
+const pub = await getSeedPublication(mainnetClient, { name: 'alice.eth' })
+if (pub) await queryBySchema(pub.schemaName, { attesters: [pub.publisher] })
+```
 
 ## License
 

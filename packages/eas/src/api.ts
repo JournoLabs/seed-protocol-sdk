@@ -1,12 +1,15 @@
 import { checksumAddresses } from './utils.js'
+import { easName } from './easNames.js'
+import { indexerUid } from './indexerUid.js'
 import { pickLatestPropertyAttestationsByRefAndSchema } from './easPropertyCanonical.js'
 import { keepAttestationsFromRefAttester } from './easRefAttester.js'
 import { withExcludeRevokedFilter } from './easRevokedFilter.js'
+import { isSeedAttestation, SEED_REF_FILTER } from './seedAttestation.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
 import { getEasEndpoint } from './easEndpoint.js'
 import { timedFetchQuery } from './easTiming.js'
-import { ARCHIVE_ANCHOR_SCHEMA_UID, VERSION_SCHEMA_UID } from './constants.js'
+import { ARCHIVE_ANCHOR_SCHEMA_UID, LICENSE_OFFER_SCHEMA_UID, VERSION_SCHEMA_UID } from './constants.js'
 import {
   GET_PROPERTIES,
   GET_SCHEMAS,
@@ -16,6 +19,8 @@ import {
   GET_VERSIONS,
 } from './queries.js'
 import type { Attestation } from './graphql/gql/graphql.js'
+import { modelSchemaDefinition } from './modelSchemas.js'
+import { seedSchemaModelName, seedSchemaUid } from './seedSchemaUid.js'
 
 export type { Attestation, Schema as EASSchema } from './graphql/gql/graphql.js'
 
@@ -48,10 +53,16 @@ export const getItemVersionsFromEas = async ({
   return itemVersions
 }
 
-/** A bag anchor refers to a Version without being one of its properties or a change to them. */
-const notArchiveAnchor = { schemaId: { notIn: [ARCHIVE_ANCHOR_SCHEMA_UID] } }
+/**
+ * Bag anchors (ADR 0029) and license offers (ADR 0039) refer to a Version without being one of its
+ * properties or a change to them.
+ */
+const notVersionSidecar = { schemaId: { notIn: [ARCHIVE_ANCHOR_SCHEMA_UID, LICENSE_OFFER_SCHEMA_UID] } }
 
-/** Property attestations of the given Versions: everything that refers to them except bag anchors. */
+/**
+ * Property attestations of the given Versions: everything that refers to them except bag anchors
+ * and license offers.
+ */
 export const getItemPropertiesFromEas = async ({
   versionUids,
   excludeRevoked = true,
@@ -62,7 +73,7 @@ export const getItemPropertiesFromEas = async ({
   const queryClient = BaseQueryClient.getQueryClient()
   const easClient = BaseEasClient.getEasClient()
 
-  const onVersions = { refUID: { in: versionUids }, ...notArchiveAnchor }
+  const onVersions = { refUID: { in: versionUids }, ...notVersionSidecar }
   const where = excludeRevoked ? withExcludeRevokedFilter(onVersions) : onVersions
 
   const { itemProperties } = (await timedFetchQuery(queryClient, {
@@ -127,6 +138,10 @@ export const getCanonicalItemPropertiesFromEas = async ({
   return pickLatestPropertyAttestationsByRefAndSchema(trustedProperties)
 }
 
+/**
+ * Seeds under any of `schemaUids` attested by one of `addresses`: attestations with refUID zero,
+ * so a property that shares a model's schema UID isn't returned ({@link SEED_REF_FILTER}).
+ */
 export const getSeedsFromSchemaUids = async ({
   schemaUids,
   addresses,
@@ -144,6 +159,7 @@ export const getSeedsFromSchemaUids = async ({
     schemaId: {
       in: schemaUids,
     },
+    ...SEED_REF_FILTER,
   }
 
   if (excludeRevoked) {
@@ -166,11 +182,15 @@ export const getSeedsFromSchemaUids = async ({
       }),
   })) as { itemSeeds: Attestation[] }
 
-  return itemSeeds
+  return withSeedSchemaNames(itemSeeds)
 }
 
 /**
- * Seeds of the schema named `schemaName`, newest first, revoked ones left out. With `uidPrefix`,
+ * Seeds of the model `schemaName`, newest first, revoked ones left out: attestations under
+ * `bytes32 <easName(schemaName)>` with the zero resolver, revocable (ADR 0008, ADR 0035), with refUID
+ * zero. A same-named single Relation, Image, File or Html property shares that schema UID but always
+ * has a refUID, so it isn't returned ({@link SEED_REF_FILTER}). Each seed's
+ * `schema.schemaNames` is that EAS name. Names attested onto schemas aren't consulted. With `uidPrefix`,
  * only seeds whose UID starts with it; easscan matches it case-sensitively, so pass it lowercase
  * with `0x`. With `attesters`, only seeds attested by one of them, in any case; values that
  * aren't addresses are ignored, and if none is left there are no seeds. Both apply before
@@ -182,6 +202,7 @@ export const getSeedsBySchemaName = async (
   skip?: number,
   options?: { uidPrefix?: string; attesters?: readonly string[] },
 ) => {
+  const name = easName(schemaName)
   const skipVal = skip ?? 0
   const uidPrefix = options?.uidPrefix
   const attesters = options?.attesters ? checksumAddresses(options.attesters).sort() : undefined
@@ -190,17 +211,8 @@ export const getSeedsBySchemaName = async (
     where: withExcludeRevokedFilter({
       ...(uidPrefix !== undefined ? { id: { startsWith: uidPrefix } } : {}),
       ...(attesters ? { attester: { in: attesters } } : {}),
-      schema: {
-        is: {
-          schemaNames: {
-            some: {
-              name: {
-                equals: schemaName,
-              },
-            },
-          },
-        },
-      },
+      schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) },
+      ...SEED_REF_FILTER,
     }),
     take: limit,
     skip: skipVal,
@@ -212,7 +224,7 @@ export const getSeedsBySchemaName = async (
   const { itemSeeds } = (await timedFetchQuery(queryClient, {
     queryKey: [
       `getSeedsBySchemaName`,
-      schemaName,
+      name,
       limit,
       skipVal,
       uidPrefix ?? null,
@@ -221,14 +233,15 @@ export const getSeedsBySchemaName = async (
     queryFn: async () => easClient.request(GET_SEEDS_LEAN, variables),
   })) as { itemSeeds: Attestation[] }
 
-  // Every seed matched `schemaName`, so it is attached here instead of selected (see GET_SEEDS_LEAN).
-  return itemSeeds.map((seed) => withSchemaNames(seed, [schemaName]))
+  // Every seed is of `schemaName`, so it is attached here instead of selected (see GET_SEEDS_LEAN).
+  // The EAS name, as a read by uid gives it, whatever form `schemaName` came in.
+  return itemSeeds.map((seed) => withSchemaNames(seed, [name]))
 }
 
 const withSchemaNames = (seed: Attestation, names: string[]): Attestation =>
   ({ ...seed, schema: { schemaNames: names.map((name) => ({ name })) } }) as Attestation
 
-/** Found schema names by endpoint and schema UID. A schema's names don't change once found. */
+/** Model names found by endpoint and schema UID. A schema's definition doesn't change. */
 const schemaNamesBySchemaUid = new Map<string, string[]>()
 
 const schemaNamesCacheKey = (schemaUid: string): string => {
@@ -241,15 +254,17 @@ const schemaNamesCacheKey = (schemaUid: string): string => {
   return `${endpoint}\n${schemaUid.toLowerCase()}`
 }
 
-/** Clears the schema-name cache of getSchemaNamesBySchemaUids. For tests. */
+/** Clears the cache of getSchemaNamesBySchemaUids. For tests. */
 export const resetSchemaNamesCache = (): void => {
   schemaNamesBySchemaUid.clear()
 }
 
 /**
- * Names of each EAS schema in `schemaUids`, in EAS order, keyed by the UID as given. Schemas with
- * no name are left out. Found names are cached for the process; schemas without one are asked
- * again next time.
+ * The model name of each seed schema in `schemaUids`, keyed by the UID as given: `<name>` of a
+ * `bytes32 <name>` schema registered the way Seed registers it ({@link seedSchemaModelName}),
+ * as a one-element list. Read from the schema's definition, not from names attested onto it,
+ * which anyone can add (ADR 0035). Other schemas are left out. Found names are cached for the
+ * process; schemas EAS didn't return are asked again next time.
  */
 export const getSchemaNamesBySchemaUids = async (
   schemaUids: string[],
@@ -271,13 +286,14 @@ export const getSchemaNamesBySchemaUids = async (
       easClient.request(GET_SCHEMAS, {
         where: { id: { in: missing } },
       }),
-  })) as { schemas: Array<{ id: string; schemaNames?: Array<{ name: string }> }> }
+  })) as { schemas: Array<{ id: string; schema?: string | null }> }
 
   const byLowerUid = new Map(missing.map((uid) => [uid.toLowerCase(), uid]))
   for (const schema of schemas ?? []) {
-    const names = (schema.schemaNames ?? []).map((n) => n.name)
     const uid = byLowerUid.get(schema.id.toLowerCase())
-    if (!uid || names.length === 0) continue
+    const name = uid ? seedSchemaModelName(uid, schema.schema) : undefined
+    if (!uid || !name) continue
+    const names = [name]
     schemaNamesBySchemaUid.set(schemaNamesCacheKey(uid), names)
     result.set(uid, names)
   }
@@ -287,6 +303,7 @@ export const getSchemaNamesBySchemaUids = async (
 /**
  * Seed attestations whose UID is in `uids`, newest first, with `schema.schemaNames` attached from
  * their `schemaId` (the seeds themselves are fetched without that join, which is slow on easscan).
+ * A UID whose attestation has a refUID isn't a seed and is left out ({@link isSeedAttestation}).
  */
 export const getSeedsByUidsFromEas = async ({
   uids,
@@ -296,6 +313,7 @@ export const getSeedsByUidsFromEas = async ({
   excludeRevoked?: boolean
 }): Promise<Attestation[]> => {
   if (uids.length === 0) return []
+  uids = [...new Set(uids.map(indexerUid))]
   const where = excludeRevoked ? withExcludeRevokedFilter({ id: { in: uids } }) : { id: { in: uids } }
 
   const queryClient = BaseQueryClient.getQueryClient()
@@ -305,7 +323,17 @@ export const getSeedsByUidsFromEas = async ({
     queryFn: async () => easClient.request(GET_SEEDS_LEAN, { where, take: uids.length, skip: 0 }),
   })) as { itemSeeds: Attestation[] }
 
-  const seeds = itemSeeds ?? []
+  // By UID, so a property's UID could be asked for: it isn't a seed.
+  return withSeedSchemaNames((itemSeeds ?? []).filter(isSeedAttestation))
+}
+
+/**
+ * `seeds` with `schema.schemaNames` set to the model name their schema's definition gives
+ * ({@link getSchemaNamesBySchemaUids}), replacing any names the indexer joined in. A seed whose
+ * schema isn't a Seed model schema gets none.
+ */
+export const withSeedSchemaNames = async (seeds: Attestation[]): Promise<Attestation[]> => {
+  if (seeds.length === 0) return seeds
   const namesBySchemaUid = await getSchemaNamesBySchemaUids(seeds.map((seed) => seed.schemaId))
   return seeds.map((seed) => withSchemaNames(seed, namesBySchemaUid.get(seed.schemaId) ?? []))
 }
@@ -316,24 +344,40 @@ export type AttestationChange = {
   timeCreated: number
   /** Unix seconds; 0 when not revoked. */
   revocationTime: number
+  schemaId?: string
+  attester?: string
+  recipient?: string
+}
+
+/**
+ * Attestations of one of `schemaIds` by, or addressed to, one of `addresses` (attester or
+ * recipient). Pair halves (Inclusion, Staff) name their seeds only in their data, so a new offer
+ * (refUID zero) can't be found by `refUID` or `id`; its attester and recipient can.
+ */
+type AttestationChangeHalves = {
+  schemaIds: string[]
+  addresses: string[]
 }
 
 /** UIDs per `in` filter, so a request body stays a few dozen KB. */
 const CHANGES_UIDS_PER_REQUEST = 400
 
 /**
- * Attestations created or revoked after `since` (unix seconds) that either reference one of
- * `refUIDs` (new or revoked Versions of a Seed, properties of a Version) or are one of `ids`
- * (a revoked Seed). Revoked ones are included: a revocation is a change. Large lists are split
- * over several requests, run concurrently.
+ * Attestations created or revoked after `since` (unix seconds) that reference one of `refUIDs`
+ * (new or revoked Versions of a Seed, properties of a Version), are one of `ids` (a revoked Seed),
+ * or, with `halves`, are of one of its schemas and by or addressed to one of its addresses.
+ * Revoked ones are included: a revocation is a change. Large lists are split over several
+ * requests, run concurrently. Addresses come back lowercase.
  */
 export const getAttestationChangesSince = async ({
   refUIDs,
   ids,
+  halves,
   since,
 }: {
   refUIDs: string[]
   ids: string[]
+  halves?: AttestationChangeHalves
   since: number
 }): Promise<AttestationChange[]> => {
   const changedSince = { OR: [{ timeCreated: { gt: since } }, { revocationTime: { gt: since } }] }
@@ -346,6 +390,17 @@ export const getAttestationChangesSince = async ({
   }
   pushChunks('refUID', refUIDs)
   pushChunks('id', ids)
+  const halfSchemas = [...new Set((halves?.schemaIds ?? []).map((uid) => uid.toLowerCase()))].sort()
+  const halfAddresses = checksumAddresses(halves?.addresses ?? []).sort()
+  if (halfSchemas.length > 0) {
+    for (let i = 0; i < halfAddresses.length; i += CHANGES_UIDS_PER_REQUEST) {
+      const chunk = halfAddresses.slice(i, i + CHANGES_UIDS_PER_REQUEST)
+      filters.push({
+        schemaId: { in: halfSchemas },
+        OR: [{ attester: { in: chunk } }, { recipient: { in: chunk } }],
+      })
+    }
+  }
   if (filters.length === 0) return []
 
   const queryClient = BaseQueryClient.getQueryClient()
@@ -355,14 +410,21 @@ export const getAttestationChangesSince = async ({
       timedFetchQuery(queryClient, {
         queryKey: [`getAttestationChangesSince`, filter, since],
         queryFn: async () =>
-          easClient.request(GET_ATTESTATION_CHANGES, { where: { AND: [filter, changedSince, notArchiveAnchor] } }),
+          easClient.request(GET_ATTESTATION_CHANGES, { where: { AND: [filter, changedSince, notVersionSidecar] } }),
       }) as Promise<{ changes: AttestationChange[] }>,
     ),
   )
 
   const byId = new Map<string, AttestationChange>()
   for (const { changes } of responses) {
-    for (const change of changes ?? []) byId.set(change.id, change)
+    for (const change of changes ?? []) {
+      byId.set(change.id, {
+        ...change,
+        ...(change.attester && { attester: change.attester.toLowerCase() }),
+        ...(change.recipient && { recipient: change.recipient.toLowerCase() }),
+        ...(change.schemaId && { schemaId: change.schemaId.toLowerCase() }),
+      })
+    }
   }
   return [...byId.values()]
 }
@@ -373,7 +435,7 @@ export const getAttestationChangesSince = async ({
  */
 export const getReportedAttestationUids = async (uids: readonly string[]): Promise<Set<string>> => {
   const easClient = BaseEasClient.getEasClient()
-  const unique = [...new Set(uids)]
+  const unique = [...new Set(uids.map(indexerUid))]
   const reported = new Set<string>()
   for (let i = 0; i < unique.length; i += CHANGES_UIDS_PER_REQUEST) {
     const { changes } = (await easClient.request(GET_ATTESTATION_CHANGES, {

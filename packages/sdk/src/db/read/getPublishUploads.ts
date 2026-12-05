@@ -13,6 +13,8 @@ import { mapWithConcurrency } from '@/helpers/mapWithConcurrency'
 import { encodeCompositeUpload, type CompositeChild } from '@/helpers/compositeUpload'
 import {
   getPublishGraph,
+  htmlPropertyForHtmlSeed,
+  isPrivateProperty,
   type PublishGraph,
   type PublishGraphNode,
   type PublishGraphProperty,
@@ -34,7 +36,53 @@ export type GetPublishUploadsOptions = {
    * When set, only Html storage seeds in this list are included (phase 2). Non-Html storage uploads are omitted.
    */
   onlyHtmlStorageSeedLocalIds?: string[]
+  /**
+   * Encrypts the uploads of private properties (ADR 0033): a private Html, Json, File or Image
+   * property's storage seed, an image embedded in a private Html property, and a node's composite
+   * when its ItemStorage properties are private. Called once per private upload with its plaintext
+   * and real MIME type. An encrypted upload is hashed as the returned bytes, tagged
+   * `Content-Type: application/octet-stream` plus the returned tags, and gets no
+   * `arweaveUploadTags`, which would mark it as the app's. Without it, or when it returns
+   * undefined, a publish with a private upload throws {@link PrivateUploadNotEncryptedError}
+   * before anything is uploaded. Public uploads never reach it.
+   */
+  encryptUpload?: (upload: PublishUploadToEncrypt) => Promise<EncryptedPublishUpload | undefined>
 }
+
+/**
+ * A private property's upload had no encryptor, or the encryptor returned nothing. Nothing was
+ * uploaded: a private value is never sent as plaintext. `createPrivateUploadEncryptor` from
+ * `@seedprotocol/encryption` builds the encryptor.
+ */
+export class PrivateUploadNotEncryptedError extends Error {
+  readonly code = 'PRIVATE_UPLOAD_NOT_ENCRYPTED' as const
+
+  constructor(readonly itemPropertyName: string) {
+    super(
+      `Cannot publish ${itemPropertyName}: it is private and no encryptor encrypted it. Pass encryptPrivateUpload to initPublish, built with createPrivateUploadEncryptor from @seedprotocol/encryption, or publish this property without private: true.`,
+    )
+    this.name = 'PrivateUploadNotEncryptedError'
+    Object.setPrototypeOf(this, PrivateUploadNotEncryptedError.prototype)
+  }
+}
+
+/** What {@link GetPublishUploadsOptions.encryptUpload} receives. */
+export type PublishUploadToEncrypt = Pick<
+  PublishUploadData,
+  'itemPropertyName' | 'itemPropertyLocalId' | 'seedLocalId' | 'versionLocalId'
+> & {
+  blob: Blob
+  /** The plaintext's MIME type, for the encrypted payload; the upload itself won't carry it. */
+  contentType: string | undefined
+}
+
+/** An encrypted upload's bytes and the tags that mark its format (e.g. `Seed-Encryption`). */
+export type EncryptedPublishUpload = {
+  blob: Blob
+  tags: TransactionTag[]
+}
+
+const ENCRYPTED_UPLOAD_CONTENT_TYPE = 'application/octet-stream'
 
 type UploadTarget = Pick<
   PublishUploadData,
@@ -52,6 +100,8 @@ export type PublishUploadSource = UploadTarget & {
   children?: { name: string; filePath: string }[]
   /** A saved ItemStorage edit whose file is gone: the paths tried, per property. */
   missingLocalEdits?: { name: string; tried: string[] }[]
+  /** Its content belongs to a private property, so it is uploaded only encrypted. */
+  private?: boolean
 }
 
 /** Longest a file's first bytes need to be for sniffMimeType. */
@@ -68,15 +118,28 @@ const uploadFileMimeType = async (blob: Blob, fileName: string): Promise<string 
 /**
  * The one place an upload's content becomes a {@link PublishUploadData}: everything after this
  * (Content-SHA-256, tags, the L1 transaction or the bundler DataItem, signing) works from what it
- * returns. A future private-publish option that encrypts content belongs here, before the hash and
- * tags are computed, so both publish paths pick it up.
+ * returns. Private uploads are encrypted here, before the hash and tags are computed, so both
+ * publish paths upload and verify the ciphertext.
  */
 const buildPublishUploadData = async (
   blob: Blob,
   contentType: string | undefined,
   target: UploadTarget,
   options: GetPublishUploadsOptions | undefined,
+  isPrivate: boolean,
 ): Promise<PublishUploadData> => {
+  if (isPrivate) {
+    const encrypted = await options?.encryptUpload?.({ ...target, blob, contentType })
+    if (!encrypted) throw new PrivateUploadNotEncryptedError(target.itemPropertyName)
+    const contentHash = await getBlobSha256(encrypted.blob)
+    return {
+      blob: encrypted.blob,
+      contentHash,
+      contentType: ENCRYPTED_UPLOAD_CONTENT_TYPE,
+      tags: buildArweaveContentTags(contentHash, ENCRYPTED_UPLOAD_CONTENT_TYPE, encrypted.tags),
+      ...target,
+    }
+  }
   const contentHash = await getBlobSha256(blob)
   return {
     blob,
@@ -104,10 +167,21 @@ export class PublishUploadChangedError extends Error {
 /**
  * An upload's bytes, checked against its hash. The Blob of a file reads what is on disk now, so a
  * file edited during the publish would otherwise sign bytes other than those its tags describe.
- * @throws PublishUploadChangedError when the bytes no longer match `contentHash`
+ * @throws PublishUploadChangedError when the bytes no longer match `contentHash`, or the file
+ * changed in a way its Blob refuses to read (Node's `fs.openAsBlob` rejects with `NotReadableError`
+ * once the file's modification time changes)
  */
 export const readPublishUploadBytes = async (upload: PublishUploadData): Promise<Uint8Array> => {
-  const bytes = new Uint8Array(await upload.blob.arrayBuffer())
+  let buffer: ArrayBuffer
+  try {
+    buffer = await upload.blob.arrayBuffer()
+  } catch (error) {
+    if ((error as DOMException | null)?.name === 'NotReadableError') {
+      throw new PublishUploadChangedError(upload.itemPropertyName)
+    }
+    throw error
+  }
+  const bytes = new Uint8Array(buffer)
   if (upload.contentHash && getContentSha256(bytes) !== upload.contentHash) {
     throw new PublishUploadChangedError(upload.itemPropertyName)
   }
@@ -188,7 +262,15 @@ async function compositeSource(node: PublishGraphNode): Promise<PublishUploadSou
     else if (missingLocalEdit) missingLocalEdits.push({ name: property.key, tried: missingLocalEdit })
   }
   if (children.length === 0 && missingLocalEdits.length === 0) return undefined
-  return { ...slotTarget(node), children, ...(missingLocalEdits.length ? { missingLocalEdits } : {}) }
+  // Schema files keep a model's ItemStorage properties all private or all public; one private
+  // child is enough to encrypt the composite, so a code-defined mix never leaks the private one.
+  const isPrivate = node.properties.some((p) => p.kind === 'itemStorage' && isPrivateProperty(p))
+  return {
+    ...slotTarget(node),
+    children,
+    ...(missingLocalEdits.length ? { missingLocalEdits } : {}),
+    ...(isPrivate ? { private: true } : {}),
+  }
 }
 
 /** The file of a storage seed this publish attests, named by the referring property's row. */
@@ -208,6 +290,7 @@ async function storageSeedSource(owner: PublishGraphNode, property: PublishGraph
     itemPropertyLocalId: property.row?.localId ?? '',
     versionLocalId: property.row?.versionLocalId ?? owner.version.localId ?? '',
     filePath,
+    ...(isPrivateProperty(property) ? { private: true } : {}),
   }
 }
 
@@ -244,7 +327,9 @@ export async function getPublishUploadSources(
     for (const row of node.embeddedImages) {
       const image = graph.nodes.find((n) => n.seedLocalId === row.imageSeedLocalId && n.kind === 'embeddedImage')
       const filePath = image ? await findEmbeddedImageFilePath(image.seedLocalId) : undefined
-      if (image && filePath) add({ ...slotTarget(image), filePath })
+      // An image embedded in a private Html property is as private as the Html.
+      const isPrivate = isPrivateProperty(htmlPropertyForHtmlSeed(node, row.htmlSeedLocalId))
+      if (image && filePath) add({ ...slotTarget(image), filePath, ...(isPrivate ? { private: true } : {}) })
     }
   }
   return sources
@@ -252,7 +337,7 @@ export async function getPublishUploadSources(
 
 /** The content of one source; a missing local ItemStorage edit fails the publish. */
 async function readSource(source: PublishUploadSource, options: GetPublishUploadsOptions | undefined): Promise<PublishUploadData> {
-  const { filePath, children, missingLocalEdits, ...target } = source
+  const { filePath, children, missingLocalEdits, private: isPrivate = false, ...target } = source
   const missing = missingLocalEdits?.[0]
   if (missing) {
     // Uploading without it would publish a composite that silently lacks this edit.
@@ -270,10 +355,10 @@ async function readSource(source: PublishUploadSource, options: GetPublishUpload
       parts.push({ name: child.name, bytes: new Uint8Array(await blob.arrayBuffer()) })
     }
     const composite = new Blob([encodeCompositeUpload(parts) as BlobPart])
-    return buildPublishUploadData(composite, 'application/octet-stream', target, options)
+    return buildPublishUploadData(composite, 'application/octet-stream', target, options, isPrivate)
   }
   const blob = await BaseFileManager.openBlob(filePath!)
-  return buildPublishUploadData(blob, await uploadFileMimeType(blob, filePath!), target, options)
+  return buildPublishUploadData(blob, await uploadFileMimeType(blob, filePath!), target, options, isPrivate)
 }
 
 /** Fails like a publish would when an item's relation names a seed that isn't there. */

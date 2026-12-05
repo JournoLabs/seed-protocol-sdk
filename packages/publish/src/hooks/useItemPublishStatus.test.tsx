@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test'
 // @ts-expect-error jsdom ships no types and @types/jsdom isn't installed
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
@@ -11,11 +11,27 @@ Object.assign(globalThis, { window: dom.window, document: dom.window.document, I
 // No DB at startup: restore finishes at once.
 process.env.SEED_PUBLISH_RESTORE_WAIT_MS = '0'
 
+/** Rows the hooks' live query of `publish_processes` returns; undefined as with no running client. */
+let liveRows: unknown[] | undefined
+const realReact = await import('@seedprotocol/react')
+mock.module('@seedprotocol/react', () => ({ ...realReact, useLiveQuery: () => liveRows }))
+
 const { createRoot } = await import('react-dom/client')
 const { useItemPublishStatus } = await import('./useItemPublishStatus')
 const { PublishManager } = await import('../services/publishManager')
 const { subscribe } = await import('../services/publishManager/actors/subscribe')
 const { publishMachine } = await import('../services/publish')
+const {
+  emitPublishLockHolderChange,
+  publishLockName,
+  releasePublishLock,
+  setPublishLockManagerForTests,
+  tryHoldPublishLock,
+  waitForPublishLock,
+} = await import(
+  '../services/publishManager/publishLocks'
+)
+const { fakeLockManager } = await import('../../test-utils/fakeLockManager')
 
 const origGetAppDb = BaseDb.getAppDb.bind(BaseDb)
 
@@ -103,5 +119,199 @@ describe('useItemPublishStatus', () => {
     expect(seen.at(-1)).toEqual({ value: 'success', isActive: false, hasProcess: false })
 
     await act(async () => root.unmount())
+  }, TEST_TIMEOUT_MS)
+})
+
+const rowIn = (value: string) => ({
+  id: 1,
+  seedLocalId: 'unused',
+  modelName: 'Post',
+  status: 'in_progress',
+  startedAt: 1,
+  persistedSnapshot: JSON.stringify({ status: 'active', value }),
+})
+
+type Seen = { value: string | undefined; heldBy: string | undefined; isActive: boolean }
+
+/** Renders the hook for `seedLocalId` and returns what each render saw. */
+async function watch(seedLocalId: string) {
+  const seen: Seen[] = []
+  const Probe = () => {
+    const status = useItemPublishStatus(seedLocalId)
+    seen.push({ value: status.publishValue, heldBy: status.heldBy, isActive: status.isActive })
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Probe />))
+  return { seen, unmount: () => act(async () => root.unmount()) }
+}
+
+describe('useItemPublishStatus across tabs', () => {
+  let otherTab: ReturnType<typeof fakeLockManager>['otherTab']
+
+  const setUp = async () => {
+    await PublishManager.ready()
+    const fake = fakeLockManager()
+    setPublishLockManagerForTests(fake.locks)
+    otherTab = fake.otherTab
+    BaseDb.getAppDb = (() => heldDb(Promise.resolve())) as unknown as typeof BaseDb.getAppDb
+  }
+
+  afterEach(() => {
+    liveRows = undefined
+    setPublishLockManagerForTests(undefined)
+    BaseDb.getAppDb = origGetAppDb
+  })
+
+  test("another tab's parked run: heldBy is other-tab and publishValue is the saved state", async () => {
+    await setUp()
+    const seedLocalId = 'seed-parked-elsewhere'
+    otherTab.hold(publishLockName(seedLocalId))
+    liveRows = [rowIn('attestationFailureRecoverable')]
+    const { seen, unmount } = await watch(seedLocalId)
+    await act(() => waitUntilOrThrow(() => seen.at(-1)?.heldBy !== undefined, 'the lock holder to be read'))
+    expect(seen.at(-1)).toEqual({ value: 'attestationFailureRecoverable', heldBy: 'other-tab', isActive: true })
+    await unmount()
+  }, TEST_TIMEOUT_MS)
+
+  test('heldBy follows the lock to this tab when it takes over, with no row change', async () => {
+    await setUp()
+    const seedLocalId = 'seed-taken-over'
+    otherTab.hold(publishLockName(seedLocalId))
+    liveRows = [rowIn('attestationFailureRecoverable')]
+    const { seen, unmount } = await watch(seedLocalId)
+    await act(() => waitUntilOrThrow(() => seen.at(-1)?.heldBy === 'other-tab', 'the lock holder to be read'))
+
+    // This tab queued for the lock; the tab holding it closes, and the takeover keeps the lock.
+    const granted = waitForPublishLock(seedLocalId, new AbortController().signal, async () =>
+      emitPublishLockHolderChange(seedLocalId),
+    )
+    await act(async () => {
+      otherTab.release(publishLockName(seedLocalId))
+      await granted
+    })
+    await act(() => waitUntilOrThrow(() => seen.at(-1)?.heldBy === 'here', 'heldBy to follow the lock here'))
+    releasePublishLock(seedLocalId)
+    await unmount()
+  }, TEST_TIMEOUT_MS)
+
+  test('an orphaned in_progress row: heldBy is none and publishValue stays undefined', async () => {
+    await setUp()
+    liveRows = [rowIn('attestationFailureRecoverable')]
+    const { seen, unmount } = await watch('seed-orphaned')
+    await act(() => waitUntilOrThrow(() => seen.at(-1)?.heldBy !== undefined, 'the lock holder to be read'))
+    expect(seen.at(-1)).toEqual({ value: undefined, heldBy: 'none', isActive: true })
+    await unmount()
+  }, TEST_TIMEOUT_MS)
+
+  test("this tab's parked run: heldBy is here and publishValue comes from the run", async () => {
+    await setUp()
+    const seedLocalId = 'seed-parked-here'
+    expect(await tryHoldPublishLock(seedLocalId)).toBe(true)
+    const snapshot = publishMachine.resolveState({
+      value: 'attestationFailureRecoverable',
+      context: { item: { seedLocalId } } as never,
+    })
+    const run = createActor(publishMachine, { snapshot }).start()
+    PublishManager.getService().getSnapshot().context.publishProcesses.set(seedLocalId, run)
+    // The row trails the run: it still has the state before the failure.
+    liveRows = [rowIn('creatingAttestations')]
+    try {
+      const { seen, unmount } = await watch(seedLocalId)
+      await act(() => waitUntilOrThrow(() => seen.at(-1)?.heldBy !== undefined, 'the lock holder to be read'))
+      expect(seen.at(-1)).toEqual({ value: 'attestationFailureRecoverable', heldBy: 'here', isActive: true })
+      await unmount()
+    } finally {
+      PublishManager.getService().getSnapshot().context.publishProcesses.delete(seedLocalId)
+      run.stop()
+    }
+  }, TEST_TIMEOUT_MS)
+})
+
+describe('useItemPublishStatus parts progress', () => {
+  afterEach(() => {
+    liveRows = undefined
+    BaseDb.getAppDb = origGetAppDb
+  })
+
+  /** Renders the hook for `seedLocalId` and returns each render's partsSent and expectedParts. */
+  async function watchParts(seedLocalId: string) {
+    const seen: Array<{ partsSent?: number; expectedParts?: number }> = []
+    const Probe = () => {
+      const { partsSent, expectedParts } = useItemPublishStatus(seedLocalId)
+      const last = seen.at(-1)
+      if (!last || last.partsSent !== partsSent || last.expectedParts !== expectedParts) seen.push({ partsSent, expectedParts })
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(<Probe />))
+    return { seen, unmount: () => act(async () => root.unmount()) }
+  }
+
+  test("partsSent and expectedParts follow this tab's run as parts record", async () => {
+    await PublishManager.ready()
+    BaseDb.getAppDb = (() => heldDb(Promise.resolve())) as unknown as typeof BaseDb.getAppDb
+    const seedLocalId = 'seed-parts-progress'
+    const steps = [deferred(), deferred(), deferred()]
+    type Parent = { send: (event: { type: 'partsSent'; partsSent: number; done: boolean }) => void }
+    const run = createActor(
+      publishMachine.provide({
+        actors: {
+          authorizing: fromPromise(async () => ({})),
+          // Two parts expected, none recorded yet.
+          checking: fromCallback(({ sendBack }) => {
+            sendBack({
+              type: 'skipArweave',
+              attestationStrategy: 'multiPublish',
+              expectedPublishTransactions: 2,
+              partsSent: 0,
+              expectedParts: 2,
+            })
+          }),
+          // Three parts land: the RPC estimates cut the publish once more than the local one did.
+          createAttestations: fromPromise(async ({ input }: { input: { parent: Parent } }) => {
+            for (const [i, step] of steps.entries()) {
+              await step.promise
+              input.parent.send({ type: 'partsSent', partsSent: i + 1, done: i === steps.length - 1 })
+            }
+            return { easPayload: null, publishedBatch: null }
+          }),
+          revokeRetractedProperties: fromPromise(async () => undefined),
+        } as never,
+      }),
+      { input: { item: { seedLocalId } as never, attestationStrategy: 'multiPublish' } },
+    )
+    run.start()
+    PublishManager.savePublish(seedLocalId, run as never)
+    const { seen, unmount } = await watchParts(seedLocalId)
+    await act(() => waitUntilOrThrow(() => seen.at(-1)?.expectedParts === 2, 'checking to count the parts'))
+    for (const step of steps) await act(async () => step.resolve())
+    await act(() => waitUntilOrThrow(() => run.getSnapshot().status === 'done', 'the run to finish'))
+    expect(seen.filter((s) => s.partsSent !== undefined)).toEqual([
+      { partsSent: 0, expectedParts: 2 },
+      { partsSent: 1, expectedParts: 2 },
+      { partsSent: 2, expectedParts: 3 },
+      { partsSent: 3, expectedParts: 3 },
+    ])
+    await unmount()
+    PublishManager.getService().getSnapshot().context.publishProcesses.delete(seedLocalId)
+  }, TEST_TIMEOUT_MS)
+
+  test('with no run here, they are the ones the in_progress row saved', async () => {
+    await PublishManager.ready()
+    BaseDb.getAppDb = (() => heldDb(Promise.resolve())) as unknown as typeof BaseDb.getAppDb
+    liveRows = [
+      {
+        ...rowIn('creatingAttestations'),
+        persistedSnapshot: JSON.stringify({
+          status: 'active',
+          value: 'creatingAttestations',
+          context: { partsSent: 1, expectedParts: 3 },
+        }),
+      },
+    ]
+    const { seen, unmount } = await watchParts('seed-parts-saved')
+    expect(seen.at(-1)).toEqual({ partsSent: 1, expectedParts: 3 })
+    await unmount()
   }, TEST_TIMEOUT_MS)
 })

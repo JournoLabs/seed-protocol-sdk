@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/rdf",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "description": "RDF export for Seed Protocol items: a state graph of each seed's current values as RDF/JS quads, N-Quads, Turtle or JSON-LD, with IRIs minted from the on-chain schemas",
   "keywords": [
     "seed-protocol",
@@ -13,7 +13,7 @@
   ],
   "type": "module",
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=20.18.1"
   },
   "bin": {
     "seed-rdf": "./dist/bin.js"
@@ -40,7 +40,7 @@
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && vite build && node ../../scripts/fix-dts-specifiers.js",
     "test": "vitest run --reporter=default",
-    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js"
+    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "dependencies": {
     "@noble/hashes": "^1.8.0",

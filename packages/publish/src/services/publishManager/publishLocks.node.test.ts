@@ -5,39 +5,17 @@ import { setConfigRef } from '../../config'
 import { restoreFromDb } from './actors/restoreFromDb'
 import {
   isHoldingPublishLock,
+  onPublishLockHolderChange,
+  publishLockHolder,
   publishLockName,
+  releasePublishLock,
   releaseAllPublishLocks,
   setPublishLockManagerForTests,
   tryHoldPublishLock,
+  waitForPublishLock,
 } from './publishLocks'
 import { TEST_TIMEOUT_MS, waitUntilOrThrow } from '../../../test-utils/waitUntil'
-
-/**
- * Stand-in for the origin-wide Web Locks manager (Bun has none). `otherTab` holds names the way
- * another open tab would.
- */
-function fakeLockManager() {
-  const heldNames = new Set<string>()
-  const otherTab = {
-    hold: (name: string) => heldNames.add(name),
-    release: (name: string) => heldNames.delete(name),
-  }
-  const locks = {
-    async request(name: string, options: LockOptions, callback: (lock: Lock | null) => unknown) {
-      if (heldNames.has(name)) {
-        if (options.ifAvailable) return callback(null)
-        throw new Error('fake lock manager only supports ifAvailable for held names')
-      }
-      heldNames.add(name)
-      try {
-        return await callback({ name, mode: 'exclusive' } as Lock)
-      } finally {
-        heldNames.delete(name)
-      }
-    },
-  } as unknown as Pick<LockManager, 'request'>
-  return { locks, otherTab, heldNames }
-}
+import { fakeLockManager } from '../../../test-utils/fakeLockManager'
 
 const origReady = BaseDb.isAppDbReady.bind(BaseDb)
 const origGet = BaseDb.getAppDb.bind(BaseDb)
@@ -76,7 +54,86 @@ describe('publish locks', () => {
     )
   }, TEST_TIMEOUT_MS)
 
-  test("restoreFromDb skips a publish another tab is running and resumes the rest", async () => {
+  test("publishLockHolder says whether this tab, another tab or no tab runs a seed's publish", async () => {
+    const { locks, otherTab } = fakeLockManager()
+    setPublishLockManagerForTests(locks)
+
+    expect(await tryHoldPublishLock('seed-here')).toBe(true)
+    otherTab.hold(publishLockName('seed-elsewhere'))
+
+    expect(await publishLockHolder('seed-here')).toBe('here')
+    expect(await publishLockHolder('seed-elsewhere')).toBe('other-tab')
+    expect(await publishLockHolder('seed-idle')).toBe('none')
+
+    // The tab running seed-elsewhere closes: the row stays in progress, but no tab runs it.
+    otherTab.release(publishLockName('seed-elsewhere'))
+    expect(await publishLockHolder('seed-elsewhere')).toBe('none')
+
+    releasePublishLock('seed-here')
+    expect(await publishLockHolder('seed-here')).toBe('none')
+  }, TEST_TIMEOUT_MS)
+
+  test('publishLockHolder answers here without Web Locks, where every tab runs its own publishes', async () => {
+    setPublishLockManagerForTests(undefined)
+    expect(await tryHoldPublishLock('seed-anywhere')).toBe(true)
+    expect(await publishLockHolder('seed-anywhere')).toBe('here')
+  }, TEST_TIMEOUT_MS)
+
+  test('waitForPublishLock holds the lock once the tab holding it lets go', async () => {
+    const { locks, otherTab } = fakeLockManager()
+    setPublishLockManagerForTests(locks)
+    otherTab.hold(publishLockName('seed-closing'))
+
+    const waited = waitForPublishLock('seed-closing', new AbortController().signal)
+    expect(await publishLockHolder('seed-closing')).toBe('other-tab')
+
+    otherTab.release(publishLockName('seed-closing'))
+    expect(await waited).toBe(true)
+    expect(await publishLockHolder('seed-closing')).toBe('here')
+    releasePublishLock('seed-closing')
+  }, TEST_TIMEOUT_MS)
+
+  test('waitForPublishLock resolves false when aborted, and leaves nothing waiting', async () => {
+    const { locks, otherTab } = fakeLockManager()
+    setPublishLockManagerForTests(locks)
+    otherTab.hold(publishLockName('seed-busy'))
+
+    const abort = new AbortController()
+    const waited = waitForPublishLock('seed-busy', abort.signal)
+    abort.abort()
+    expect(await waited).toBe(false)
+    expect((await locks.query()).pending).toEqual([])
+
+    otherTab.release(publishLockName('seed-busy'))
+    expect(await publishLockHolder('seed-busy')).toBe('none')
+  }, TEST_TIMEOUT_MS)
+
+  test('onPublishLockHolderChange names the seed when this tab takes or releases its lock', async () => {
+    const { locks, otherTab } = fakeLockManager()
+    setPublishLockManagerForTests(locks)
+    const changed: string[] = []
+    const unsubscribe = onPublishLockHolderChange((seedLocalId) => changed.push(seedLocalId))
+
+    await tryHoldPublishLock('seed-taken')
+    expect(changed).toEqual(['seed-taken'])
+    releasePublishLock('seed-taken')
+    expect(changed).toEqual(['seed-taken', 'seed-taken'])
+
+    otherTab.hold(publishLockName('seed-granted'))
+    const waited = waitForPublishLock('seed-granted', new AbortController().signal)
+    otherTab.release(publishLockName('seed-granted'))
+    await waited
+    // A lock waited for is reported by the waiter once it keeps it (takeover.ts), not on the grant.
+    expect(changed).toEqual(['seed-taken', 'seed-taken'])
+    releasePublishLock('seed-granted')
+    expect(changed).toEqual(['seed-taken', 'seed-taken', 'seed-granted'])
+
+    unsubscribe()
+    await tryHoldPublishLock('seed-after')
+    expect(changed).toHaveLength(3)
+  }, TEST_TIMEOUT_MS)
+
+  test("restoreFromDb skips a publish another tab runs, or one whose lock this tab holds, and resumes the rest", async () => {
     const { locks, otherTab } = fakeLockManager()
     setPublishLockManagerForTests(locks)
     otherTab.hold(publishLockName('seed-elsewhere'))
@@ -88,7 +145,9 @@ describe('publish locks', () => {
       updatedAt: 1,
       persistedSnapshot: JSON.stringify({ status: 'active', value: 'failure', children: {}, context: { item: { seedLocalId } } }),
     })
-    const rows = [row('seed-elsewhere'), row('seed-here')]
+    // This tab already holds seed-held-here: a run started since restore read its context owns it.
+    await tryHoldPublishLock('seed-held-here')
+    const rows = [row('seed-elsewhere'), row('seed-here'), row('seed-held-here')]
     BaseDb.isAppDbReady = () => true
     BaseDb.getAppDb = () => ({ select: () => ({ from: () => ({ where: async () => rows }) }) }) as never
 
@@ -121,6 +180,56 @@ describe('publish locks', () => {
     expect(isHoldingPublishLock('seed-here')).toBe(true)
     expect(isHoldingPublishLock('seed-elsewhere')).toBe(false)
     restored!.forEach((process) => process.stop())
+    actor.stop()
+  }, TEST_TIMEOUT_MS)
+
+  test('restoreFromDb leaves a publish that runs as an address when this tab has no publish wallet', async () => {
+    const { locks } = fakeLockManager()
+    setPublishLockManagerForTests(locks)
+    const address = '0x00000000000000000000000000000000000000aa'
+    const rows = [
+      {
+        seedLocalId: 'seed-needs-wallet',
+        status: 'in_progress',
+        updatedAt: 1,
+        persistedSnapshot: JSON.stringify({
+          status: 'active',
+          value: 'failure',
+          children: {},
+          context: { item: { seedLocalId: 'seed-needs-wallet' }, address },
+        }),
+      },
+    ]
+    BaseDb.isAppDbReady = () => true
+    BaseDb.getAppDb = () => ({ select: () => ({ from: () => ({ where: async () => rows }) }) }) as never
+
+    let restored: Map<string, { stop: () => void }> | undefined
+    const machine = setup({ actors: { restoreFromDb } }).createMachine({
+      initial: 'restoring',
+      states: {
+        restoring: {
+          invoke: {
+            src: 'restoreFromDb',
+            input: () => ({ context: { publishProcesses: new Map(), subscriptions: new Map() } }),
+          },
+          on: {
+            RESTORE_FROM_DB_DONE: {
+              target: 'done',
+              actions: ({ event }) => {
+                restored = (event as unknown as { publishProcesses: typeof restored }).publishProcesses
+              },
+            },
+          },
+        },
+        done: {},
+      },
+    })
+    const actor = createActor(machine)
+    actor.start()
+    await waitUntilOrThrow(() => restored !== undefined, 'restoreFromDb to send RESTORE_FROM_DB_DONE')
+
+    expect([...restored!.keys()]).toEqual([])
+    expect(await publishLockHolder('seed-needs-wallet')).toBe('none')
     actor.stop()
   }, TEST_TIMEOUT_MS)
 

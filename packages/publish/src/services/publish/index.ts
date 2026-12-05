@@ -10,6 +10,7 @@ import {
   createAttestations,
   createAttestationsDirectToEas,
   reconcileAttestations,
+  checkGiveUp,
   uploadViaBundler,
   type ReconcileResult,
   checking,
@@ -18,10 +19,12 @@ import {
   rewritingHtmlEmbedded,
   revokeRetractedProperties,
 } from './actors'
+import { giveUpWaitsMessage, type GiveUpCheck } from './actors/checkGiveUp'
 import {
   PublishMachineStates,
 } from '~/helpers/constants'
-import { getPublishConfig } from '~/config'
+import { getConfigRef, getPublishConfig } from '~/config'
+import { getPublishWallet } from '~/helpers/publishWalletRegistry'
 import { AttestationRecordError } from '~/errors'
 
 
@@ -45,6 +48,13 @@ function attestationUsesMultiPublish(context: Partial<PublishMachineContext>): b
   return !getPublishConfig().useDirectEas
 }
 
+/** Says why a giveUp left the run waiting. Runs before `giveUpFrom` is cleared. */
+function warnGiveUpWaits({ context, event }: { context: Partial<PublishMachineContext>; event: unknown }): void {
+  const { attemptId } = (event as { output: GiveUpCheck }).output
+  const seedLocalId = String(context.item?.seedLocalId)
+  console.warn(giveUpWaitsMessage(seedLocalId, attemptId, context.giveUpFrom ?? 'attestationFailureRecoverable'))
+}
+
 /** Extract error from event. Supports event.error (custom events like uploadError) and event.data (XState fromPromise invoke errors). */
 function getErrorFromEvent(event: unknown): unknown {
   const e = event as { error?: unknown; data?: unknown }
@@ -63,6 +73,7 @@ export const publishMachine = setup({
     createAttestations,
     createAttestationsDirectToEas,
     reconcileAttestations,
+    checkGiveUp,
     checking,
     authorizing,
     preparingHtmlEmbedded,
@@ -123,15 +134,12 @@ export const publishMachine = setup({
       resumeAttemptId : ( { event, }, ) =>
         ((event as unknown as { output: Extract<ReconcileResult, { outcome: 'send' }> }).output).resumeAttemptId,
     },),
-    assignAccountFromRetry : assign({
-      wallet : ( { event, }, ) => {
-        const ev = event as { wallet?: import('~/helpers/seedSigner').PublishWallet; account?: import('~/helpers/seedSigner').PublishWallet }
-        return ev.wallet ?? ev.account
-      },
-      account : ( { event, }, ) => {
-        const ev = event as { wallet?: import('~/helpers/seedSigner').PublishWallet; account?: import('~/helpers/seedSigner').PublishWallet }
-        return ev.wallet ?? ev.account
-      },
+    // A retry with an account sends with it; one without keeps the run's wallet (#89).
+    assignAccountFromRetry : assign(( { event, }, ) => {
+      const ev = event as { wallet?: import('~/helpers/seedSigner').PublishWallet; account?: import('~/helpers/seedSigner').PublishWallet }
+      const wallet = ev.wallet ?? ev.account
+      if (!wallet) return {}
+      return { wallet, account : wallet, walletFromRegistry : wallet === getPublishWallet() }
     },),
     assignErrorNotOwner : assign({
       error     : () => new Error('Item is read-only: you do not own this item. Only the publisher can publish.'),
@@ -201,12 +209,24 @@ export const publishMachine = setup({
           target: FAILURE,
           actions: ['assignErrorCheckingFailed', 'handleError'],
         },
+        // An earlier part under the host's nonceKey may have landed: wait for reconcile to settle it.
+        attestationOutcomeUnknown: {
+          target: 'attestationOutcomeUnknown',
+          actions: assign({
+            error: ({ event }) => (event as { error?: unknown }).error,
+            errorStep: () => 'checking',
+          }),
+        },
         validPublishProcess: {
           target: 'preparingHtmlEmbedded',
           actions: assign({
             attestationStrategy: ({ event }) =>
               (event as { attestationStrategy?: PublishMachineContext['attestationStrategy'] })
                 .attestationStrategy,
+            expectedPublishTransactions: ({ event }) =>
+              (event as { expectedPublishTransactions?: number }).expectedPublishTransactions,
+            partsSent: ({ event }) => (event as { partsSent?: number }).partsSent,
+            expectedParts: ({ event }) => (event as { expectedParts?: number }).expectedParts,
           }),
         },
         skipArweave: [
@@ -230,6 +250,10 @@ export const publishMachine = setup({
               attestationStrategy: ({ event }) =>
                 (event as { attestationStrategy?: PublishMachineContext['attestationStrategy'] })
                   .attestationStrategy,
+              expectedPublishTransactions: ({ event }) =>
+                (event as { expectedPublishTransactions?: number }).expectedPublishTransactions,
+              partsSent: ({ event }) => (event as { partsSent?: number }).partsSent,
+              expectedParts: ({ event }) => (event as { expectedParts?: number }).expectedParts,
             }),
           },
         ],
@@ -413,9 +437,24 @@ export const publishMachine = setup({
       },
     },
     creatingAttestations : {
+      on : {
+        // createAttestations counts the publish's recorded parts as it starts and after each part.
+        partsSent : {
+          actions : assign(( { context, event } ) => {
+            const { partsSent, done } = event as unknown as { partsSent: number; done: boolean }
+            // Every part sent and the item not yet: the estimate was low, so one more at least.
+            const expectedParts =
+              done ? partsSent
+              : context.expectedParts !== undefined && context.expectedParts <= partsSent ? partsSent + 1
+              : context.expectedParts
+            return { partsSent, expectedParts }
+          }),
+        },
+      },
       invoke : {
         src    : 'createAttestations',
-        input  : ( { context, event } ) => ({ context, event } as { context: PublishMachineContext; event: unknown }),
+        input  : ( { context, event, self } ) =>
+          ({ context, event, parent: self } as { context: PublishMachineContext; event: unknown; parent: typeof self }),
         onDone : {
           target : 'revokingRetractedProperties',
           actions : assign({
@@ -437,6 +476,10 @@ export const publishMachine = setup({
         retry : {
           target  : 'reconcilingAttestations',
           actions : [ 'assignAccountFromRetry', ],
+        },
+        giveUp : {
+          target  : 'checkingGiveUp',
+          actions : assign({ giveUpFrom : () => 'attestationFailureRecoverable' as const }),
         },
       },
     },
@@ -484,6 +527,10 @@ export const publishMachine = setup({
           target  : 'reconcilingAttestations',
           actions : [ 'assignAccountFromRetry', ],
         },
+        giveUp : {
+          target  : 'checkingGiveUp',
+          actions : assign({ giveUpFrom : () => 'attestationOutcomeUnknown' as const }),
+        },
       },
     },
     creatingAttestationsDirectToEas : {
@@ -511,6 +558,59 @@ export const publishMachine = setup({
           target  : 'reconcilingAttestations',
           actions : [ 'assignAccountFromRetry', ],
         },
+        giveUp : {
+          target  : 'checkingGiveUp',
+          actions : assign({ giveUpFrom : () => 'attestationFailureRecoverableDirectToEas' as const }),
+        },
+      },
+    },
+    // giveUp ends the run only once no attempt is open: one that may still land must not be hidden.
+    checkingGiveUp : {
+      invoke : {
+        src     : 'checkGiveUp',
+        input   : ( { context } ) => ({ seedLocalId : context.item?.seedLocalId as string }),
+        onDone  : [
+          {
+            guard  : ( { event } ) => !(event.output as { open: boolean }).open,
+            target : FAILURE,
+          },
+          {
+            guard   : ( { context } ) => context.giveUpFrom === 'attestationFailureRecoverable',
+            target  : 'attestationFailureRecoverable',
+            actions : [ warnGiveUpWaits, assign({ giveUpFrom : () => undefined }) ],
+          },
+          {
+            guard   : ( { context } ) => context.giveUpFrom === 'attestationFailureRecoverableDirectToEas',
+            target  : 'attestationFailureRecoverableDirectToEas',
+            actions : [ warnGiveUpWaits, assign({ giveUpFrom : () => undefined }) ],
+          },
+          {
+            guard   : ( { context } ) => context.giveUpFrom === 'attestationOutcomeUnknown',
+            target  : 'attestationOutcomeUnknown',
+            actions : [ warnGiveUpWaits, assign({ giveUpFrom : () => undefined }) ],
+          },
+          // A snapshot saved without giveUpFrom still lands in a state that takes retry.
+          { target : 'attestationFailureRecoverable', actions : warnGiveUpWaits },
+        ],
+        onError : [
+          {
+            guard   : ( { context } ) => context.giveUpFrom === 'attestationFailureRecoverable',
+            target  : 'attestationFailureRecoverable',
+            actions : assign({ giveUpFrom : () => undefined }),
+          },
+          {
+            guard   : ( { context } ) => context.giveUpFrom === 'attestationFailureRecoverableDirectToEas',
+            target  : 'attestationFailureRecoverableDirectToEas',
+            actions : assign({ giveUpFrom : () => undefined }),
+          },
+          {
+            guard   : ( { context } ) => context.giveUpFrom === 'attestationOutcomeUnknown',
+            target  : 'attestationOutcomeUnknown',
+            actions : assign({ giveUpFrom : () => undefined }),
+          },
+          // A snapshot saved without giveUpFrom still lands in a state that takes retry.
+          { target : 'attestationFailureRecoverable' },
+        ],
       },
     },
     // ADR 0021: retracted properties revoke their attestations once the rest is attested
@@ -542,7 +642,8 @@ export const publishMachine = setup({
     [SUCCESS] : {
       entry: ({ context }: { context: Partial<PublishMachineContext> }) => {
         const batch = context.publishedBatch
-        const onPublished = context.onPublished
+        // A restored run's context holds no functions (it was saved as JSON): it calls the config's.
+        const onPublished = context.onPublished ?? getConfigRef()?.onPublished
         if (!onPublished || !batch?.seedUid) return
         const seedLocalId = context.item?.seedLocalId
         if (!seedLocalId) return

@@ -3,6 +3,7 @@ import { ManagedAccountPublishError } from '../../errors'
 import { userOpFailureError } from '../describeRevert'
 import { pinnedNonce } from '../pinnedNonce'
 import type { SeedTxRequest } from '../seedSigner'
+import { unreachableUserOpError, type UserOpPhase } from '../serviceUnreachable'
 
 /**
  * Headroom on the bundler's callGasLimit, in basis points (1.2x). The bundler's estimate tracks
@@ -17,7 +18,8 @@ export type FeesPerGas = { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }
 /**
  * Fee estimate for a UserOp. Asks the bundler with `pimlico_getUserOperationGasPrice` (Pimlico and
  * its Alto bundler answer it, and reject lower fees), and falls back to `fallback` (the chain's own
- * estimate) for a bundler without the method. A bundler that lacks it is remembered per URL.
+ * estimate) when it gets no price. Only a JSON-RPC "method not found" (-32601) stops this estimator
+ * asking again; an HTTP error, a network error or another answer falls back for that one call.
  */
 export function bundlerFeesPerGas(
   bundlerUrl: string,
@@ -26,23 +28,31 @@ export function bundlerFeesPerGas(
   let hasPimlicoMethod = true
   return async () => {
     if (hasPimlicoMethod) {
-      const fast = await pimlicoGasPrice(bundlerUrl)
-      if (fast) return fast
-      hasPimlicoMethod = false
+      const answer = await pimlicoGasPrice(bundlerUrl)
+      if (answer === 'unsupported') hasPimlicoMethod = false
+      else if (answer) return answer
     }
     return fallback()
   }
 }
 
-async function pimlicoGasPrice(bundlerUrl: string): Promise<FeesPerGas | undefined> {
-  const res = await fetch(bundlerUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'pimlico_getUserOperationGasPrice', params: [] }),
-  })
-  const body = (await res.json().catch(() => undefined)) as
-    | { result?: { fast?: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } } }
+const JSON_RPC_METHOD_NOT_FOUND = -32601
+
+async function pimlicoGasPrice(bundlerUrl: string): Promise<FeesPerGas | 'unsupported' | undefined> {
+  let body:
+    | { result?: { fast?: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } }; error?: { code?: number } }
     | undefined
+  try {
+    const res = await fetch(bundlerUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'pimlico_getUserOperationGasPrice', params: [] }),
+    })
+    body = await res.json().catch(() => undefined)
+  } catch {
+    return undefined
+  }
+  if (body?.error?.code === JSON_RPC_METHOD_NOT_FOUND) return 'unsupported'
   const fast = body?.result?.fast
   if (!fast) return undefined
   return { maxFeePerGas: BigInt(fast.maxFeePerGas), maxPriorityFeePerGas: BigInt(fast.maxPriorityFeePerGas) }
@@ -66,23 +76,31 @@ export type UserOpClient = {
  *
  * @returns the bundle transaction's hash
  * @throws ManagedAccountPublishError when the UserOp fails inside a successful bundle
+ * @throws PublishServiceUnreachableError when a request to `services` got no response, saying
+ *   whether the bundler had taken the UserOp
  */
 export async function sendUserOpWithHeadroom(
   client: UserOpClient,
   tx: SeedTxRequest,
   sender: string,
+  services: { bundlerUrl: string; rpcUrl?: string; paymasterUrl?: string },
 ): Promise<Hex> {
+  const coded = (phase: UserOpPhase) => (err: unknown): never => {
+    throw unreachableUserOpError(err, { ...services, phase }) ?? err
+  }
   const calls = [{ to: tx.to, data: tx.data, value: tx.value ?? 0n }]
   const nonce = tx.nonceKey === undefined ? {} : { nonce: pinnedNonce(tx.nonceKey) }
-  const estimate = await client.estimateUserOperationGas({ calls, ...nonce })
+  const estimate = await client.estimateUserOperationGas({ calls, ...nonce }).catch(coded('beforeSend'))
   const raised = (estimate.callGasLimit * CALL_GAS_HEADROOM_BPS) / 10_000n
-  const hash = await client.sendUserOperation({
-    calls,
-    ...nonce,
-    ...estimate,
-    callGasLimit: tx.gas != null && tx.gas > raised ? tx.gas : raised,
-  })
-  const receipt = await client.waitForUserOperationReceipt({ hash })
+  const hash = await client
+    .sendUserOperation({
+      calls,
+      ...nonce,
+      ...estimate,
+      callGasLimit: tx.gas != null && tx.gas > raised ? tx.gas : raised,
+    })
+    .catch(coded('send'))
+  const receipt = await client.waitForUserOperationReceipt({ hash }).catch(coded('receipt'))
   return assertUserOpSucceeded(receipt, sender)
 }
 

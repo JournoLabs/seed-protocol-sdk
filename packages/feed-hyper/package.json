@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/feed-hyper",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "description": "Publish, seed and serve Seed Protocol feeds over Hyperdrive and Hyperswarm, with a localhost HTTP gateway and the seed-feed CLI",
   "keywords": [
     "seed-protocol",
@@ -40,7 +40,7 @@
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && vite build && node ../../scripts/fix-dts-specifiers.js && node ../../scripts/ship-ambient-dts.js src/shims.d.ts",
     "test": "vitest run --reporter=default",
-    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js"
+    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "dependencies": {
     "@seedprotocol/arweave": "workspace:*",

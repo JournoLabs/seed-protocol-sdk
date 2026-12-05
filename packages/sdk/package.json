@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/sdk",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "description": "Official TypeScript SDK for Seed Protocol — local-first ORM with SQLite/OPFS, syncing via Ethereum Attestation Service (EAS) and Arweave.",
   "keywords": [
     "seed-protocol",
@@ -39,7 +39,8 @@
     "build:publish": "node ../../scripts/build-with-tests.js \"bun run sync-versions && cd packages/sdk && rm -rf dist && NODE_ENV=production rollup -c && node ../../scripts/check-dist-fragile-dynamic-imports.js --fail && node ../../scripts/check-dist-fragile-imports.js --fail && tsc -p tsconfig.declarations.json && node ../../scripts/rewrite-dts-alias-to-relative.js && node ../../scripts/fix-dts-specifiers.js && node ../../scripts/check-dist-no-alias.js && node ../../scripts/check-dist-cjs-entries.js && node ../../scripts/check-sdk-node-consumer.js\"",
     "test": "vitest run --reporter=default",
     "test:watch": "vitest",
-    "test:browser": "vitest --project=browser"
+    "test:browser": "vitest --project=browser",
+    "prepublishOnly": "node ../../scripts/check-publish-manifest.js"
   },
   "author": "Keith Axline <keith@journodao.xyz>",
   "license": "MIT",
@@ -71,7 +72,7 @@
     "@zenfs/core": "2.7.7",
     "@zenfs/dom": "1.2.14",
     "debug": "^4.4.1",
-    "drizzle-orm": "^0.44.3",
+    "drizzle-orm": "^0.45.4",
     "graphql-request": "^7.3.5",
     "immer": "^11.0.1",
     "lodash-es": "^4.17.22",
@@ -154,6 +155,7 @@
     "@rollup/plugin-commonjs": "^29.0.0",
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-typescript": "^12.1.2",
+    "@seedprotocol/encryption": "workspace:*",
     "@seedprotocol/vite": "workspace:*",
     "arlocal": "1.1.66",
     "arweave": "^1.15.5",

@@ -18,6 +18,8 @@ export {
   queryBySchemaForMonth,
 } from './api.js'
 export type { GetSeedAttestationsOptions } from './api.js'
+export { getInclusions, inclusionsForPosts, getStaff, mastheadsForIdentity, pendingFor } from './pairs.js'
+export type { Inclusion, PostInclusion, PairReadOptions, PendingHalf, PendingForFilter } from './pairs.js'
 
 export {
   registerLocalQuerySource,
@@ -33,6 +35,8 @@ export type { QueryDataSource, ResolvedQuerySource, SeedListFilter } from './sou
 export type { SeedAttestations, SeedPropertyAttestation, SeedVersionAttestation } from './seedAttestations.js'
 export { readSeedAtTime } from './seedAtTime.js'
 export type { SeedAtTime } from './seedAtTime.js'
+export { getLicense, getLicenseHistory } from './license.js'
+export type { GetLicenseOptions, License } from './license.js'
 
 export {
   buildFlatSnapshotFromProperties,
@@ -55,6 +59,7 @@ export type {
   VersionPin,
   ChangelogInclude,
   ChangelogOptions,
+  ChangelogReadOptions,
   ChangelogEntry,
   VersionChangelogEntry,
   PropertyChangelogEntry,

@@ -2,6 +2,7 @@ import { BaseDb, publishProcesses } from '@seedprotocol/sdk'
 import { EventObject, fromCallback } from 'xstate'
 import { eq, and, desc } from 'drizzle-orm'
 import debug from 'debug'
+import { isPublishServiceUnreachableError } from '../../../errors'
 
 const logger = debug('seedProtocol:services:PublishManager:actors:savePublish')
 
@@ -76,11 +77,21 @@ function errorCodeOf(err: unknown): string | undefined {
   return typeof code === 'string' && code.length > 0 ? code.slice(0, MAX_ERROR_CODE_LENGTH) : undefined
 }
 
+/**
+ * `errorService` for a `PublishServiceUnreachableError`: JSON `{ url, userOpSent? }`, read the same
+ * from a live error and from its JSON form after a restore.
+ */
+function errorServiceOf(err: unknown): string | null {
+  if (!isPublishServiceUnreachableError(err)) return null
+  return JSON.stringify({ url: err.url, ...(typeof err.userOpSent === 'boolean' && { userOpSent: err.userOpSent }) })
+}
+
 type PublishErrorFields = {
   errorMessage?: string
   errorStep?: string
   errorDetails?: string
   errorCode?: string | null
+  errorService?: string | null
 }
 
 export function errorFieldsFromContext(context: { error?: unknown; errorStep?: string } | undefined, status: 'in_progress' | 'completed' | 'failed' | 'interrupted'): PublishErrorFields {
@@ -108,6 +119,7 @@ export function errorFieldsFromContext(context: { error?: unknown; errorStep?: s
     errorStep,
     ...(err instanceof Error || errorMessage !== undefined ? { errorDetails } : {}),
     errorCode: errorCode ?? null,
+    errorService: errorServiceOf(err),
   }
 }
 
@@ -141,16 +153,17 @@ export function markInProgressPublishInterrupted(seedLocalId: string): Promise<v
         errorStep: null,
         errorDetails: null,
         errorCode: null,
+        errorService: null,
       })
       .where(eq(publishProcesses.id, existing[0].id!))
   })
 }
 
-export const savePublish = fromCallback<
-  EventObject & { seedLocalId?: string; triggerPublishDone?: boolean },
-  { persistedSnapshot: unknown; seedLocalId: string; triggerPublishDone?: boolean }
->(({ sendBack, input: { persistedSnapshot, seedLocalId, triggerPublishDone } }) => {
-  logger('savePublish seedLocalId', seedLocalId)
+/**
+ * Writes a run's persisted snapshot to the seed's `in_progress` row (a new row for a run's first
+ * save). Writes for a seed go one at a time, in the order they were asked for.
+ */
+export function writePublishSnapshot(seedLocalId: string, persistedSnapshot: unknown): Promise<void> {
   const snapshot = persistedSnapshot as {
     status?: string
     value?: unknown
@@ -168,7 +181,6 @@ export const savePublish = fromCallback<
     const db = BaseDb.getAppDb()
     if (!db) {
       logger('savePublish: DB not ready, skipping')
-      sendBack({ type: 'SAVE_PUBLISH_DONE', seedLocalId, triggerPublishDone })
       return
     }
 
@@ -244,7 +256,15 @@ export const savePublish = fromCallback<
     }
   }
 
-  enqueueSaveWrite(seedLocalId, _save)
+  return enqueueSaveWrite(seedLocalId, _save)
+}
+
+export const savePublish = fromCallback<
+  EventObject & { seedLocalId?: string; triggerPublishDone?: boolean },
+  { persistedSnapshot: unknown; seedLocalId: string; triggerPublishDone?: boolean }
+>(({ sendBack, input: { persistedSnapshot, seedLocalId, triggerPublishDone } }) => {
+  logger('savePublish seedLocalId', seedLocalId)
+  writePublishSnapshot(seedLocalId, persistedSnapshot)
     .then(() => {
       sendBack({ type: 'SAVE_PUBLISH_DONE', seedLocalId, triggerPublishDone })
     })

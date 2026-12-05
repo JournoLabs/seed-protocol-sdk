@@ -3,6 +3,11 @@ export type DownloadAllFilesParams = {
   arweaveHost: string
   /** Ordered read gateways (scheme + host + path) tried before `arweaveHost`; see `getArweaveReadBaseUrls`. */
   arweaveBaseUrls?: string[]
+  /**
+   * URLs to fetch from instead of the Arweave gateways, by transaction id (download key): set for
+   * ids a configured `BlobSource` reads. See `resolveBlobSource`.
+   */
+  blobUrls?: Record<string, string[]>
   excludedTransactions: Set<string>
   /**
    * Content-SHA-256 tag values by transaction id. A download with one is saved only when its bytes
@@ -30,6 +35,16 @@ export type DownloadAllFilesResult = {
   hashMismatchTransactionIds: string[]
   /** Saving failed (e.g. an OPFS write error). */
   failedTransactionIds: string[]
+  /**
+   * Bytes were a `seed-private/v1` envelope (ADR 0033) this tab couldn't open: saved unchanged as
+   * `encrypted/<txId>`, not filed as an image, text or other file. Using them needs a key.
+   */
+  encryptedTransactionIds: string[]
+  /**
+   * Envelopes opened with the registered decryptor (`setEnvelopeDecryptor`), fetched now or kept
+   * from an earlier download: their plaintext is where a plain download would have put it.
+   */
+  decryptedTransactionIds?: string[]
 }
 
 export type DownloadSingleFileParams = {
@@ -37,6 +52,8 @@ export type DownloadSingleFileParams = {
   arweaveHost: string
   /** Ordered read gateways (scheme + host + path) tried before `arweaveHost`; see `getArweaveReadBaseUrls`. */
   arweaveBaseUrls?: string[]
+  /** URLs to fetch from instead of the Arweave gateways; see {@link DownloadAllFilesParams}. */
+  blobUrls?: string[]
   excludedTransactions: Set<string>
   /** Content-SHA-256 tag value to verify the download against; see {@link DownloadAllFilesParams}. */
   expectedContentHash?: string

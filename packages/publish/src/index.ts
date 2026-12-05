@@ -1,10 +1,12 @@
 export {
   MULTI_PUBLISH_ABI_REFERENCE_ADDRESS_OP_SEPOLIA,
   MANAGED_ACCOUNT_FACTORY_ADDRESSES,
+  SEED_DELEGATE_ADDRESSES,
 } from './helpers/constants'
 export { DEFAULT_PUBLISH_CHAIN } from './helpers/defaultChain'
 export { getPublishChainName } from './helpers/chainConfig'
 export { verifyPublishChain, PublishChainConfigError } from './helpers/verifyPublishChain'
+export { isRepeatingAttestationError } from './helpers/repeatingAttestationError'
 export { seedTwinConfig, type SeedTwinInfo, type SeedTwinPublishConfig } from './helpers/seedTwin'
 export {
   EAS_CHAIN_DEPLOYMENTS,
@@ -32,11 +34,13 @@ export {
   type PublishSenderKind,
   type ResolvedPublishPayment,
   type PublishUserStorageConfig,
+  type SelfPayRequest,
   DEFAULT_TURBO_UPLOAD_URL,
   DEFAULT_TURBO_PAYMENT_URL,
 } from './payment'
 export { InsufficientStorageCreditsError, getTurboBalanceWinc, getTurboPriceWinc } from './helpers/turbo'
 export { MissingSignedDataItemsError } from './services/publish/actors/uploadViaBundler'
+export { arweaveBlobStore, type BlobStore, type BlobStoreContext, type PreparedBlobs } from './blobStore'
 export {
   PublishNotAuthorizedError,
   PUBLISH_AUTHORIZATION_HEADER,
@@ -51,6 +55,7 @@ export type {
 export {
   AttestationAttemptOpenError,
   AttestationOutcomeUnknownError,
+  type AttestationUnknownReason,
   AttestationRecordError,
   AttestationVerificationError,
   isManagedAccountPublishError,
@@ -59,15 +64,27 @@ export {
   ManagedAccountPublishError,
   PublishNonceKeyError,
   type PublishNonceKeyErrorCode,
+  PublishGasError,
+  isPublishGasError,
+  type PublishGasErrorCode,
+  PublishServiceUnreachableError,
+  isPublishServiceUnreachableError,
+  type PublishServiceUnreachableCode,
   ArchiveAnchorInterruptedError,
   ArchiveAnchorSchemaNotRegisteredError,
+  InvalidLicenseOfferError,
+  LicenseOfferSchemaNotRegisteredError,
+  EncryptionKeySchemaNotRegisteredError,
+  PairSchemaNotRegisteredError,
   type ArchiveAnchorResume,
   EasSchemasNotRegisteredError,
   PublishTransactionRevertedError,
+  MultiPublishAttestedNothingError,
   PublishRetractionError,
   UploadTooLargeError,
   UploadNeedsConfirmError,
   PublishWalletMissingError,
+  EthersAuthorizeUnsupportedError,
   Eip7702ModularAccountPublishError,
   type ManagedAccountPublishErrorCode,
   type Eip7702ModularAccountPublishErrorCode,
@@ -75,7 +92,7 @@ export {
 } from './errors'
 export { PublishModeButtons } from './react/PublishModeButtons'
 export type { PublishModeButtonsProps } from './react/PublishModeButtons'
-export type { PublishMode } from './types'
+export type { PublishMode, UnrecordedAttestation } from './types'
 export { default as PublishProvider, usePublishConfig } from './react/PublishProvider'
 export type { PublishProviderProps } from './react/PublishProvider'
 export { useSeedWallet } from './react/useSeedWallet'
@@ -195,7 +212,13 @@ export type {
   EnsureEasSchemasResult,
 } from './services/publish/helpers/ensureEasSchemas'
 export { publishMachine } from './services/publish'
-export { PublishManager } from './services/publishManager'
+export { PublishManager, type PublishBlocker } from './services/publishManager'
+export type { AttestationSettleResult } from './services/publishManager/settleAttestationAttempt'
+export {
+  onPublishLockHolderChange,
+  publishLockHolder,
+  type PublishLockHolder,
+} from './services/publishManager/publishLocks'
 export type { PublishRestoreStatus } from './services/publishManager/actors/restoreFromDb'
 export {
   usePublishProcess,
@@ -209,6 +232,7 @@ export {
   usePublishProcessesStateForSeed,
   usePublishProcessById,
   usePublishCostEstimate,
+  useSponsorStatus,
   clearCompletedPublishProcesses,
   clearCompletedPublishProcessesForSeed,
   clearAllPublishProcesses,
@@ -219,7 +243,12 @@ export {
   getArweaveTransactionIds,
   getEasPayload,
 } from './hooks'
-export type { UsePublishCostEstimateResult } from './hooks'
+export type { UsePublishCostEstimateResult, UseSponsorStatusResult } from './hooks'
+export {
+  getSponsorStatus,
+  SPONSOR_DEPOSIT_MARGIN,
+  type SponsorStatus,
+} from './services/sponsorStatus/sponsorStatus'
 export type { PublishProcessRecord, PublishProcessStatus } from './hooks/useItemPublishStatus'
 export { useArweaveL1Finalize } from './hooks/useArweaveL1Finalize'
 export type { ArweaveL1FinalizeJobRow } from './hooks/useArweaveL1Finalize'
@@ -303,3 +332,6 @@ export {
   type AttestPublishedByResult,
 } from './services/publishedBy/public'
 export * from './services/archiveAnchor/public'
+export * from './services/encryptionKey/public'
+export * from './services/licenseOffer/public'
+export * from './services/pairs/public'

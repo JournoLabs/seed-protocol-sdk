@@ -13,6 +13,8 @@ export const publishProcesses = sqliteTable('publish_processes', {
   errorStep: text('error_step'),
   errorDetails: text('error_details'),
   errorCode: text('error_code'), // e.g. ManagedAccountPublishError.code
+  /** PublishServiceUnreachableError only: JSON `{ url, userOpSent? }`. */
+  errorService: text('error_service'),
   persistedSnapshot: text('persisted_snapshot').notNull(),
   seedId: text('seed_id'),
   existingSeedUid: text('existing_seed_uid'),

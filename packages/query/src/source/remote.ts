@@ -4,9 +4,14 @@ import {
   getAttestationChangesSince,
   getItemVersionsFromEas,
   getItemPropertiesFromEas,
+  getPairHalvesFromEas,
   EasClient,
+  easName,
   withExcludeRevokedFilter,
   GET_SEEDS_LEAN,
+  modelSchemaDefinition,
+  seedSchemaUid,
+  SEED_REF_FILTER,
 } from '@seedprotocol/eas'
 import type { AttestationLike } from '../types.js'
 import type { QueryDataSource, SeedListFilter } from './types.js'
@@ -49,17 +54,10 @@ export function createRemoteQueryDataSource(): QueryDataSource {
       const { startTs, endTs } = monthBoundsUnix(year, month)
       const where = withExcludeRevokedFilter({
         AND: [
-          {
-            schema: {
-              is: {
-                schemaNames: {
-                  some: {
-                    name: { equals: schemaName },
-                  },
-                },
-              },
-            },
-          },
+          // The model's schema by UID, not by name (ADR 0035), and refUID zero: a same-named
+          // relation property shares the UID but always has a refUID.
+          { schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) } },
+          SEED_REF_FILTER,
           {
             timeCreated: { gte: startTs, lt: endTs },
           },
@@ -72,10 +70,10 @@ export function createRemoteQueryDataSource(): QueryDataSource {
         take: 1000,
         skip: 0,
       })
-      // Every seed matched `schemaName`; the lean query doesn't select it.
+      // Every seed is of `schemaName`; the lean query doesn't select it.
       return (itemSeeds ?? []).map((seed) => ({
         ...seed,
-        schema: { schemaNames: [{ name: schemaName }] },
+        schema: { schemaNames: [{ name: easName(schemaName) }] },
       })) as AttestationLike[]
     },
 
@@ -113,6 +111,10 @@ export function createRemoteQueryDataSource(): QueryDataSource {
 
     async listChangesSince(opts) {
       return getAttestationChangesSince(opts)
+    },
+
+    async listPairHalves(opts) {
+      return getPairHalvesFromEas(opts)
     },
   }
 }

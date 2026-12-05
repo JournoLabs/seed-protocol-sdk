@@ -1,13 +1,17 @@
 import type { IItem } from '@seedprotocol/sdk'
 import type { TransactionTag } from '@seedprotocol/sdk'
-import { getPublishConfig } from '~/config'
+import { getConfigRef, getPublishConfig } from '~/config'
+import { getPublishWallet } from '~/helpers/publishWalletRegistry'
 import { signedDataItemByteLength } from '~/helpers/arweave'
 import { getTurboFreeUploadLimitBytes } from '~/helpers/turbo'
 import { getPublishViemChain } from '~/helpers/chainConfig'
 import { resolvePublishPayment } from '~/payment'
+import { expectedPartCount } from '~/helpers/publishParts'
+import { PLACEHOLDER_ARWEAVE_TX_ID } from '~/helpers/publishSize'
+import { normalizePublishRequest } from '../publish/actors/publishRequestNormalize'
 import { heuristicPublishGas } from './gasHeuristics'
 import { getCachedMarketRates, type MarketRates } from './marketRates'
-import type { EstimatePublishCostOptions, PublishCostEstimate, PublishWorkSummary } from './types'
+import type { EstimatePublishCostOptions, PublishCostEstimate, PublishMode, PublishWorkSummary } from './types'
 import { estimateUpload, type UploadLimits } from './uploadEstimate'
 
 const WINSTON_PER_AR = 1e12
@@ -20,6 +24,8 @@ export const ARWEAVE_MIN_CHARGED_BYTES = 256 * 1024
  */
 export const TURBO_FREE_BYTES = 100 * 1024
 const TURBO_FREE_BYTES_CACHE_MS = 10 * 60_000
+/** Gas for an EIP-7702 authorization to an account with no code (EIP-7702's PER_EMPTY_ACCOUNT_COST). */
+const PER_EMPTY_ACCOUNT_COST = 25_000n
 
 type PublishCostFlags = {
   evmUserPays?: boolean
@@ -32,10 +38,18 @@ type PublishCostFlags = {
   freeBytes?: number
   /** Tags every upload carries beyond Content-SHA-256 and Content-Type (`arweaveUploadTags`). */
   uploadTags?: TransactionTag[]
+  /** Uploads per bundle, in order; each bundle pays the minimum. Default one bundle. */
+  uploadBatches?: number[]
   /** The publish chain is a testnet. */
   testnet?: boolean
+  /** The configured blob store's `id` (default `arweave`). */
+  storeId?: string
+  /** Whether the blob store sends uploads through the upload API or Turbo (default true). */
+  usesUploadApi?: boolean
   /** PublishConfig's upload limits, for `upload`. */
   uploadLimits?: UploadLimits
+  /** Gas beyond the attestations: the EIP-7702 authorization of an EOA's first publish through the Seed delegate. */
+  authorizationGas?: bigint
 }
 
 /** Who pays, from the same resolution the publish flow uses ({@link resolvePublishPayment}). */
@@ -50,13 +64,15 @@ function readPublishFlags(): PublishCostFlags & {
   }
   try {
     const config = getPublishConfig()
-    const payment = resolvePublishPayment(config)
+    const payment = resolvePublishPayment(config, getPublishWallet())
     return {
       evmUserPays: payment.gas.payer === 'user',
       arweaveUserPays: payment.storage.payer === 'user',
       uploadTo: payment.storage.uploadTo,
       turbo: payment.storage.turbo,
       uploadTags: config.arweaveUploadTags,
+      storeId: config.blobStore?.id ?? 'arweave',
+      usesUploadApi: config.blobStore?.usesUploadApi ?? true,
       testnet,
       uploadLimits: {
         maxUploadBytes: config.maxUploadBytes,
@@ -103,7 +119,7 @@ function sizingTags(uploadTags: TransactionTag[] | undefined): TransactionTag[] 
 export function chargedUploadBytes(
   work: Pick<PublishWorkSummary, 'uploadCount' | 'uploadBytes' | 'uploadSizes'>,
   uploadTo: 'upload-api' | 'turbo' = 'upload-api',
-  options?: { freeBytes?: number; uploadTags?: TransactionTag[] },
+  options?: { freeBytes?: number; uploadTags?: TransactionTag[]; uploadBatches?: number[] },
 ): number {
   const sizes =
     work.uploadSizes ??
@@ -115,7 +131,16 @@ export function chargedUploadBytes(
     const freeBytes = options?.freeBytes ?? TURBO_FREE_BYTES
     return signed.filter((size) => size > freeBytes).reduce((a, b) => a + b, 0)
   }
-  return Math.max(signed.reduce((a, b) => a + b, 0), ARWEAVE_MIN_CHARGED_BYTES)
+  // Each bundle is one Arweave transaction, charged for at least the minimum.
+  const batches = options?.uploadBatches ?? [signed.length]
+  let charged = 0
+  let start = 0
+  for (const count of batches) {
+    const bundle = signed.slice(start, start + count)
+    start += count
+    if (bundle.length > 0) charged += Math.max(bundle.reduce((a, b) => a + b, 0), ARWEAVE_MIN_CHARGED_BYTES)
+  }
+  return charged
 }
 
 function roundUsd(n: number): number {
@@ -131,8 +156,8 @@ export function combinePublishCostEstimate(
   const freeBytes = uploadTo === 'turbo' ? (flags?.freeBytes ?? TURBO_FREE_BYTES) : 0
   return priceEstimate(
     work,
-    heuristicPublishGas(work),
-    chargedUploadBytes(work, uploadTo, { freeBytes, uploadTags: flags?.uploadTags }),
+    heuristicPublishGas(work) + (flags?.authorizationGas ?? 0n),
+    chargedUploadBytes(work, uploadTo, { freeBytes, uploadTags: flags?.uploadTags, uploadBatches: flags?.uploadBatches }),
     rates,
     {
       evmUserPays: flags?.evmUserPays ?? true,
@@ -140,6 +165,8 @@ export function combinePublishCostEstimate(
       testnet: flags?.testnet ?? false,
       uploadTo,
       freeBytes,
+      storeId: flags?.storeId ?? 'arweave',
+      usesUploadApi: flags?.usesUploadApi ?? true,
     },
     estimateUpload(work, flags?.uploadLimits),
   )
@@ -153,13 +180,19 @@ export function repricePublishCostEstimate(
   estimate: PublishCostEstimate,
   rates: MarketRates,
 ): PublishCostEstimate {
-  return priceEstimate(estimate.work, estimate.evm.gas, estimate.arweave.chargedBytes, rates, {
+  const { arweave } = estimate
+  const repriced = priceEstimate(estimate.work, estimate.evm.gas, arweave?.chargedBytes ?? 0, rates, {
     evmUserPays: estimate.evm.userPays,
-    arweaveUserPays: estimate.arweave.userPays,
+    arweaveUserPays: arweave?.userPays ?? false,
     testnet: estimate.evm.testnet,
-    uploadTo: estimate.arweave.uploadTo,
-    freeBytes: estimate.arweave.freeBytes,
+    uploadTo: arweave?.uploadTo ?? 'upload-api',
+    freeBytes: arweave?.freeBytes ?? 0,
+    storeId: estimate.storage.store,
+    usesUploadApi: estimate.storage.priced,
   }, estimate.upload)
+  return estimate.expectedPublishTransactions === undefined
+    ? repriced
+    : { ...repriced, expectedPublishTransactions: estimate.expectedPublishTransactions }
 }
 
 function priceEstimate(
@@ -173,6 +206,8 @@ function priceEstimate(
     testnet: boolean
     uploadTo: 'upload-api' | 'turbo'
     freeBytes: number
+    storeId: string
+    usesUploadApi: boolean
   },
   upload: PublishCostEstimate['upload'],
 ): PublishCostEstimate {
@@ -184,7 +219,7 @@ function priceEstimate(
 
   const winston = Math.max(0, Math.round(chargedBytes * rates.winstonPerByte))
   const ar = winston / WINSTON_PER_AR
-  const arUsd = ar * rates.arUsd
+  const arUsd = flags.usesUploadApi ? ar * rates.arUsd : 0
 
   return {
     totalUsd: roundUsd(evmUsd + arUsd),
@@ -195,17 +230,20 @@ function priceEstimate(
       userPays: evmUserPays,
       testnet,
     },
-    arweave: {
-      ar: ar.toPrecision(6),
-      usd: roundUsd(arUsd),
-      bytes: work.uploadBytes,
-      chargedBytes,
-      uploadCount: work.uploadCount,
-      uploadTo: flags.uploadTo,
-      freeBytes: flags.freeBytes,
-      path: 'bundler',
-      userPays: arweaveUserPays,
-    },
+    ...(flags.usesUploadApi && {
+      arweave: {
+        ar: ar.toPrecision(6),
+        usd: roundUsd(arUsd),
+        bytes: work.uploadBytes,
+        chargedBytes,
+        uploadCount: work.uploadCount,
+        uploadTo: flags.uploadTo,
+        freeBytes: flags.freeBytes,
+        path: 'bundler' as const,
+        userPays: arweaveUserPays,
+      },
+    }),
+    storage: { store: flags.storeId, priced: flags.usesUploadApi },
     prices: {
       ethUsd: rates.ethUsd,
       arUsd: rates.arUsd,
@@ -217,6 +255,71 @@ function priceEstimate(
   }
 }
 
+/**
+ * How the estimate counts a reference back to an item the publish creates, by the route the publish
+ * takes: linked (counted) through the publish contract, deferred (not counted) when it attests
+ * directly to EAS, as with `useDirectEas` or a registered wallet whose publisher is an EOA. Linked
+ * when there is no config or wallet, or the publisher's account can't be read.
+ */
+async function defaultBackReferences(): Promise<'link' | 'defer'> {
+  const config = getConfigRef()
+  if (!config) return 'link'
+  if (config.useDirectEas) return 'defer'
+  if (config.useModularExecutor) return 'link'
+  const wallet = getPublishWallet()
+  const publisher = wallet?.publisherAddress ?? wallet?.txSender.address
+  if (!publisher) return 'link'
+  try {
+    const { resolveAttestationStrategy } = await import('../publish/actors/checking')
+    return (await resolveAttestationStrategy(publisher, wallet?.txSender)) === 'multiPublish' ? 'link' : 'defer'
+  } catch {
+    return 'link'
+  }
+}
+
+/**
+ * {@link PER_EMPTY_ACCOUNT_COST} when the registered wallet's EOA delegates to the Seed delegate with
+ * this publish (ADR 0040), else 0.
+ */
+async function authorizationGas(): Promise<bigint> {
+  const config = getConfigRef()
+  if (!config || config.useDirectEas || config.useModularExecutor) return 0n
+  const wallet = getPublishWallet()
+  const publisher = wallet?.publisherAddress ?? wallet?.txSender.address
+  if (!publisher) return 0n
+  try {
+    const { sendsThroughSeedDelegate } = await import('~/helpers/seedDelegate')
+    return (await sendsThroughSeedDelegate(publisher, wallet?.txSender)) === 'will_delegate' ? PER_EMPTY_ACCOUNT_COST : 0n
+  } catch {
+    return 0n
+  }
+}
+
+/**
+ * How many transactions a publish through the contract goes out in (ADR 0036), counted as `checking`
+ * does: the payload built with a placeholder id for each upload, then {@link expectedPartCount}.
+ * Undefined when the payload can't be built or a unit is too large for a transaction, which the
+ * publish refuses; the estimate is for pricing, so those don't fail it.
+ */
+async function expectedPublishTransactionsOf(
+  item: IItem<any>,
+  publishMode: PublishMode | undefined,
+): Promise<number | undefined> {
+  try {
+    const { summarizePublishUploads, validateItemForPublish } = await import('@seedprotocol/sdk')
+    const uploads = await summarizePublishUploads(item, { publishMode })
+    const placeholderUploads = uploads.uploadTargets.map((target) => ({ ...target, txId: PLACEHOLDER_ARWEAVE_TX_ID }))
+    const validation = await validateItemForPublish(item, placeholderUploads, {
+      publishMode: publishMode ?? 'patch',
+      backReferences: 'link',
+    })
+    if (!validation.isValid) return undefined
+    return expectedPartCount(validation.payload.map((request) => normalizePublishRequest(request)))
+  } catch {
+    return undefined
+  }
+}
+
 export async function estimatePublishCost(
   item: IItem<any>,
   options?: EstimatePublishCostOptions,
@@ -224,10 +327,24 @@ export async function estimatePublishCost(
   const { turbo, ...flags } = readPublishFlags()
   if (flags.uploadTo === 'turbo' && turbo) flags.freeBytes = await turboFreeBytes(turbo)
   let work = options?.work
+  let expectedPublishTransactions: number | undefined
   if (!work) {
     const { summarizePublishWork } = await import('@seedprotocol/sdk')
-    work = await summarizePublishWork(item, { publishMode: options?.publishMode })
+    const backReferences = options?.backReferences ?? (await defaultBackReferences())
+    work = await summarizePublishWork(item, { publishMode: options?.publishMode, backReferences })
+    // Linked back references are the contract's route, the one that splits into parts.
+    if (backReferences === 'link') {
+      expectedPublishTransactions = await expectedPublishTransactionsOf(item, options?.publishMode)
+    }
   }
+  if (options?.arweaveStorage) {
+    flags.usesUploadApi = true
+    flags.storeId = 'arweave'
+  }
+  if (options?.uploadTags) flags.uploadTags = options.uploadTags
+  if (options?.uploadBatches) flags.uploadBatches = options.uploadBatches
+  flags.authorizationGas = await authorizationGas()
   const rates = options?.rates ?? (await getCachedMarketRates())
-  return combinePublishCostEstimate(work, rates, flags)
+  const estimate = combinePublishCostEstimate(work, rates, flags)
+  return expectedPublishTransactions === undefined ? estimate : { ...estimate, expectedPublishTransactions }
 }

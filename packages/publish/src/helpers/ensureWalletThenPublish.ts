@@ -6,6 +6,7 @@ import { getPublishWallet } from './publishWalletRegistry'
 import { isPublishWallet, isSeedSigner, sendsAsManagedAccount, type PublishWallet, type SeedSigner } from './seedSigner'
 import { ethers } from 'ethers'
 import { createPermissionlessTxSender } from './adapters/permissionlessTxSender'
+import { permissionlessSenderOptions } from './adapters/permissionlessSenderOptions'
 import { resolvePublishPayment } from '../payment'
 import type { ManagedAccountPublishError } from '../errors'
 
@@ -14,8 +15,14 @@ export type PublishStarted = Promise<import('xstate').ActorRef<any, any> | undef
 
 /**
  * `started`: the publish was spawned; `publish` is its actor. It hasn't finished: use
- * {@link publishItem} (or `item.publish()`) to wait for that. `already_publishing`: that seed is
- * already publishing in this tab or another, so nothing started.
+ * {@link publishItem} (or `item.publish()`) to wait for that. A run of the seed in this tab parked
+ * after a failed attestation is replaced by it, reusing its uploads (ADR 0036).
+ * `already_publishing`: that seed is publishing in this tab or another, so nothing started.
+ * `parked_in_other_tab`: another tab of the app holds the seed's publish, waiting after a failed
+ * attestation (ADR 0036), so nothing started; it is retried in that tab.
+ * `attempt_open`: an attestation attempt for the seed is open and may still land, so nothing
+ * started; settle it with `retryAttestations`, `settleAttestationAttempt` or
+ * `resolveAttestationAttempt` first.
  */
 export type EnsureWalletThenPublishResult =
   | {
@@ -25,6 +32,8 @@ export type EnsureWalletThenPublishResult =
       started: PublishStarted
     }
   | { outcome: 'already_publishing' }
+  | { outcome: 'parked_in_other_tab' }
+  | { outcome: 'attempt_open' }
   | { outcome: 'no_address' }
   | { outcome: 'no_wallet' }
   | { outcome: 'needs_deploy' }
@@ -33,7 +42,15 @@ export type EnsureWalletThenPublishResult =
 /** Spawns the publish and reports whether it started (waits for the spawn, not the publish). */
 export async function startPublish(
   ...args: Parameters<typeof PublishManager.createPublish>
-): Promise<{ outcome: 'started'; publish: import('xstate').ActorRef<any, any>; started: PublishStarted } | { outcome: 'already_publishing' }> {
+): Promise<
+  | { outcome: 'started'; publish: import('xstate').ActorRef<any, any>; started: PublishStarted }
+  | { outcome: 'already_publishing' }
+  | { outcome: 'parked_in_other_tab' }
+  | { outcome: 'attempt_open' }
+> {
+  const blocker = await PublishManager.publishBlocker(args[0].seedLocalId)
+  if (blocker === 'attempt_open') return { outcome: 'attempt_open' }
+  if (blocker === 'parked_in_other_tab') return { outcome: 'parked_in_other_tab' }
   const publish = await PublishManager.createPublish(...args)
   if (!publish) return { outcome: 'already_publishing' }
   return { outcome: 'started', publish, started: Promise.resolve(publish) }
@@ -82,12 +99,7 @@ export async function ensureWalletThenPublish(
 
   // Upgrade EOA sender to permissionless EIP-7702 when configured.
   if (payment.sender === 'eip7702') {
-    const txSender = await createPermissionlessTxSender({
-      signer: session.signer,
-      bundlerUrl: config.bundlerUrl!,
-      paymasterUrl: config.paymasterUrl,
-      sponsored: payment.gas.payer === 'sponsored',
-    })
+    const txSender = await createPermissionlessTxSender(permissionlessSenderOptions(config, session.signer))
     session = {
       ...session,
       txSender,

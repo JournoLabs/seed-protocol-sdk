@@ -82,8 +82,9 @@ export class ManagedAccountPublishError extends Error {
 
 /**
  * EAS schemas a publish needs are missing and the account can't register them: an automation
- * session key may call only the executor module. The owner wallet registers them with
- * `ensureEasSchemasForModels` (or `ensureEasSchemasForItem`). Thrown before any transaction.
+ * session key may call only the executor module. Any other wallet registers them with
+ * `ensureEasSchemasForModels` (or `ensureEasSchemasForItem`); which wallet doesn't matter
+ * (ADR 0035). Thrown before any transaction.
  */
 export class EasSchemasNotRegisteredError extends Error {
   readonly code = 'EAS_SCHEMAS_NOT_REGISTERED' as const
@@ -95,7 +96,7 @@ export class EasSchemasNotRegisteredError extends Error {
     const list = missing.map((def) => `"${def}"`).join(', ')
     super(
       `${missing.length === 1 ? `schema ${list} is` : `schemas ${list} are`} not registered; automation keys can't register schemas. ` +
-        'Call ensureEasSchemasForModels with the owner wallet first.',
+        'Call ensureEasSchemasForModels with any wallet that isn\'t a session key first.',
     )
     this.name = 'EasSchemasNotRegisteredError'
   }
@@ -110,6 +111,28 @@ export class PublishTransactionRevertedError extends Error {
   ) {
     super(`Transaction ${transactionHash} reverted.`)
     this.name = 'PublishTransactionRevertedError'
+  }
+}
+
+/**
+ * A `multiPublish` sent to an EOA on the Seed delegate (ADR 0040) whose transaction succeeded with no
+ * `Attested` event from the account. The delegate inherits `Simple7702Account`'s payable fallback,
+ * so a call it doesn't route lands and does nothing. Nothing was attested, so the attempt is closed
+ * as reverted and a retry sends again.
+ */
+export class MultiPublishAttestedNothingError extends PublishTransactionRevertedError {
+  readonly code = 'MULTI_PUBLISH_ATTESTED_NOTHING' as const
+
+  constructor(
+    transactionHash: string,
+    receipt: unknown,
+    public readonly attester: string,
+  ) {
+    super(transactionHash, receipt)
+    this.message =
+      `Transaction ${transactionHash} succeeded, but EAS recorded no attestation from ${attester}: ` +
+      'the account did not run multiPublish. Nothing was attested; a retry sends again.'
+    this.name = 'MultiPublishAttestedNothingError'
   }
 }
 
@@ -139,6 +162,14 @@ export class AttestationAttemptOpenError extends Error {
 }
 
 /**
+ * Why an open attempt couldn't be settled. `pinnedNotLanded`: its pinned nonce key was never used,
+ * and only the run that made it may send under that key. `noEvidence`: it has no hash and no pin, so
+ * nothing on chain identifies it. `chainUnreadable`: the receipt, the key's sequence or the UserOp
+ * logs couldn't be read, or the key was used and its UserOp isn't in the logs yet.
+ */
+export type AttestationUnknownReason = 'pinnedNotLanded' | 'noEvidence' | 'chainUnreadable'
+
+/**
  * Why a publish is in `attestationOutcomeUnknown`: an earlier attempt may have landed and nothing
  * here can tell. Retry looks again. `PublishManager.resolveAttestationAttempt` settles it.
  */
@@ -150,6 +181,7 @@ export class AttestationOutcomeUnknownError extends Error {
   constructor(
     public readonly seedLocalId: string,
     attempt: { id: string; txHash: string | null },
+    public readonly reason: AttestationUnknownReason,
     cause?: unknown,
   ) {
     super(
@@ -171,9 +203,16 @@ export type PublishNonceKeyErrorCode =
   | 'NONCE_KEY_DIRECT_EAS'
   /** A UserOp already landed under the key, so a send under it can't land. */
   | 'NONCE_KEY_SPENT'
+  /**
+   * The wallet sent without the key (a thirdweb smart wallet built without `seedAccountNonce`), so
+   * the key doesn't stop a second try from landing. The transaction went out: `transactionHash`.
+   */
+  | 'NONCE_KEY_UNUSED'
 
 /**
- * `CreatePublishOptions.nonceKey` can't be used for this publish. Nothing was sent. On
+ * `CreatePublishOptions.nonceKey` can't be used for this publish. Nothing was sent, except on
+ * `NONCE_KEY_UNUSED`: the transaction in `transactionHash` went out without the key, its attempt is
+ * kept with that hash, and a retry settles it from the chain rather than sending again. On
  * `NONCE_KEY_SPENT` an earlier try landed, or reverted, under the key: `findPublishByNonceKey`
  * says which. A reverted try needs a new key to publish again.
  */
@@ -184,6 +223,8 @@ export class PublishNonceKeyError extends Error {
     public readonly nonceKey: string,
     /** The account the key belongs to, when known. */
     public readonly sender?: string,
+    /** `NONCE_KEY_UNUSED` only: the transaction sent without the key. */
+    public readonly transactionHash?: string,
   ) {
     super(message)
     this.name = 'PublishNonceKeyError'
@@ -210,6 +251,108 @@ export class AttestationRecordError extends Error {
   }
 }
 
+export type PublishGasErrorCode =
+  /** The paymaster declined to sponsor, and the app doesn't let users pay (`payment.whenSponsorDeclines`). */
+  | 'SPONSOR_DECLINED'
+  /** The paymaster couldn't be reached (network error, timeout, HTTP error). Never falls back to self-pay. */
+  | 'SPONSOR_UNREACHABLE'
+  /** The sponsor declined and `payment.confirmSelfPay` resolved `false` or threw. */
+  | 'SELF_PAY_REFUSED'
+  /** The sponsor declined and the user's account can't pay the UserOp's prefund (`AA21`). */
+  | 'SELF_PAY_INSUFFICIENT_FUNDS'
+  /**
+   * The node couldn't estimate the transaction's gas (a timeout, a rate limit, an error it words
+   * its own way). The run stops before sending rather than guess a limit that may revert.
+   */
+  | 'GAS_ESTIMATE_UNAVAILABLE'
+
+/**
+ * A publish transaction wasn't sent because nobody could pay its gas, or its gas couldn't be
+ * estimated (`GAS_ESTIMATE_UNAVAILABLE`). Nothing reached the chain,
+ * so a retry sends again; uploads already made are reused.
+ */
+export class PublishGasError extends Error {
+  constructor(
+    message: string,
+    public readonly code: PublishGasErrorCode,
+    /** The account whose gas was to be sponsored. */
+    public readonly address: string,
+    cause?: unknown,
+  ) {
+    super(message, cause === undefined ? undefined : { cause })
+    this.name = 'PublishGasError'
+  }
+}
+
+export type PublishServiceUnreachableCode =
+  /** The ERC-4337 bundler that sends the publish UserOp. */
+  | 'BUNDLER_UNREACHABLE'
+  /** The publish chain's RPC. */
+  | 'RPC_UNREACHABLE'
+  /** The Arweave upload API (`uploadApiBaseUrl`). */
+  | 'UPLOAD_SERVICE_UNREACHABLE'
+
+const SERVICE_NAMES: Record<PublishServiceUnreachableCode, string> = {
+  BUNDLER_UNREACHABLE: 'bundler',
+  RPC_UNREACHABLE: 'chain RPC',
+  UPLOAD_SERVICE_UNREACHABLE: 'upload API',
+}
+
+/**
+ * A request in a publish got no response: the connection failed or timed out, with no HTTP status.
+ * `cause` is the error the request threw. A service that answers with an error, a 5xx included,
+ * isn't this error.
+ */
+export class PublishServiceUnreachableError extends Error {
+  constructor(
+    public readonly code: PublishServiceUnreachableCode,
+    /** The URL that gave no response, with credentials, API keys and client ids removed. */
+    public readonly url: string,
+    /**
+     * Whether the bundler had accepted the publish UserOp: `false` when the failure came before
+     * `eth_sendUserOperation`, `true` when it came while waiting for the receipt, `undefined` when
+     * Seed can't tell (no answer to `eth_sendUserOperation`, a send through a thirdweb account, a
+     * request that isn't a UserOp's).
+     */
+    public readonly userOpSent: boolean | undefined,
+    cause: unknown,
+  ) {
+    super(
+      `The ${SERVICE_NAMES[code]} at ${url} didn't respond. ` +
+        (userOpSent === false
+          ? 'The publish UserOp was not sent.'
+          : userOpSent === true
+            ? 'The publish UserOp was sent; a retry checks whether it landed before sending again.'
+            : code === 'UPLOAD_SERVICE_UNREACHABLE'
+              ? 'A retry uploads again.'
+              : 'It may have been sent; a retry checks the chain before sending again.'),
+      { cause },
+    )
+    this.name = 'PublishServiceUnreachableError'
+  }
+}
+
+/** True when `e` is a {@link PublishServiceUnreachableError}, also in its JSON form after a restore. */
+export function isPublishServiceUnreachableError(e: unknown): e is PublishServiceUnreachableError {
+  if (e instanceof PublishServiceUnreachableError) return true
+  if (typeof e !== 'object' || e === null) return false
+  const o = e as { name?: unknown; code?: unknown; url?: unknown }
+  return (
+    o.name === 'PublishServiceUnreachableError' &&
+    typeof o.url === 'string' &&
+    typeof o.code === 'string' &&
+    o.code in SERVICE_NAMES
+  )
+}
+
+/** True when `e` is a {@link PublishGasError}, also across duplicate bundled class identities. */
+export function isPublishGasError(e: unknown): e is PublishGasError {
+  if (e instanceof PublishGasError) return true
+  if (typeof e !== 'object' || e === null) return false
+  const o = e as { name?: string; code?: unknown }
+  return o.name === 'PublishGasError' && typeof o.code === 'string'
+}
+
 /**
  * True when `e` is a managed-account publish error. Uses `name` + `code` as a fallback
  * when `instanceof` fails across duplicate bundled class identities.
@@ -226,6 +369,11 @@ export type Eip7702ModularAccountPublishErrorCode =
   | 'EIP7702_MODULAR_NOT_UPGRADED'
   | 'EIP7702_MODULAR_DEPLOY_FAILED'
   | 'EIP7702_MODULAR_NOT_CONFIRMED'
+  /**
+   * The EOA is delegated (EIP-7702) to an account other than the publish sender's, such as a
+   * wallet vendor's. Publish doesn't re-delegate it; the message names the current delegate.
+   */
+  | 'EIP7702_DELEGATED_ELSEWHERE'
 
 /**
  * Thrown when the in-app modular (EIP-7702) wallet is missing, not upgraded on-chain, or deploy/bootstrap failed.
@@ -254,6 +402,7 @@ const eip7702ModularCodes: Eip7702ModularAccountPublishErrorCode[] = [
   'EIP7702_MODULAR_NOT_UPGRADED',
   'EIP7702_MODULAR_DEPLOY_FAILED',
   'EIP7702_MODULAR_NOT_CONFIRMED',
+  'EIP7702_DELEGATED_ELSEWHERE',
 ]
 
 export function isEip7702ModularAccountPublishError(e: unknown): e is Eip7702ModularAccountPublishError {
@@ -335,6 +484,22 @@ export class UploadNeedsConfirmError extends Error {
 }
 
 /**
+ * The ethers wallet has no `authorize` (added in ethers 6.14), so it can't sign the EIP-7702
+ * authorization a first send from an EOA needs. Upgrade the app's ethers to 6.14 or later.
+ */
+export class EthersAuthorizeUnsupportedError extends Error {
+  readonly code = 'ETHERS_AUTHORIZE_UNSUPPORTED'
+
+  constructor(readonly address: string) {
+    super(
+      `The ethers wallet ${address} has no authorize(), so it can't sign an EIP-7702 authorization. ` +
+        'Upgrade ethers to 6.14 or later.',
+    )
+    this.name = 'EthersAuthorizeUnsupportedError'
+  }
+}
+
+/**
  * A publish has no wallet: none on the run and none registered. Thrown in the checking step, before
  * anything is uploaded or sent. Connect one (useSeedWallet().connect, or setPublishWallet) and
  * publish again.
@@ -350,13 +515,49 @@ export class PublishWalletMissingError extends Error {
 
 /**
  * The anchor schema isn't registered on this chain. A session key can't register it: call
- * `ensureArchiveAnchorSchema` once with the owner wallet.
+ * `ensureArchiveAnchorSchema` once with any other wallet (ADR 0035).
  */
 export class ArchiveAnchorSchemaNotRegisteredError extends Error {
   readonly code = 'ARCHIVE_ANCHOR_SCHEMA_NOT_REGISTERED'
   constructor() {
-    super('The archive anchor schema is not registered on this chain. Call ensureArchiveAnchorSchema with the owner wallet.')
+    super('The archive anchor schema is not registered on this chain. Call ensureArchiveAnchorSchema once with any wallet that isn\'t a session key.')
     this.name = 'ArchiveAnchorSchemaNotRegisteredError'
+  }
+}
+
+export class LicenseOfferSchemaNotRegisteredError extends Error {
+  readonly code = 'LICENSE_OFFER_SCHEMA_NOT_REGISTERED'
+  constructor() {
+    super('The license offer schema is not registered on this chain. Call ensureLicenseOfferSchema once with any wallet that isn\'t a session key.')
+    this.name = 'LicenseOfferSchemaNotRegisteredError'
+  }
+}
+
+/** A `licenseOffer` publish option that can't be attested. Nothing was uploaded or sent. */
+export class InvalidLicenseOfferError extends Error {
+  readonly code = 'INVALID_LICENSE_OFFER'
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidLicenseOfferError'
+  }
+}
+
+export class EncryptionKeySchemaNotRegisteredError extends Error {
+  readonly code = 'ENCRYPTION_KEY_SCHEMA_NOT_REGISTERED'
+  constructor() {
+    super('The encryption key schema is not registered on this chain. Call ensureEncryptionKeySchema once with any wallet that isn\'t a session key.')
+    this.name = 'EncryptionKeySchemaNotRegisteredError'
+  }
+}
+
+/** The Inclusion or Staff schema isn't registered on the publish chain. */
+export class PairSchemaNotRegisteredError extends Error {
+  readonly code = 'PAIR_SCHEMA_NOT_REGISTERED'
+  constructor(readonly schemaName: string) {
+    super(
+      `The ${schemaName} schema is not registered on this chain. Call ensureInclusionSchema or ensureStaffSchema once with any wallet that isn't a session key.`,
+    )
+    this.name = 'PairSchemaNotRegisteredError'
   }
 }
 

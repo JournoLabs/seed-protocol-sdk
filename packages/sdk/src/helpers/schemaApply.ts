@@ -19,6 +19,7 @@ import {
   ModelPropertyDataTypes,
   isKnownDataType,
   normalizePropertyRecordSchema,
+  privatePropertyProblem,
   validationRuleProblems,
 } from '@/helpers/property'
 import { refreshCachedProperties } from '@/helpers/cachedPropertyRefresh'
@@ -167,6 +168,7 @@ export function schemaFilePropertyDefinition(
       required: def.required === undefined ? undefined : !!def.required,
       validation: def.validation && typeof def.validation === 'object' ? def.validation : undefined,
       htmlEmbeddedDataUriPolicy: def.htmlEmbeddedDataUriPolicy,
+      private: def.private,
     }).filter(([, value]) => value !== undefined),
   )
 }
@@ -177,6 +179,7 @@ type SchemaFilePropertyFields = {
   refValueType?: string
   items?: { type?: string }
   validation?: Record<string, unknown>
+  private?: unknown
 }
 
 /**
@@ -210,12 +213,36 @@ function schemaFilePropertyProblems(file: Pick<SchemaFileFormat, 'models'>): {
         errors.push(`${at}: unknown refValueType "${rawRefValueType}". Expected one of: ${known}`)
         continue
       }
+      const privateProblem = privatePropertyProblem({ ...def, private: raw.private })
+      if (privateProblem) errors.push(`${at}: ${privateProblem}`)
       for (const problem of validationRuleProblems(def.dataType, def.refValueType, def.validation)) {
         ;(problem.severity === 'error' ? errors : warnings).push(`${at}: ${problem.message}`)
       }
     }
+    // A model's ItemStorage properties are uploaded together, so one upload can't be part private.
+    const itemStorage = Object.entries(model?.properties ?? {}).filter(
+      ([, prop]) => (normalizePropertyRecordSchema((prop ?? {}) as SchemaFilePropertyFields) as { storageType?: string }).storageType === 'ItemStorage',
+    )
+    const privateNames = itemStorage.filter(([, prop]) => (prop as SchemaFilePropertyFields | undefined)?.private === true).map(([name]) => name)
+    if (privateNames.length > 0 && privateNames.length < itemStorage.length) {
+      const publicNames = itemStorage.map(([name]) => name).filter((name) => !privateNames.includes(name))
+      errors.push(
+        `${modelName}: its ItemStorage properties are uploaded together, so they must all be private or all public (private: ${privateNames.join(', ')}; public: ${publicNames.join(', ')})`,
+      )
+    }
   }
   return { errors, warnings }
+}
+
+/**
+ * Throws when a schema file can't be applied: a model or property name EAS can't use, an unknown
+ * type, or a rule that doesn't apply to its type. Run it before writing a version file, so a file
+ * that would be refused is never written. Returns the file's warnings.
+ */
+export function assertSchemaFileCanApply(file: Pick<SchemaFileFormat, 'models' | 'metadata'>): { warnings: string[] } {
+  const { errors, warnings } = schemaFilePropertyProblems(file)
+  if (errors.length > 0) throw new Error(`Schema ${file.metadata.name}: ${errors.join('; ')}`)
+  return { warnings }
 }
 
 /**
@@ -356,10 +383,7 @@ export async function applySchemaFile(
   if (!db) throw new Error('Database not found')
 
   const file = toSchemaFile(source)
-  const propertyProblems = schemaFilePropertyProblems(file)
-  if (propertyProblems.errors.length > 0) {
-    throw new Error(`Schema ${file.metadata.name}: ${propertyProblems.errors.join('; ')}`)
-  }
+  const propertyProblems = assertSchemaFileCanApply(file)
   const internal = isInternalSchema(file.metadata.name, file.id)
   await assignSchemaIds(db, file)
 
@@ -645,6 +669,7 @@ export async function writeNextSchemaVersion(
       { version, timestamp: now, description: change.description, changes: change.changes },
     ],
   }
+  assertSchemaFileCanApply(schemaFile)
   const filePath = await writeSchemaFile(schemaFile)
   logger(`Wrote schema ${schemaFile.metadata.name} v${version} at ${filePath}`)
 

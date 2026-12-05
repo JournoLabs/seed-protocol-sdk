@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/archive",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "description": "Standards-based archive packaging for Seed Protocol items: BagIt (RFC 8493) bags with SHA-256/SHA-512 manifests, Dublin Core and PREMIS metadata, and an h-entry archive document reader",
   "keywords": [
     "seed-protocol",
@@ -14,7 +14,7 @@
   ],
   "type": "module",
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=20.18.1"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -49,6 +49,16 @@
         "default": "./dist/verify.js"
       }
     },
+    "./seed": {
+      "import": {
+        "types": "./dist/seed/index.d.ts",
+        "default": "./dist/seed.js"
+      },
+      "require": {
+        "types": "./dist/seed/index.d.ts",
+        "default": "./dist/seed.js"
+      }
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -58,7 +68,7 @@
   "scripts": {
     "build": "rimraf dist && tsc -p tsconfig.build.json && vite build && node ../../scripts/fix-dts-specifiers.js",
     "test": "vitest run --reporter=default",
-    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js"
+    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "peerDependencies": {
     "@seedprotocol/sdk": "workspace:*"
@@ -78,7 +88,7 @@
   "devDependencies": {
     "@seedprotocol/sdk": "workspace:*",
     "@types/node": "^24.10.1",
-    "drizzle-orm": "^0.44.3",
+    "drizzle-orm": "^0.45.4",
     "rimraf": "^6.0.1",
     "typescript": "~5.9.3",
     "vite": "^8.0.0",

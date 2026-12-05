@@ -32,6 +32,13 @@ mock.module('../../../helpers/contracts', () => ({
 }))
 const realChainClient = await import('../../../helpers/chainClient')
 mock.module('../../../helpers/chainClient', () => ({ ...realChainClient, isContractDeployed: async () => true }))
+const realPublishGas = await import('../../../helpers/publishGas')
+// An estimate the node makes: the value check, not the estimate, refuses this publish.
+mock.module('../../../helpers/publishGas', () => ({
+  ...realPublishGas,
+  estimatePublishGas: async () => 1_000_000n,
+  publishGasCeiling: async () => 16_000_000n,
+}))
 mock.module('../helpers/verifyArweaveTransactionsExist', () => ({
   verifyArweaveTransactionsExist: async () => {},
 }))

@@ -28,9 +28,9 @@ type Documents = {
     "\n  query GetProperties($where: AttestationWhereInput!) {\n    itemProperties: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": typeof types.GetPropertiesDocument,
     "\n  query GetAllPropertiesForAllVersions($where: AttestationWhereInput!) {\n    allProperties: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": typeof types.GetAllPropertiesForAllVersionsDocument,
     "\n  query GetFilesMetadata($where: AttestationWhereInput!) {\n    filesMetadata: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": typeof types.GetFilesMetadataDocument,
-    "\n  query GetImageSeeds($where: AttestationWhereInput!) {\n    imageSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      decodedDataJson\n      attester\n      schema {\n        schemaNames {\n          name\n        }\n      }\n      refUID\n      revoked\n      schemaId\n      txid\n      timeCreated\n      time\n      isOffchain\n    }\n  }\n": typeof types.GetImageSeedsDocument,
     "\n  query GetImageVersions($where: AttestationWhereInput!) {\n    imageVersions: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": typeof types.GetImageVersionsDocument,
-    "\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n    }\n  }\n": typeof types.GetAttestationChangesDocument,
+    "\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n      schemaId\n      attester\n      recipient\n    }\n  }\n": typeof types.GetAttestationChangesDocument,
+    "\n  query GetPairHalves($where: AttestationWhereInput!) {\n    halves: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      schemaId\n      attester\n      recipient\n      refUID\n      decodedDataJson\n      timeCreated\n      revoked\n      revocationTime\n    }\n  }\n": typeof types.GetPairHalvesDocument,
 };
 const documents: Documents = {
     "\n  fragment attestationFields on Attestation {\n    id\n    decodedDataJson\n    attester\n    refUID\n    revoked\n    revocationTime\n    schemaId\n    txid\n    timeCreated\n    time\n    isOffchain\n  }\n": types.AttestationFieldsFragmentDoc,
@@ -47,9 +47,9 @@ const documents: Documents = {
     "\n  query GetProperties($where: AttestationWhereInput!) {\n    itemProperties: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": types.GetPropertiesDocument,
     "\n  query GetAllPropertiesForAllVersions($where: AttestationWhereInput!) {\n    allProperties: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": types.GetAllPropertiesForAllVersionsDocument,
     "\n  query GetFilesMetadata($where: AttestationWhereInput!) {\n    filesMetadata: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": types.GetFilesMetadataDocument,
-    "\n  query GetImageSeeds($where: AttestationWhereInput!) {\n    imageSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      decodedDataJson\n      attester\n      schema {\n        schemaNames {\n          name\n        }\n      }\n      refUID\n      revoked\n      schemaId\n      txid\n      timeCreated\n      time\n      isOffchain\n    }\n  }\n": types.GetImageSeedsDocument,
     "\n  query GetImageVersions($where: AttestationWhereInput!) {\n    imageVersions: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n": types.GetImageVersionsDocument,
-    "\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n    }\n  }\n": types.GetAttestationChangesDocument,
+    "\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n      schemaId\n      attester\n      recipient\n    }\n  }\n": types.GetAttestationChangesDocument,
+    "\n  query GetPairHalves($where: AttestationWhereInput!) {\n    halves: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      schemaId\n      attester\n      recipient\n      refUID\n      decodedDataJson\n      timeCreated\n      revoked\n      revocationTime\n    }\n  }\n": types.GetPairHalvesDocument,
 };
 
 /**
@@ -125,15 +125,15 @@ export function graphql(source: "\n  query GetFilesMetadata($where: AttestationW
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query GetImageSeeds($where: AttestationWhereInput!) {\n    imageSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      decodedDataJson\n      attester\n      schema {\n        schemaNames {\n          name\n        }\n      }\n      refUID\n      revoked\n      schemaId\n      txid\n      timeCreated\n      time\n      isOffchain\n    }\n  }\n"): (typeof documents)["\n  query GetImageSeeds($where: AttestationWhereInput!) {\n    imageSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      decodedDataJson\n      attester\n      schema {\n        schemaNames {\n          name\n        }\n      }\n      refUID\n      revoked\n      schemaId\n      txid\n      timeCreated\n      time\n      isOffchain\n    }\n  }\n"];
-/**
- * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
 export function graphql(source: "\n  query GetImageVersions($where: AttestationWhereInput!) {\n    imageVersions: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n"): (typeof documents)["\n  query GetImageVersions($where: AttestationWhereInput!) {\n    imageVersions: attestations(\n      where: $where\n      orderBy: [{ timeCreated: desc }]\n    ) {\n      ...attestationFields\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n    }\n  }\n"): (typeof documents)["\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n    }\n  }\n"];
+export function graphql(source: "\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n      schemaId\n      attester\n      recipient\n    }\n  }\n"): (typeof documents)["\n  query GetAttestationChanges($where: AttestationWhereInput!) {\n    changes: attestations(where: $where) {\n      id\n      refUID\n      timeCreated\n      revocationTime\n      schemaId\n      attester\n      recipient\n    }\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  query GetPairHalves($where: AttestationWhereInput!) {\n    halves: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      schemaId\n      attester\n      recipient\n      refUID\n      decodedDataJson\n      timeCreated\n      revoked\n      revocationTime\n    }\n  }\n"): (typeof documents)["\n  query GetPairHalves($where: AttestationWhereInput!) {\n    halves: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {\n      id\n      schemaId\n      attester\n      recipient\n      refUID\n      decodedDataJson\n      timeCreated\n      revoked\n      revocationTime\n    }\n  }\n"];
 
 export function graphql(source: string) {
   return (documents as any)[source] ?? {};

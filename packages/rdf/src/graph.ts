@@ -1,6 +1,7 @@
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 import type { SeedAttestations, SeedPropertyAttestation, SeedVersionAttestation } from '@seedprotocol/query'
+import { isUnfilledReference } from '@seedprotocol/eas'
 import { PROV, RDF_TYPE, XSD, assertIri, iriScheme, type IriScheme } from './iri.js'
 import { canonicalJson, compileLens, type CompiledLens, type RdfLens, type RdfSidecar } from './lens.js'
 
@@ -36,7 +37,8 @@ export type StateGraphOptions = {
   base?: string
   /**
    * An `https://` URL for an Arweave transaction, given as `schema:contentUrl` beside the
-   * `ar://` content IRI, since most RDF tools can't fetch `ar://`. None by default.
+   * `ar://` content IRI, since most RDF tools can't fetch `ar://`. None by default. Not called for
+   * an id that already has a scheme (`ipfs://<cid>`), which is the content IRI as it is.
    */
   contentUrl?: (transactionId: string) => string
   /**
@@ -46,11 +48,10 @@ export type StateGraphOptions = {
   lens?: RdfLens
 }
 
+const HAS_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//
 const SCHEMA_CONTENT_URL = 'https://schema.org/contentUrl'
 const STORAGE_TRANSACTION = 'storage_transaction_id'
 const STORAGE_NAMES = new Set([STORAGE_TRANSACTION, 'storage_provider_transaction_id'])
-// Assembly skips this value as a relation (see relationValuesToExclude in @seedprotocol/query).
-const NOT_A_SEED = '0x0000000000000000000000000000000000000000000000000000000000000020'
 
 /**
  * The SHA-256 of the parts of a sidecar the lens reads (`schemaId`, `terms`, `@context`), as
@@ -132,6 +133,8 @@ class NodeBuilder {
   }
 }
 
+const ZERO_BYTES32 = /^0x0{64}$/i
+
 function propertyObject(
   iris: IriScheme,
   property: SeedPropertyAttestation,
@@ -140,8 +143,9 @@ function propertyObject(
 ): RdfObject | null {
   const { easType, value } = property
   if (property.isRelation) {
+    // An unfilled reference slot (a small number, 0x…20 among them) and the all-zero bytes32 name no seed
     const seeds = (typeof value === 'string' ? [value] : Array.isArray(value) ? value : []).filter(
-      (uid) => uid !== NOT_A_SEED,
+      (uid) => !isUnfilledReference(uid) && !ZERO_BYTES32.test(uid),
     )
     if (typeof value === 'string') return seeds[0] ? iri(iris.attestation(seeds[0])) : null
     return { kind: 'list', items: seeds.map((uid) => iri(iris.attestation(uid))) }
@@ -214,10 +218,16 @@ export function stateGraph(seeds: readonly SeedAttestations[], options: StateGra
       if (!object) continue
       seed.add(local?.term ?? iris.property(property.easType, property.easName), object)
       if (property.easName === STORAGE_TRANSACTION && typeof property.value === 'string' && property.value) {
-        const transactionId = encodeURIComponent(property.value)
-        seed.add(`${ns}content`, iri(`ar://${transactionId}`))
-        if (options.contentUrl) {
-          seed.add(SCHEMA_CONTENT_URL, iri(assertIri(options.contentUrl(property.value), 'contentUrl')))
+        // An id that is already a URI (`ipfs://<cid>`, from a blob store other than Arweave) is the
+        // content IRI as it is; `contentUrl` maps Arweave transaction ids only.
+        if (HAS_SCHEME.test(property.value)) {
+          seed.add(`${ns}content`, iri(assertIri(property.value, 'storage_transaction_id')))
+        } else {
+          const transactionId = encodeURIComponent(property.value)
+          seed.add(`${ns}content`, iri(`ar://${transactionId}`))
+          if (options.contentUrl) {
+            seed.add(SCHEMA_CONTENT_URL, iri(assertIri(options.contentUrl(property.value), 'contentUrl')))
+          }
         }
       }
     }

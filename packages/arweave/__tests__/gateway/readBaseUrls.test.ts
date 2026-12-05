@@ -8,9 +8,12 @@ import {
   setResolvedSeedGatewayEndpoints,
 } from '../../src/gateway/gatewayState.js'
 import {
+  fetchArweaveRawBytesAcrossGateways,
   fetchArweaveRawTextAcrossGateways,
   getArweaveReadBaseUrls,
+  readArweaveRawAcrossGateways,
 } from '../../src/gateway/readBaseUrls.js'
+import { setArweaveContentReadTransform } from '../../src/content/arweaveContent.js'
 import type { ResolvedSeedGatewayEndpoints } from '../../src/types/gateway.js'
 import { DEFAULT_ARWEAVE_GATEWAYS } from '../../src/constants.js'
 
@@ -192,6 +195,82 @@ describe('fetchArweaveRawTextAcrossGateways', () => {
   })
 })
 
+describe('readArweaveRawAcrossGateways', () => {
+  const HUNG = 'https://hung.example'
+  const BLOCKED = 'https://blocked.example'
+  const EMPTY = 'https://empty.example'
+
+  beforeEach(() => {
+    BaseArweaveClient.setHost('https://arweave.net')
+  })
+
+  it("reports each gateway's outcome once when none serves the item", async () => {
+    setPreferredArweaveReadBaseUrls([PROXY, HUNG])
+    const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
+      const s = String(url)
+      if (s.startsWith(HUNG)) {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        })
+      }
+      if (s.startsWith(BLOCKED)) return Promise.reject(new TypeError('Failed to fetch'))
+      if (s.startsWith(EMPTY)) return Promise.resolve(new Response('', { status: 200 }))
+      return Promise.resolve(new Response('nope', { status: 404 }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { bytes, attempts } = await readArweaveRawAcrossGateways(TX, {
+      timeoutMs: 20,
+      fallbackHosts: [PROXY, 'blocked.example', 'empty.example'],
+    })
+
+    expect(bytes).toBeUndefined()
+    expect(attempts).toEqual([
+      { baseUrl: PROXY, outcome: 404 },
+      { baseUrl: HUNG, outcome: 'timeout' },
+      { baseUrl: BLOCKED, outcome: 'network' },
+      { baseUrl: EMPTY, outcome: 'empty' },
+      { baseUrl: 'https://arweave.net', outcome: 404 },
+    ])
+    const rawUrls = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.includes('/raw/'))
+    expect(rawUrls).toHaveLength(new Set(rawUrls).size)
+  })
+
+  // Batch 17 item 9: without setHost the probe moves the host, and the host tried last was the probe's pick
+  it('tries the host from before the gateway probe last, not the one the probe picked', async () => {
+    BaseArweaveClient.applyProbedReadGateway('arweave.net') // no setHost: the probe may move the host
+    resetArweaveReadGatewayForTests()
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      const s = String(url)
+      if (s === 'https://arweave.net/info') return new Response('', { status: 503 })
+      if (s.endsWith('/info')) return new Response('{}', { status: 200 })
+      if (s === `https://arweave.net/raw/${TX}`) return new Response('from arweave.net', { status: 200 })
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { bytes, attempts } = await readArweaveRawAcrossGateways(TX, { fallbackHosts: ['b.example'] })
+    expect(BaseArweaveClient.getBaseUrl()).not.toBe('https://arweave.net')
+    expect(new TextDecoder().decode(bytes)).toBe('from arweave.net')
+    expect(attempts.at(-1)).toEqual({ baseUrl: 'https://arweave.net', outcome: 200 })
+  })
+
+  it('tries the configured host when the resolved gateways leave it out', async () => {
+    BaseArweaveClient.setHost(PROXY)
+    setResolvedSeedGatewayEndpoints(
+      resolved({ activePath: 'http-proxy', arweaveHost: 'arweave.net', arweaveBaseUrl: 'https://arweave.net' }),
+    )
+    const fetchMock = vi.fn(async (url: string | URL) =>
+      String(url).startsWith(PROXY) ? new Response('from proxy', { status: 200 }) : new Response('', { status: 404 }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const { bytes, attempts } = await readArweaveRawAcrossGateways(TX)
+    expect(new TextDecoder().decode(bytes)).toBe('from proxy')
+    expect(attempts.at(-1)).toEqual({ baseUrl: PROXY, outcome: 200 })
+  })
+})
+
 describe('BaseArweaveClient.getArweaveJsApiConfig', () => {
   it('uses 443 for an https host without a port', () => {
     BaseArweaveClient.setHost('arweave.net')
@@ -242,5 +321,26 @@ describe('BaseArweaveClient.getArweaveJsApiConfig', () => {
     // Without a port, arweave web init inherits location.port — the bug this guards against.
     expect(ArweaveWeb.init({ host: 'arweave.net', protocol: 'https' }).api.config.port).toBe(43844)
     expect(ArweaveWeb.init(BaseArweaveClient.getArweaveJsApiConfig()).api.config.port).toBe(443)
+  })
+})
+
+describe('fetchArweaveRawBytesAcrossGateways', () => {
+  beforeEach(() => {
+    BaseArweaveClient.setHost('https://arweave.net')
+    setResolvedSeedGatewayEndpoints(resolved({ activePath: 'http' }))
+    setPreferredArweaveReadBaseUrls([PROXY])
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('stored', { status: 200 })))
+    setArweaveContentReadTransform(async (content) => ({ ...content, bytes: new TextEncoder().encode('opened') }))
+  })
+  afterEach(() => setArweaveContentReadTransform(undefined))
+
+  it('runs the read transform by default', async () => {
+    const bytes = await fetchArweaveRawBytesAcrossGateways(TX)
+    expect(new TextDecoder().decode(bytes)).toBe('opened')
+  })
+
+  it("returns the transaction's bytes with decode: false", async () => {
+    const bytes = await fetchArweaveRawBytesAcrossGateways(TX, { decode: false })
+    expect(new TextDecoder().decode(bytes)).toBe('stored')
   })
 })

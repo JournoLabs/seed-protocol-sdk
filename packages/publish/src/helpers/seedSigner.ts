@@ -1,6 +1,7 @@
 import type { Address, Hex, SignableMessage, SignedAuthorization, TypedData, TypedDataDefinition } from 'viem'
 import { retryNonceTooLow } from './retryNonceTooLow'
 import { ethers } from 'ethers'
+import { EthersAuthorizeUnsupportedError } from '../errors'
 
 /** Encoded calldata ready for submission (viem path). */
 export type SeedTxRequest = {
@@ -13,6 +14,11 @@ export type SeedTxRequest = {
    * is repeated. Honoured by a sender with `pinsNonceOn`.
    */
   nonceKey?: bigint
+  /**
+   * Called by a sender with `pinsNonceOn` when it knows `nonceKey` wasn't used: whatever it sent, or
+   * may have sent, went under another key, so the key's sequence can't say whether it landed.
+   */
+  onNonceKeyIgnored?: () => void
 }
 
 /**
@@ -73,6 +79,19 @@ export interface SeedTxSender {
    * the key would read as not landed.
    */
   readonly pinsNonceOn?: Address
+
+  /**
+   * Who pays this sender's gas, when it knows: `createManagedAccountTxSender` sets it from
+   * `sponsored`. `resolvePublishPayment` reports it for a wallet that sends as the ManagedAccount.
+   */
+  readonly gas?: { payer: 'sponsored' | 'user'; sponsor?: 'thirdweb' | 'paymaster' }
+
+  /**
+   * The EIP-7702 delegate this sender delegates its EOA to on a send, when it does:
+   * `createPermissionlessTxSender` sets it to the Seed delegate (ADR 0040). An undelegated EOA
+   * publishes with `multiPublish` only when its sender delegates it there.
+   */
+  readonly delegatesTo?: Address
 
   /** Submit already-encoded calldata. */
   sendTransaction(tx: SeedTxRequest): Promise<{ transactionHash: Hex }>
@@ -175,6 +194,9 @@ export function fromEthersWallet(wallet: ethers.Wallet): PublishWallet {
       )) as Hex
     },
     signAuthorization: async ({ address: delegate, chainId, nonce }) => {
+      if (typeof wallet.authorize !== 'function') {
+        throw new EthersAuthorizeUnsupportedError(address)
+      }
       const { signature } = await wallet.authorize({ address: delegate, chainId, nonce })
       return {
         address: delegate,

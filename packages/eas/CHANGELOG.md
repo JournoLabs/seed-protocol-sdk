@@ -2,11 +2,84 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
+
+- **Breaking:** `GET_IMAGE_SEEDS` is removed. It listed every attestation under `bytes32 image`, so it returned `image` properties as Image seeds. List Image seeds with `getSeedsBySchemaName('Image')`.
+- `getSeedsBySchemaName`, `getSeedsFromSchemaUids` and `getSeedsByUidsFromEas` return only seeds, attestations with `refUID` zero. A single Relation, Image, File or Html property shares its model's schema UID when its key matches the model name (an `author` property and an `Author` model under `bytes32 author`), and these reads returned those property attestations as seeds. New `SEED_REF_FILTER` and `isSeedAttestation`.
+- License offers (ADR 0039): `LICENSE_OFFER_SCHEMA_DEF`, `LICENSE_OFFER_SCHEMA_UID`, `LICENSE_OFFER_SCHEMA_NAME` and `getLicenseOffersFromEas({ versionUids, attester })`. `getItemPropertiesFromEas` and `getAttestationChangesSince` leave offers out, as they leave out bag anchors.
+- New `getPairHalvesFromEas({ schemaUids, attesters?, recipients? })`: Inclusion or Staff halves by one of `attesters` or addressed to one of `recipients`, revoked ones included, as `PairHalfAttestation` with lowercase addresses. New `decodeInclusionHalf` and `decodeStaffHalf`, which return null for data that isn't the schema's.
+- `getAttestationChangesSince` takes `halves: { schemaIds, addresses }` and then also returns attestations of those schemas by or addressed to those addresses. Every change now carries `schemaId`, `attester` and `recipient`, addresses lowercase.
+- New `INCLUSION_SCHEMA_DEF`, `INCLUSION_SCHEMA_UID` and `INCLUSION_SCHEMA_NAME` (`seedprotocol.inclusion`, `bytes32 publication,bytes32 post,bytes32 version`), and `STAFF_SCHEMA_DEF`, `STAFF_SCHEMA_UID` and `STAFF_SCHEMA_NAME` (`seedprotocol.staff`, `bytes32 publication,bytes32 identity`): the two halves of an Inclusion of a post in a publication, and of Staff naming an identity in one. Revocable, zero resolver; the UIDs are the same on every chain.
+
+### Commits
+
+#### Features
+
+- query: live Inclusion and Staff pair reads (b3501fa8)
+- publish: Inclusion and Staff schemas and half helpers (0e60532d)
+- licenseOffer schema and getLicenseOffersFromEas (a9588b28)
+
+#### Fixes
+
+- remove GET_IMAGE_SEEDS (fc756790)
+- seed reads return only attestations with refUID zero (4ebfc7f7)
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- query: a pinned Version revoked by asOf has no license (59efd547)
+
+## 0.8.3 (2026-11-23)
+
+- **Breaking:** `getSeedsBySchemaName` sets each seed's `schema.schemaNames` to the model's EAS name (`easName`), as a read by uid does. It attached the name as passed, so `getSeedsBySchemaName('Post')` gave `'Post'`.
+
+### Commits
+
+#### Fixes
+
+- query: EAS schema names, one property read, contenthash varint, viem optional peer (4c9371bb)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking:** Reads pick schemas by UID, never by an attested name (ADR 0035). Anyone can attach any name to any schema, and anyone can register a Seed definition again with a resolver; OP Sepolia already has two schemas named `image`.
+  - New `seedSchemaUid(definition)`: the UID Seed registers a definition under (zero resolver, revocable), the same on every chain. New `seedSchemaModelName(schemaUid, definition)` and `withSeedSchemaNames(seeds)`.
+  - `getSeedsBySchemaName(name)` lists attestations under `seedSchemaUid('bytes32 ' + easName(name))`. It matched schemas carrying that name, so a schema someone else named `post` was listed with Seed's. `BlogPost` and `blog_post` now list the same Seeds.
+  - `getPublishedByFromEas`, `getPublishAuthorizationFromEas` and `getDomainOwnershipFromEas` without `schemaUid` filter by the UID of their definition instead of the schema name.
+  - `getEasSchemaUidForExactDefinition` and `fetchEasModelSchemas` (and `getEasModelSchemasForNames`) find only the UID Seed registers a definition under. They took whichever schema the indexer returned first with that definition, which could be one registered with a resolver.
+  - `getSeedsFromSchemaUids` and `getSeedsByUidsFromEas` set `schema.schemaNames` to the model name the schema's definition gives (`post` for `bytes32 post`), replacing the names the indexer joins in.
+- **Breaking:** `getSchemaNamesBySchemaUids` returns, for each Seed model schema, the one name its definition gives, and leaves out other schemas. It returned every name attested onto each schema.
+- New `getEncryptionKeysFromEas({ attester, includeRevoked })` returns an account's `seedprotocol.encryptionKey` registrations, newest first (those from the same second ordered by uid, so every reader gets the same order), with the key id, suite, the three public keys, the binding signature and the keystore manifest transaction decoded (`EncryptionKeyRegistration`). It doesn't check the binding signature. New constants `ENCRYPTION_KEY_SCHEMA_DEF`, `ENCRYPTION_KEY_SCHEMA_UID` and `ENCRYPTION_KEY_SCHEMA_NAME`.
+- `getArchiveAnchorsFromEas`, `getReportedAttestationUids` and `getSeedsByUidsFromEas` ask the indexer with lower-case uids. An upper-case uid found nothing.
+
+### Commits
+
+#### Breaking
+
+- query, sdk, publish: identify schemas by definition-derived UID, not by name (63610e20)
+
+#### Features
+
+- encryption, publish: bind encryption keys to the account; make the EOA stanza opt-in (74e59a83)
+- publish: verify encryption keys on chain and revoke on rotation (2d4db080)
+- publish: register an encryption key from the user's account (f6d227d1)
+
+#### Fixes
+
+- query, rdf: QueryModels typing, unfilled references, readSeedAtTime, uid case (d122f018)
+
+## 0.8.1 (2026-11-04)
 
 - New `getReportedAttestationUids(uids)`: which uids EAS reports, uncached.
 - New `getArchiveAnchorsFromEas({ versionUid, attester })`, `arweaveTxIdToBytes32` and `bytes32ToArweaveTxId`.
 - New `ARCHIVE_ANCHOR_SCHEMA_DEF`, `ARCHIVE_ANCHOR_SCHEMA_UID` and `ARCHIVE_ANCHOR_SCHEMA_NAME`, the schema of a bag anchor (ADR 0029). `getItemPropertiesFromEas`, and so `getCanonicalItemPropertiesFromEas`, sync and Query's remote source, leave anchors out, and `getAttestationChangesSince` doesn't report them.
+
+### Commits
+
+#### Features
+
+- publish: anchorArchive, a bag on Arweave attested on its Version (a4acb5ee)
+- bag anchor schema, left out of property reads (d5773848)
+
+#### Fixes
+
+- sdk: a reproducible bag describes the record, and can wait for it (946566a9)
 
 ## 0.8.0 (2026-10-30)
 

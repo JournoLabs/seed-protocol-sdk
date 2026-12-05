@@ -11,15 +11,17 @@
     // and each table's row types sit beside it.
     "packages/sdk/src/seedSchema/*.ts": ["exports", "types"]
   },
-  // System binaries, called by archive's metadata and verifyArchive tests when installed.
-  "ignoreBinaries": ["shasum", "xmllint"],
+  // System binaries: shasum and xmllint, called by archive's metadata and verifyArchive tests when
+  // installed; anvil (Foundry), started by publish's account-abstraction stack tests; solc, run by
+  // publish's compileAcceptAllPaymaster.ts.
+  "ignoreBinaries": ["shasum", "xmllint", "anvil", "solc"],
   "workspaces": {
     ".": {
       "entry": ["scripts/**/*.{js,ts,mjs}", "vite.config.js"],
       "project": ["scripts/**/*.{js,ts,mjs}"]
     },
     "packages/archive": {
-      "entry": ["src/index.ts", "src/node/index.ts", "__tests__/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/node/index.ts", "src/seed/index.ts", "__tests__/**/*.test.ts"],
       "project": ["src/**/*.ts", "__tests__/**/*.ts"]
     },
     "packages/arweave": {
@@ -30,8 +32,24 @@
       // codegen.ts names the plugin as 'introspection'.
       "ignoreDependencies": ["@graphql-codegen/introspection"]
     },
+    "packages/licensing": {
+      "entry": ["src/index.ts", "src/catalog/cc/index.ts", "__tests__/**/*.test.ts", "scripts/*.ts"],
+      "project": ["src/**/*.ts", "__tests__/**/*.ts", "scripts/*.ts"]
+    },
+    "packages/encryption": {
+      "entry": ["src/index.ts", "__tests__/**/*.test.ts"],
+      "project": ["src/**/*.ts", "__tests__/**/*.ts"]
+    },
+    "packages/ipfs": {
+      "entry": ["src/index.ts", "__tests__/**/*.test.ts"],
+      "project": ["src/**/*.ts", "__tests__/**/*.ts"]
+    },
     "packages/rdf": {
       "entry": ["src/index.ts", "src/bin.ts", "__tests__/**/*.test.ts"],
+      "project": ["src/**/*.ts", "__tests__/**/*.ts"]
+    },
+    "packages/mcp": {
+      "entry": ["src/index.ts", "src/node.ts", "src/bin.ts", "__tests__/**/*.test.ts"],
       "project": ["src/**/*.ts", "__tests__/**/*.ts"]
     },
     "packages/bundler-core": {
@@ -79,12 +97,22 @@
       "ignore": ["__tests__/fixtures/next-app/.next*/**"]
     },
     "packages/publish": {
-      // test-utils/parse5Loaded.bun.ts is a preload in bunfig.toml.
-      "entry": ["src/index.ts", "src/thirdweb.ts", "src/**/*.test.{ts,tsx}", "test-utils/*.bun.ts"],
-      "project": ["src/**/*.{ts,tsx}", "test-utils/**/*.ts"]
+      // test-utils/parse5Loaded.bun.ts is a preload in bunfig.toml. compileAcceptAllPaymaster.ts and
+      // compileSeedDelegate.ts are run by hand to regenerate acceptAllPaymaster.ts and seedDelegate.ts.
+      "entry": [
+        "src/index.ts",
+        "src/thirdweb.ts",
+        "src/**/*.test.{ts,tsx}",
+        "test-utils/*.bun.ts",
+        "test-utils/aaStack/compileAcceptAllPaymaster.ts",
+        "test-utils/aaStack/compileSeedDelegate.ts"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "test-utils/**/*.ts"],
+      // The aaStack tests run Alto's CLI by path, not by import.
+      "ignoreDependencies": ["@pimlico/alto"]
     },
     "packages/query": {
-      "entry": ["src/index.ts", "src/index.node.ts", "src/node/index.ts", "__tests__/**/*.test.ts"],
+      "entry": ["src/index.ts", "src/index.node.ts", "src/node/index.ts", "src/ens/index.ts", "__tests__/**/*.test.ts"],
       "project": ["src/**/*.ts", "__tests__/**/*.ts"]
     },
     "packages/react": {

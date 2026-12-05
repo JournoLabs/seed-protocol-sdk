@@ -6,8 +6,8 @@
  * Usage: node scripts/build-packages.js [package-dir...]
  *
  * Packages build from each other's dist, so the order matters: bundler-core before vite and
- * next, eas, arweave and query before vite, sdk and rdf, and sdk before archive, react, publish and
- * mapping, and archive before publish. Callers wrap this in
+ * next, eas, arweave and query before vite, sdk and rdf, query and feed before mcp, and sdk before archive, react, publish and
+ * mapping, archive before publish, and publish before ipfs. Callers wrap this in
  * with-monorepo-build-lock.js (directly or through build-with-tests.js) so a concurrent
  * build cannot delete a dist mid-build.
  */
@@ -21,11 +21,17 @@ const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..')
 const BUILD_ORDER = [
   // Inlined into vite and next at build time, so it builds first.
   'bundler-core',
+  // Reads no workspace package; publish's tests read its dist.
+  'encryption',
+  // Reads no workspace package.
+  'licensing',
   'eas',
   'arweave',
   'query',
   'rdf',
   'feed',
+  // Reads query and feed.
+  'mcp',
   'feed-hyper',
   'gateway-hyper',
   'vite',
@@ -35,6 +41,8 @@ const BUILD_ORDER = [
   'archive',
   'react',
   'publish',
+  // Reads only publish's types.
+  'ipfs',
   'mapping',
 ]
 

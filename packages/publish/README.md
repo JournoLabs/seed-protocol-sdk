@@ -74,6 +74,8 @@ function App() {
 // const result = await ensureWalletThenPublish(item)  // signs data items with the wallet
 // if (result.outcome === 'started') watch(result.publish)   // the publish actor
 // if (result.outcome === 'already_publishing') ...          // this item is publishing already
+// if (result.outcome === 'parked_in_other_tab') ...         // it waits for a retry in another tab
+// if (result.outcome === 'attempt_open') ...                // an attestation of it may still land
 ```
 
 With wagmi (and RainbowKit, ConnectKit or Reown AppKit on top of it), pass the connected `WalletClient` through `fromViemWalletClient`. With Privy, pass a wallet from `useWallets()` to `fromPrivyWallet`, which switches it to the publish chain first. Neither adds a dependency: the Privy adapter takes any object with Privy's `address`, `chainId`, `switchChain` and `getEthereumProvider`.
@@ -184,7 +186,8 @@ initPublish({
 ```
 
 `resolvePublishPayment(getPublishConfig())` returns the resolved sender and payers; `estimatePublishCost`
-reports the same in `evm.userPays` / `arweave.userPays`.
+reports the same in `evm.userPays` / `arweave.userPays` (`arweave` is absent when the blob store
+doesn't use the upload API).
 
 #### Users pay for storage (Turbo)
 
@@ -291,7 +294,7 @@ Publish signs each file (image, Html, ...) as an Arweave data item and posts the
 
 `useArweaveBundler` is deprecated: `true` changes nothing, and `false` makes `initPublish` throw. The L1 path it used to select, an Arweave transaction the upload API reimbursed, has been removed along with the `signArweaveTransactions` and `arweaveJwk` options.
 
-**Size limits:** a publish whose uploads add up to more than `maxUploadBytes` (default 100 MiB) fails with `UploadTooLargeError` before reading any file. Over `confirmUploadAboveBytes` (default 25 MiB) it fails with `UploadNeedsConfirmError` until it is given `confirmUpload: true`. Both errors carry an `estimate` with the size, upload time and memory, and `estimatePublishCost` returns the same in `upload`. A browser publish holds about 7 copies of its upload bytes in memory. See [docs/PUBLISH_MEMORY.md](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/PUBLISH_MEMORY.md) for the measurements and an example confirm. A publish that won't fit in one transaction fails with `ManagedAccountPublishError` code `PUBLISH_TOO_LARGE` before anything is sent: over 120,000 bytes of calldata, or over `maxPublishGas` (default 16,000,000).
+**Size limits:** a publish whose uploads add up to more than `maxUploadBytes` (default 100 MiB) fails with `UploadTooLargeError` before reading any file. Over `confirmUploadAboveBytes` (default 25 MiB) it fails with `UploadNeedsConfirmError` until it is given `confirmUpload: true`. Both errors carry an `estimate` with the size, upload time and memory, and `estimatePublishCost` returns the same in `upload`. A browser publish holds about 7 copies of its upload bytes in memory. See [docs/PUBLISH_MEMORY.md](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/PUBLISH_MEMORY.md) for the measurements and an example confirm. A publish through the publish contract that won't fit in one transaction goes out in several, in the same publish: no transaction is over 120,000 bytes of calldata or over `maxPublishGas` (default 16,000,000) and the block gas limit, by the gas estimate with 30% headroom. One item, or one cycle of references, too large for a transaction on its own fails with `ManagedAccountPublishError` code `PUBLISH_TOO_LARGE` before anything is uploaded. `checking` sizes the payload with a placeholder for each upload's Arweave id and sets `expectedPublishTransactions` in the publish's context. See [docs/PUBLISHING.md](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/PUBLISHING.md#publish-flow-recommended).
 
 Provide a data item signer at publish time via `PublishManager.createPublish` options:
 
@@ -333,6 +336,7 @@ Local publish runs are stored in SQLite (`publish_processes`). Useful exports fr
 | Clear finished runs for one seed only | `clearCompletedPublishProcessesForSeed(seedLocalId)` |
 | Remove one run by row id | `deletePublishProcessById(id)` |
 | Remove many runs by row ids | `deletePublishProcessesByIds(ids)` |
+| Which tab runs an `in_progress` run: this one, another, or none | `publishLockHolder(seedLocalId)` resolves `'here'`, `'other-tab'` or `'none'` ([Multiple tabs](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/MULTI_TAB.md)) |
 | Wipe **all** history for a seed (including in-progress) | `deletePublishProcessesForSeed(seedLocalId)` — deletes every row for that seed, not a single run |
 
 ```ts
@@ -360,6 +364,8 @@ With **`useModularExecutor`**, two Thirdweb in-app wallets share one login:
 
 - **Managed wallet** (`getManagedAccountWallet`, EIP-4337): the user's **ManagedAccount** smart account, created by the ManagedAccount factory with the user's in-app EOA as admin. It is the attester, and it publishes.
 - **Modular wallet** (`getModularAccountWallet`): that same in-app EOA. It signs DataItems and sends the few **admin-only** transactions, such as `installSeedExecutor`. `thirdweb.modularWalletMode` picks EIP-7702 through Thirdweb (default; gas-sponsored unless `thirdweb.sponsorGas` is `false`) or a plain funded EOA (`'EOA'`); the address is the same either way.
+
+Both wallets offer the sign-in options in `thirdweb.authOptions` (thirdweb's `InAppWalletAuth[]`), in the order the connect modal shows them; the default is `['farcaster', 'email', 'passkey', 'phone']`. An in-app wallet belongs to the login that created it, so removing an option locks out returning users who signed in with it and never linked another login.
 
 **Publishing.** `createAttestations` sends interactive `multiPublish` as a **UserOp from the managed smart account**, calling the account itself (`execute(account, multiPublish)`). The Seed extension accepts that self-call; direct calls from session keys or other non-admins revert with `Unauthorized`. Before the first publish, `ensureModularPublishBootstrap`:
 

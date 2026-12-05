@@ -20,6 +20,51 @@ A publish runs in the tab that started it, which holds `seed:publish:<seedLocalI
 restores in-progress publishes, it skips any whose lock another tab holds, and
 `PublishManager.createPublish` resolves `undefined` for a seed publishing elsewhere.
 
+Every tab sees the same `in_progress` rows in `publish_processes`. `publishLockHolder(seedLocalId)`
+from `@seedprotocol/publish` reads the lock to say which tab runs one: `'here'`, `'other-tab'` or
+`'none'`. Without Web Locks (Bun, old browsers) every tab runs its own publishes, and the answer is
+`'here'`. Node has Web Locks for one process, so there it answers as in a browser, for that process's
+publishes.
+
+When a tab closes partway through a publish, an open tab takes it over
+([ADR 0038](adr/0038-an-open-tab-takes-over-a-closed-tabs-publish.md)). Each tab queues a request for
+the lock of every in-progress publish another tab runs: the ones it finds when it restores at load,
+and the ones it hears about from the `publish-lock-taken` message a tab posts when it starts or takes
+over a publish. The browser frees the lock when the tab holding it closes and grants it to the first
+tab in the queue, which resumes the publish from its saved row as a reload would. A publish that
+reaches attestation there uses that tab's wallet, so a wallet that asks to confirm each transaction
+asks in that tab, which may be in the background. When a publish ends normally, each queued tab is
+granted the lock in turn, finds no in-progress row, and lets it go. With `multiTab: 'off'` there is no
+message channel, so a tab only takes over the publishes it found at load.
+
+A tab resumes a publish, at a takeover or at load, only when its publish wallet publishes as the
+address the publish runs as: the row's `context.address` is the wallet's `publisherAddress`, its
+sender's or signer's address, or one of its `ownedAddresses`. A tab with another wallet, or none, lets the lock go to the next tab in
+the queue and leaves the row `in_progress`; `publishLockHolder` answers `'none'` while no tab runs it.
+When that tab's wallet changes to one that publishes as the publish's address, it queues again and takes
+the publish over. A page that restores before its wallet reconnects resumes its publishes once the
+wallet registers.
+
+The same holds while a publish runs. When it is about to attest with the registered wallet and that
+wallet no longer publishes as its address (the host registered another account without calling
+`stopAll`, or cleared the wallet), or a retry finds no wallet, nothing is sent: the run stops, its row
+stays `in_progress` at the attestation step, and its lock goes. Whichever tab's wallet publishes as that
+address takes it over, this tab included once its wallet changes back, and reconciles before it sends.
+A wallet the host passed to `createPublish` or `retryAttestations` itself is used as given. Without Web
+Locks there is no one to hand the publish to, so the run waits in place until the wallet changes.
+
+`PublishManager.stopAll()` (called on wallet disconnect and by `endPublishSession`) also lets this
+tab's locks go and leaves the rows `in_progress`, so another open tab takes those publishes over too.
+It stops this tab's waits for other tabs' locks; the next change of its wallet's addresses queues it
+again for those publishes and for the ones it stopped, each taken only with the matching wallet.
+A publish stopped with `stopPublish` is marked `interrupted` before its lock goes, so no tab resumes
+it.
+
+The holder can change without the row changing. `onPublishLockHolderChange(listener)` calls back with
+a seed whose holder may have changed, so the listener can read `publishLockHolder` again: when this
+tab takes or lets go of a lock, when a lock it queued for is granted, and when another tab says it
+took one. `useItemPublishStatus` re-reads `heldBy` on it.
+
 That lock names one seed, and an attestation transaction can cover several. The open rows in
 `publish_attempts` cover the rest: they are in the shared database, and the check and the insert are
 one transaction, so a tab publishing a related item alone fails with `AttestationAttemptOpenError`

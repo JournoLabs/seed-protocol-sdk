@@ -174,28 +174,6 @@ export const GET_FILES_METADATA = graphql(/* GraphQL */ `
   }
 `) as TypedDocumentNode<{ filesMetadata: Attestation[] }>
 
-export const GET_IMAGE_SEEDS = graphql(/* GraphQL */ `
-  query GetImageSeeds($where: AttestationWhereInput!) {
-    imageSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {
-      id
-      decodedDataJson
-      attester
-      schema {
-        schemaNames {
-          name
-        }
-      }
-      refUID
-      revoked
-      schemaId
-      txid
-      timeCreated
-      time
-      isOffchain
-    }
-  }
-`) as TypedDocumentNode<{ imageSeeds: Attestation[] }>
-
 export const GET_IMAGE_VERSIONS = graphql(/* GraphQL */ `
   query GetImageVersions($where: AttestationWhereInput!) {
     imageVersions: attestations(
@@ -215,8 +193,37 @@ export const GET_ATTESTATION_CHANGES = graphql(/* GraphQL */ `
       refUID
       timeCreated
       revocationTime
+      schemaId
+      attester
+      recipient
     }
   }
 `) as TypedDocumentNode<{
-  changes: Array<Pick<Attestation, 'id' | 'refUID' | 'timeCreated' | 'revocationTime'>>
+  changes: Array<
+    Pick<Attestation, 'id' | 'refUID' | 'timeCreated' | 'revocationTime' | 'schemaId' | 'attester' | 'recipient'>
+  >
+}>
+
+/** Halves of a pair schema (Inclusion, Staff), revoked ones included: see getPairHalvesFromEas. */
+export const GET_PAIR_HALVES = graphql(/* GraphQL */ `
+  query GetPairHalves($where: AttestationWhereInput!) {
+    halves: attestations(where: $where, orderBy: [{ timeCreated: desc }]) {
+      id
+      schemaId
+      attester
+      recipient
+      refUID
+      decodedDataJson
+      timeCreated
+      revoked
+      revocationTime
+    }
+  }
+`) as TypedDocumentNode<{
+  halves: Array<
+    Pick<
+      Attestation,
+      'id' | 'schemaId' | 'attester' | 'recipient' | 'refUID' | 'decodedDataJson' | 'timeCreated' | 'revoked' | 'revocationTime'
+    >
+  >
 }>

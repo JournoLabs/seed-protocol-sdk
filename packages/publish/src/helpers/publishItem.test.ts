@@ -12,8 +12,15 @@ mock.module('./ensureWalletThenPublish', () => ({
   ensureWalletThenPublish: (...args: unknown[]) => ensureMock(...args),
 }))
 
+const realSdk = await import('@seedprotocol/sdk')
+let recordedParts = 0
+mock.module('@seedprotocol/sdk', () => ({
+  ...realSdk,
+  countRecordedPublishParts: async (_runIds: string[]) => recordedParts,
+}))
+
 const { publishItem, waitForPublishActor } = await import('./publishItem')
-const { Item } = await import('@seedprotocol/sdk')
+const { Item } = realSdk
 
 /** Stand-in publish actor: starts in `running`, moves on `finish` to the given state. */
 function fakePublishActor(endState: string, context: Record<string, unknown> = {}, final = true) {
@@ -26,6 +33,7 @@ function fakePublishActor(endState: string, context: Record<string, unknown> = {
       failure: { type: 'final' },
       stopping: { type: 'final' },
       attestationFailureRecoverable: final ? { type: 'final' } : {},
+      attestationOutcomeUnknown: {},
     },
   })
   const actor = createActor(machine)
@@ -79,6 +87,15 @@ describe('waitForPublishActor', () => {
     await expect(done).rejects.toBe(error)
   })
 
+  test('rejects with PublishWalletMissingError itself when checking finds no wallet', async () => {
+    const { PublishWalletMissingError } = await import('../errors')
+    const error = new PublishWalletMissingError()
+    const actor = fakePublishActor('failure', { error, errorStep: 'checking' })
+    const done = waitForPublishActor(actor, 'seed-1')
+    actor.send({ type: 'finish' })
+    await expect(done).rejects.toBe(error)
+  })
+
   test('rejects, pointing at retryAttestations, when attestation waits for a retry', async () => {
     const actor = fakePublishActor('attestationFailureRecoverable', { error: { message: 'nonce too low' } }, false)
     const done = waitForPublishActor(actor, 'seed-1')
@@ -102,6 +119,47 @@ describe('waitForPublishActor', () => {
     actor.stop()
   })
 
+  // Batch 18 item 4: the messages read as if nothing had been published
+  describe('a split publish that failed after some parts landed', () => {
+    const run = { publishRunId: 'run-1', expectedPublishTransactions: 3 }
+    const failWith = async (state: string, context: Record<string, unknown>) => {
+      const actor = fakePublishActor(state, { ...run, ...context }, false)
+      const done = waitForPublishActor(actor, 'seed-1')
+      actor.send({ type: 'finish' })
+      return ((await done.catch((e: unknown) => e)) as Error).message
+    }
+    afterEach(() => {
+      recordedParts = 0
+    })
+
+    test('says how many parts are on chain in a failure, a recoverable failure and an unknown outcome', async () => {
+      recordedParts = 2
+      expect(await failWith('failure', { error: new Error('gas'), errorStep: 'sendingAttestations' })).toContain(
+        'Publish of seed-1 failed at sendingAttestations: gas. 2 of 3 parts are on chain.',
+      )
+      expect(await failWith('attestationFailureRecoverable', { error: { message: 'nonce too low' } })).toContain(
+        '2 of 3 parts are on chain.',
+      )
+      expect(await failWith('attestationOutcomeUnknown', { error: { message: 'unknown' } })).toContain(
+        '2 of 3 parts are on chain.',
+      )
+    })
+
+    test('names no total when the run has no estimate', async () => {
+      recordedParts = 1
+      const message = await failWith('attestationFailureRecoverable', {
+        error: { message: 'boom' },
+        expectedPublishTransactions: undefined,
+      })
+      expect(message).toContain('1 part is on chain.')
+    })
+
+    test('adds nothing when no part is recorded', async () => {
+      recordedParts = 0
+      expect(await failWith('attestationFailureRecoverable', { error: { message: 'boom' } })).not.toContain('on chain')
+    })
+  })
+
   test('rejects when the publish is stopped', async () => {
     const actor = fakePublishActor('stopping')
     const done = waitForPublishActor(actor, 'seed-1')
@@ -122,9 +180,11 @@ describe('publishItem', () => {
     expect(ensureMock).toHaveBeenCalledWith(item, { publishMode: 'new_version' })
   })
 
-  test('rejects when no wallet is connected', async () => {
+  // Batch 16 item 10
+  test('rejects with PublishWalletMissingError when no wallet is connected', async () => {
+    const { PublishWalletMissingError } = await import('../errors')
     ensureResult = { outcome: 'no_wallet' }
-    await expect(publishItem(item)).rejects.toThrow('No publish wallet is connected.')
+    await expect(publishItem(item)).rejects.toBeInstanceOf(PublishWalletMissingError)
   })
 
   test('rejects with the managed-account error', async () => {
@@ -153,5 +213,17 @@ describe('publishItem', () => {
   test('rejects when the seed is already publishing', async () => {
     ensureResult = { outcome: 'already_publishing' }
     await expect(publishItem(item)).rejects.toThrow('already publishing in this tab or another')
+  })
+
+  test('parked_in_other_tab throws a message sending the author to the other tab to retry', async () => {
+    ensureResult = { outcome: 'parked_in_other_tab' }
+    await expect(publishItem(item)).rejects.toThrow(
+      'Publish of seed-1 did not start: it is parked after a failed attestation in another tab of this app. Retry it there.',
+    )
+  })
+
+  test('attempt_open throws a message naming retryAttestations', async () => {
+    ensureResult = { outcome: 'attempt_open' }
+    await expect(publishItem(item)).rejects.toThrow("PublishManager.retryAttestations('seed-1')")
   })
 })

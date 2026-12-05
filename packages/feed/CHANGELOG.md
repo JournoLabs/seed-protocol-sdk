@@ -2,9 +2,59 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
+
+- `itemMarkdown` collapses whitespace in the title it writes after the front matter, so a title with a newline stays on the `# ` heading line.
+- `itemMarkdown` lists a single `author` or `Author` Relation under `authors`, as it does an `authors` array.
+- `llmsTxt` percent-encodes spaces and parentheses in link URLs so the Markdown link stays whole.
+- A storage id with a scheme (`ipfs://<cid>`, written by `ipfsBlobStore`) links through an IPFS gateway as `<gateway>/ipfs/<cid>` and is its own `guid`; `FEED_IPFS_GATEWAY` sets the gateway (default `https://ipfs.io`). The item's link was `https://<gateway>/raw/ipfs://<cid>` and its `guid` `ar://ipfs://<cid>`. `loadFeedConfig()` returns `ipfsGateway`. An id with another scheme keeps the attestation link.
+- Re-exports `ResolveMediaRefReason` from `@seedprotocol/arweave`; `ResolveMediaRefResult.reason` is that union rather than `string`.
+
+### Commits
+
+#### Fixes
+
+- sdk, archive: read an ipfs:// storage id through its blob source in Html and archives (ad55a785)
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- arweave, rdf: read an ipfs:// storage id as a URI, not an Arweave id (cbf027bf)
+- one-line item title, single author Relation, encoded llms.txt link URLs (6e7308d3)
+
+#### Other
+
+- CHANGELOG corrections for 0.8.3, ResolveMediaRefReason, released-section check (22cc5e1d)
+
+## 0.8.3 (2026-11-23)
+
+- Depends on `image-size` `^2.1.0` (was `^1.1.1`). Versions up to 2.0.2 loop forever on a crafted ICNS file; a feed reads the first 8 KB of each Arweave image to size it.
+- `itemMarkdown(record, { url, license })` renders a record as Markdown for agents: YAML front matter with its title, seed UID, version UID, attester, schema, creation time, authors, summary, URL and licence, then the body converted from HTML. `htmlToMarkdown` is the converter on its own: it drops scripts and styles, keeps tables as HTML and replaces `data:` images with their alt text. New dependency: `turndown`.
+- `llmsTxt` writes an `llms.txt` index of a publication, and `llmsTxtItemLinks` turns records into its links. See `docs/AGENT_READABLE.md`.
+
+### Commits
+
+#### Features
+
+- rdf: Markdown, llms.txt and JSON-LD script for agent-readable pages (7a4288ac)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking:** `parseRssString`'s `authorList` and `creatorList` hold names as strings, each once. An Atom `<author>` was the parser's element object (`{ name: ['Mira Chen'] }`), and a name repeated in another case or spacing was listed twice. Names match as @seedprotocol/mapping's lookups do (whitespace collapsed, case-folded), and the first spelling is kept.
+- An Atom entry always gets a valid `<updated>`, which RFC 4287 requires. An item's `updated` that is empty, isn't a date, or is a number falls back to its published time, then to the time the feed is built. `''` left the element out, `'garbage'` was written as is, and `0` threw from feedsmith.
+
+### Commits
+
+#### Breaking
+
+- mapping: single-relation lookups, renderLookup in every layout, Atom updated (1f31bff2)
+
+## 0.8.1 (2026-11-04)
 
 - `parseRssString` adds `creatorList` and `authorList` to an item, keeping a repeated `dc:creator` or `author` that `creator` and `author` collapse to the first.
+
+### Commits
+
+#### Features
+
+- mapping: a repeated dc:creator or author stays a list (0bcb9bee)
 
 ## 0.8.0 (2026-10-30)
 

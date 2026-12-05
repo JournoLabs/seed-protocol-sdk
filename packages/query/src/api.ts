@@ -1,11 +1,12 @@
-import { keepAttestationsFromRefAttester } from '@seedprotocol/eas'
+import { easName, keepAttestationsFromRefAttester } from '@seedprotocol/eas'
 import { initializeQueryPlatform } from './bootstrap.js'
 import {
   assembleSeedRecords,
   assembleSeedsWithDependencies,
+  rehydrateUnreadStorage,
   type SeedDependencies,
 } from './assembleSeeds.js'
-import { assembleSeedChangelog } from './assembleChangelog.js'
+import { assembleSeedChangelogs } from './assembleChangelog.js'
 import {
   buildAssembleOptionsKey,
   getQueryCacheManager,
@@ -185,6 +186,16 @@ async function refreshCollection(
       : { records: [], dependencies: new Map<string, SeedDependencies>() } satisfies Assembled
   const freshBySeedUid = new Map(fresh.records.map((record) => [record.seedUid, record]))
 
+  // Cached seeds kept as they are, but a body no gateway had when cached is read again.
+  await Promise.all(
+    listed.map(async (seed) => {
+      const kept = cachedBySeedUid.get(seed.id)
+      if (!kept || changed.has(seed.id) || freshBySeedUid.has(seed.id)) return
+      const reread = await rehydrateUnreadStorage(kept, dataSource)
+      if (!sameUnreadStorage(reread, kept)) cachedBySeedUid.set(seed.id, reread)
+    }),
+  )
+
   // In list order. A changed seed that no longer assembles (every version revoked) drops out,
   // as do cached seeds no longer listed (revoked, or pushed past `limit`).
   const items: SeedRecord[] = []
@@ -263,12 +274,14 @@ export function normalizeAttesters(attesters: readonly string[]): string[] | nul
  * Version from its attester, or whose Versions were all revoked, is left out; `limit` and `skip`
  * count listed Seeds, so a page can come back shorter than `limit`, even empty, with more after
  * it. `listed` is the number of Seeds listed for the page: page on (`skip += limit`) while it
- * equals `limit`.
+ * equals `limit`. `name` is the model name in any form (`BlogPost`, `blog_post`); records, cache keys
+ * and the listing use its EAS name (`blog_post`), as a read by uid does.
  */
 export async function queryBySchema(
-  schemaName: string,
+  name: string,
   options?: QueryBySchemaOptions,
 ): Promise<QueryBySchemaResult> {
+  const schemaName = easName(name)
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
   const limit = options?.limit ?? 100
   const skip = options?.skip ?? 0
@@ -366,16 +379,31 @@ async function getUnchangedCachedItems(
       await cache.clearItem(seedUid, cached.optionsKey)
       continue
     }
-    if (checkWindowAged(cached, startedAt)) {
-      await cache.setItem({
+    // A body no gateway had when the record was cached is read again; EAS can't say it arrived.
+    const record = await rehydrateUnreadStorage(cached.record, dataSource)
+    const bodiesRead = !sameUnreadStorage(record, cached.record)
+    if (bodiesRead || checkWindowAged(cached, startedAt)) {
+      const stored = await cache.setItem({
         ...cached,
-        checkedAt: checkedAtFor(startedAt),
-        seenChangeKeys: found.seenChangeKeys.get(seedUid) ?? [],
+        record,
+        ...(checkWindowAged(cached, startedAt) && {
+          checkedAt: checkedAtFor(startedAt),
+          seenChangeKeys: found.seenChangeKeys.get(seedUid) ?? [],
+        }),
       })
+      hits.set(seedUid, stored?.record ?? record)
+      continue
     }
     hits.set(seedUid, cached.record)
   }
   return hits
+}
+
+/** Whether a re-read left the same bodies unread (so there's nothing new to cache). */
+function sameUnreadStorage(a: SeedRecord, b: SeedRecord): boolean {
+  const x = a.unreadStorage ?? []
+  const y = b.unreadStorage ?? []
+  return x.length === y.length && x.every((name, i) => name === y[i])
 }
 
 async function getUnchangedCachedItem(
@@ -465,11 +493,12 @@ export async function getSeed(
   let dependencies: SeedDependencies = { refUIDs: [trimmed], ids: [trimmed] }
 
   const pin = pinOf(options)
-  const assembleData = async (): Promise<SeedRecord | null> => {
+  const assembleData = async (properties?: readonly AttestationLike[]): Promise<SeedRecord | null> => {
     const assembled = await assembleSeedRecords([seed], options, dataSource, {
       schemaName,
       versions,
       pins: pin && new Map([[trimmed, pin]]),
+      properties,
     })
     const record = assembled.records[0]
     if (record) dependencies = assembled.dependencies.get(record.seedUid) ?? dependencies
@@ -479,14 +508,12 @@ export async function getSeed(
   if (!wantsChangelog(include)) {
     result = await assembleData()
   } else {
-    const { latestVersionUid, changelog } = await assembleSeedChangelog(
-      trimmed,
-      options,
-      dataSource,
-    )
+    // From the seed and versions already read; the data reuses the changelog's properties.
+    const { changelogs, properties } = await assembleSeedChangelogs([seed], versions, options, dataSource)
+    const { latestVersionUid, versionUids, changelog } = changelogs.get(trimmed)!
 
     if (wantsData(include)) {
-      const record = await assembleData()
+      const record = await assembleData(properties)
       result = record ? { ...record, changelog } : null
     } else {
       result = {
@@ -500,8 +527,8 @@ export async function getSeed(
       }
       if (latestVersionUid) dependencies.refUIDs.push(latestVersionUid)
     }
-    // Property changes on any version in the changelog change it.
-    for (const entry of changelog) dependencies.refUIDs.push(entry.versionUid)
+    // Property changes on any version of the seed change it, including versions `since` filtered out.
+    dependencies.refUIDs.push(...versionUids)
     dependencies = {
       refUIDs: [...new Set(dependencies.refUIDs)],
       ids: dependencies.ids,
@@ -538,7 +565,7 @@ export async function getSeed(
 export async function getSeeds(
   seedUids: readonly string[],
   options?: GetSeedsOptions,
-): Promise<Map<string, SeedRecord>> {
+): Promise<Map<string, GetSeedResult>> {
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
 
   // Read lowercase (EAS indexes UIDs lowercase and matches them case-sensitively); keyed as given.
@@ -561,7 +588,8 @@ export async function getSeeds(
 
   const mode = normalizeSourceMode(options?.source)
   const resolved = resolveQuerySource(mode)
-  const found = new Map<string, SeedRecord>()
+  const found = new Map<string, GetSeedResult>()
+  const include = options?.include ?? 'data'
 
   /** Reads `uids` from `dataSource` into `found`; returns the ones whose seed it doesn't have. */
   const readFrom = async (
@@ -597,20 +625,32 @@ export async function getSeeds(
       .map((uid) => seedByUid.get(uid))
       .filter((seed): seed is AttestationLike => !!seed?.schema?.schemaNames?.[0]?.name)
 
-    const assembled = await assembleSeedRecords(toAssemble, options, dataSource, {
-      versions,
-      pins,
-    })
-    for (const record of assembled.records) {
-      let result: SeedRecord = record
+    const read = wantsChangelog(include)
+      ? await assembleSeedChangelogs(toAssemble, versions, options, dataSource)
+      : undefined
+    const changelogs = read?.changelogs
+    // With a changelog, the data comes from the properties it read.
+    const assembled = wantsData(include)
+      ? await assembleSeedRecords(toAssemble, options, dataSource, { versions, pins, properties: read?.properties })
+      : changelogOnlyRecords(toAssemble, changelogs!)
+    for (const assembledRecord of assembled.records) {
+      const key = assembledRecord.seedUid.toLowerCase()
+      const changes = changelogs?.get(key)
+      const record: GetSeedResult = changes ? { ...assembledRecord, changelog: changes.changelog } : assembledRecord
+      let dependencies = assembled.dependencies.get(assembledRecord.seedUid) ?? {
+        refUIDs: [assembledRecord.seedUid],
+        ids: [assembledRecord.seedUid],
+      }
+      if (changes) {
+        // Property changes on any version of the seed change its changelog.
+        dependencies = { refUIDs: [...new Set([...dependencies.refUIDs, ...changes.versionUids])], ids: dependencies.ids }
+      }
+      let result: GetSeedResult = record
       if (useCache) {
         const stored = await getQueryCacheManager().setItem({
           record,
-          optionsKey: optionsKeyFor(record.seedUid.toLowerCase()),
-          dependencies: assembled.dependencies.get(record.seedUid) ?? {
-            refUIDs: [record.seedUid],
-            ids: [record.seedUid],
-          },
+          optionsKey: optionsKeyFor(key),
+          dependencies,
           checkedAt: checkedAtFor(startedAt),
           seenChangeKeys: [],
           lastUpdated: startedAt,
@@ -618,7 +658,7 @@ export async function getSeeds(
         // The cached record (frozen outside production), so a fresh result behaves like a cache hit.
         if (stored) result = stored.record
       }
-      found.set(record.seedUid.toLowerCase(), result)
+      found.set(key, result)
     }
     return missing
   }
@@ -635,6 +675,32 @@ export async function getSeeds(
     if (record) result.set(given, record)
   }
   return result
+}
+
+/**
+ * `getSeed`'s `include: 'changelog'` record for each seed with a live Version: no `data`, and the
+ * newest live Version as `versionUid`. A seed whose Versions are all revoked is left out.
+ */
+function changelogOnlyRecords(
+  seeds: readonly AttestationLike[],
+  changelogs: ReadonlyMap<string, { latestVersionUid: string }>,
+): { records: SeedRecord[]; dependencies: Map<string, SeedDependencies> } {
+  const records: SeedRecord[] = []
+  const dependencies = new Map<string, SeedDependencies>()
+  for (const seed of seeds) {
+    const latestVersionUid = changelogs.get(seed.id.toLowerCase())?.latestVersionUid
+    if (!latestVersionUid) continue
+    records.push({
+      seedUid: seed.id,
+      schemaName: seed.schema!.schemaNames![0]!.name,
+      attester: seed.attester,
+      timeCreated: seed.timeCreated,
+      versionUid: latestVersionUid,
+      data: {},
+    } as SeedRecord)
+    dependencies.set(seed.id, { refUIDs: [seed.id, latestVersionUid], ids: [seed.id] })
+  }
+  return { records, dependencies }
 }
 
 /** Options for getSeedAttestations. */
@@ -745,11 +811,12 @@ export async function getSeedAttestations(
  * No collection cache; may write-through to item cache when remote.
  */
 export async function queryBySchemaForMonth(
-  schemaName: string,
+  name: string,
   year: number,
   month: number,
   options?: AssembleOptions,
 ): Promise<SeedRecord[]> {
+  const schemaName = easName(name)
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
   const mode = normalizeSourceMode(options?.source)
   const resolved = resolveQuerySource(mode)

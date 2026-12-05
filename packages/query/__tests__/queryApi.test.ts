@@ -39,6 +39,8 @@ import {
   buildAssembleOptionsKey,
 } from '../src/cache/index'
 import type { AttestationLike } from '../src/types'
+import { BaseArweaveClient, resetGatewayCircuitBreakerForTests } from '@seedprotocol/arweave'
+import { resetArweaveBodyCache } from '../src/hydrateArweaveRichText'
 
 function propDecoded(name: string, value: string, type = 'string') {
   return JSON.stringify([{ value: { name, value, type } }])
@@ -349,6 +351,55 @@ describe('queryBySchema / getSeed caching', () => {
     expect(mockGetItemPropertiesFromEas).toHaveBeenCalledTimes(1)
   })
 
+  it('reads a listed body again from the collection cache when no gateway had it', async () => {
+    BaseArweaveClient.setHost('arweave.net')
+    resetArweaveBodyCache()
+    resetGatewayCircuitBreakerForTests()
+    const bodyUrl = `https://arweave.net/raw/${'t'.repeat(43)}`
+    mockAssembledPost('0xseed1', '0xver1', 'Listed', 100)
+    mockGetItemPropertiesFromEas.mockResolvedValue([
+      {
+        id: '0xprop1',
+        decodedDataJson: propDecoded('html', bodyUrl),
+        refUID: '0xver1',
+        schemaId: '0xhtmlSchema',
+        timeCreated: 120,
+      },
+    ])
+    let gatewaysHaveIt = false
+    const fetchMock = vi.fn(async () =>
+      gatewaysHaveIt
+        ? {
+            ok: true,
+            status: 200,
+            headers: { get: () => 'text/html; charset=utf-8' },
+            arrayBuffer: async () => new TextEncoder().encode('<p>body</p>').buffer,
+          }
+        : { ok: false, status: 404, headers: { get: () => '' } },
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const opts = { limit: 10 }
+      const unread = await queryBySchema('post', opts)
+      expect(unread.items[0]!.data.html).toBe(bodyUrl)
+      expect(unread.items[0]!.unreadStorage).toEqual(['html'])
+
+      gatewaysHaveIt = true
+      const read = await queryBySchema('post', opts)
+      expect(mockGetItemPropertiesFromEas).toHaveBeenCalledTimes(1)
+      expect(read.items[0]!.data.html).toBe('<p>body</p>')
+      expect(read.items[0]!.unreadStorage).toBeUndefined()
+      expect(read.etag).not.toBe(unread.etag)
+
+      fetchMock.mockClear()
+      const again = await queryBySchema('post', opts)
+      expect(again.items[0]!.data.html).toBe('<p>body</p>')
+      expect(fetchMock).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('a warm read sends the change check alongside the seed list', async () => {
     mockAssembledPost('0xseed1', '0xver1', 'Cached', 100)
     await queryBySchema('post', uncachedOpts)
@@ -557,6 +608,41 @@ describe('queryBySchema / getSeed caching', () => {
       await getQueryCacheManager().clearCollection('post')
       await queryBySchema('post', opts)
       expect(mockGetSeedsBySchemaName).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe('schema name as given', () => {
+    // The listing attaches the name it was asked for, as getSeedsBySchemaName does.
+    const listAsNamed = () => {
+      const listed = mockGetSeedsBySchemaName.getMockImplementation()
+      mockGetSeedsBySchemaName.mockImplementation(async (name: string, ...rest: unknown[]) =>
+        ((await listed!(name, ...rest)) as AttestationLike[]).map((seed) => ({
+          ...seed,
+          schema: { schemaNames: [{ name }] },
+        })),
+      )
+    }
+
+    it('lists and caches under the EAS name, so a later getSeed agrees', async () => {
+      mockAssembledPost('0xseed1', '0xver1', 'Named', 100)
+      listAsNamed()
+
+      const listed = await queryBySchema('Post', uncachedOpts)
+      expect(listed.items.map((r) => r.schemaName)).toEqual(['post'])
+      expect(mockGetSeedsBySchemaName.mock.calls[0]![0]).toBe('post')
+      const cached = await getSeed('0xseed1', { relations: 'expand', hydrateStorage: false })
+      expect(cached?.schemaName).toBe('post')
+    })
+
+    it('clearCollection takes the name in any form', async () => {
+      mockAssembledPost('0xseed1', '0xver1', 'Named', 100)
+      await queryBySchema('Post', uncachedOpts)
+      await getQueryCacheManager().clearCollection('post')
+      expect(await getQueryCacheManager().getCollection('Post', optionsKey)).toBeNull()
+
+      await queryBySchema('post', uncachedOpts)
+      await getQueryCacheManager().clearCollection('Post')
+      expect(await getQueryCacheManager().getCollection('post', optionsKey)).toBeNull()
     })
   })
 

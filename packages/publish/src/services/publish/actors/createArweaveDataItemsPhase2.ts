@@ -1,9 +1,9 @@
+import { getPublishConfig } from '~/config'
 import type { GetPublishUploadDataOptions } from '../helpers/getPublishUploadData'
 import { fromPromise } from 'xstate'
 import type { PublishMachineContext } from '../../../types'
 import { getPublishUploadData } from '../helpers/getPublishUploadData'
-import { getPublishConfig } from '~/config'
-import { signBundlerUploadDataList, type CreateArweaveDataItemsResult } from './createArweaveDataItems'
+import { prepareUploads, type CreateArweaveDataItemsResult } from './createArweaveDataItems'
 
 type PublishInput = { input: { context: PublishMachineContext; event: unknown } }
 
@@ -18,6 +18,9 @@ export async function executeCreateArweaveDataItemsPhase2(
   const { item } = context
 
   const uploadDataOpts: GetPublishUploadDataOptions = {}
+  // From the config, not the context: a restored publish record holds no functions.
+  const encryptUpload = getPublishConfig().encryptPrivateUpload
+  if (encryptUpload) uploadDataOpts.encryptUpload = encryptUpload
   if (context.arweaveUploadTags?.length) {
     uploadDataOpts.arweaveUploadTags = context.arweaveUploadTags
   }
@@ -31,10 +34,6 @@ export async function executeCreateArweaveDataItemsPhase2(
     Object.keys(uploadDataOpts).length ? uploadDataOpts : undefined,
   )
 
-  const config = getPublishConfig()
-  const signDataItems = context.signDataItems ?? config.signDataItems
-  const dataItemSigner = context.dataItemSigner ?? config.dataItemSigner
-
   if (uploadDataList.length === 0) {
     return {
       arweaveTransactions: [],
@@ -44,7 +43,7 @@ export async function executeCreateArweaveDataItemsPhase2(
     }
   }
 
-  return signBundlerUploadDataList(uploadDataList, signDataItems, dataItemSigner)
+  return prepareUploads(uploadDataList, context)
 }
 
 export const createArweaveDataItemsPhase2 = fromPromise(

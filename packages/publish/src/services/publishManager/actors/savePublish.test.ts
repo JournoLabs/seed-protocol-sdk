@@ -6,6 +6,7 @@ import {
   AttestationRecordError,
   Eip7702ModularAccountPublishError,
   ManagedAccountPublishError,
+  PublishServiceUnreachableError,
 } from '../../../errors'
 import {
   errorFieldsFromContext,
@@ -111,7 +112,7 @@ describe('errorFieldsFromContext', () => {
     const attempt = { id: 'attempt1', status: 'sending', txHash: null }
     const cases: Array<[Error, string]> = [
       [new AttestationAttemptOpenError('post', attempt), 'ATTESTATION_ATTEMPT_OPEN'],
-      [new AttestationOutcomeUnknownError('post', attempt), 'ATTESTATION_OUTCOME_UNKNOWN'],
+      [new AttestationOutcomeUnknownError('post', attempt, 'noEvidence'), 'ATTESTATION_OUTCOME_UNKNOWN'],
       [
         new AttestationRecordError(
           { attemptId: 'attempt1', transactionHash: '0x01', requests: [], attester: '0x02' },
@@ -125,6 +126,21 @@ describe('errorFieldsFromContext', () => {
       const restored = JSON.parse(JSON.stringify(err)) as unknown
       expect(errorFieldsFromContext({ error: restored }, 'in_progress').errorCode).toBe(code)
     }
+  })
+
+  test('saves which service gave no response, also after a restore from the DB', () => {
+    const err = new PublishServiceUnreachableError('BUNDLER_UNREACHABLE', 'https://bundler.test/v2', false, new TypeError('Failed to fetch'))
+    const fields = errorFieldsFromContext({ error: err, errorStep: 'creatingAttestations' }, 'in_progress')
+    expect(fields.errorCode).toBe('BUNDLER_UNREACHABLE')
+    expect(JSON.parse(fields.errorService!)).toEqual({ url: 'https://bundler.test/v2', userOpSent: false })
+    const restored = JSON.parse(JSON.stringify(err)) as unknown
+    expect(errorFieldsFromContext({ error: restored }, 'in_progress').errorService).toBe(fields.errorService)
+    const unknown = new PublishServiceUnreachableError('BUNDLER_UNREACHABLE', 'https://bundler.test/v2', undefined, null)
+    expect(JSON.parse(errorFieldsFromContext({ error: unknown }, 'failed').errorService!)).toEqual({ url: 'https://bundler.test/v2' })
+  })
+
+  test('clears the service for other errors', () => {
+    expect(errorFieldsFromContext({ error: new Error('boom') }, 'failed').errorService).toBeNull()
   })
 
   test('clears the code for errors without one', () => {

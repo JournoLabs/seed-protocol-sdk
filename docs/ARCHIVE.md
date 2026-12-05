@@ -5,10 +5,10 @@ bag: a directory of files with checksum manifests that BagIt tools (the Library 
 `bagit.py`, Archivematica's bag transfers) can validate without Seed code. The bag holds
 the item's Html, its files and its attested values, with Dublin Core and PREMIS metadata.
 
-`exportArchive` is in `@seedprotocol/archive`, which builds on the SDK: install both.
+`exportArchive` is in `@seedprotocol/archive/seed`, which builds on the SDK: install both.
 
 ```ts
-import { exportArchive } from '@seedprotocol/archive'
+import { exportArchive } from '@seedprotocol/archive/seed'
 import { writeBagDirectory } from '@seedprotocol/archive/node'
 
 const { bag, omitted } = await exportArchive(post, { sourceOrganization: 'The Daily Example' })
@@ -140,7 +140,7 @@ reproducible export of the item at the bag's `Seed-Bag-As-Of` and compares the t
 what differs in `differingFiles`. `item` can be `{ seedUid, modelName, schemaName }`.
 
 ```ts
-import { verifyArchiveAgainstChain } from '@seedprotocol/archive'
+import { verifyArchiveAgainstChain } from '@seedprotocol/archive/seed'
 
 const { fixity, rebuilt, differingFiles } = await verifyArchiveAgainstChain(bag, post)
 ```
@@ -209,9 +209,11 @@ const copy = await readBagFromManifest(parsePathManifest(manifestBytes), fetchTr
 verifyArchive(copy, { expectedTagmanifestSha256 })
 ```
 
-The manifest is `arweave/paths` 0.2.0 with every bag file at its bag path and `data/index.html` as
-its index. A gateway serves the index at the manifest's root, so `assets/<file>` is listed as well,
-for the page's relative links; `readBagFromManifest` leaves those paths out of the bag. A bag with
+The manifest is `arweave/paths` 0.2.0 with every bag file at its bag path. `data/index.html` is
+listed again as `index.html`, which is the index: HyperBEAM gateways such as arweave.net split an
+index path on `/` and can't find a nested one. A gateway serves the index at the manifest's root, so
+`assets/<file>` is listed as well, for the page's relative links. `readBagFromManifest` leaves the
+`index.html` and `assets/` paths out of the bag. A bag with
 several Html properties has no index, and its pages work at `data/<property>.html`.
 
 The manifest says where files are, and doesn't vouch for them. Only the check against an outside
@@ -251,8 +253,9 @@ const { uid, manifestTx, tagmanifestSha256, alreadyAnchored } = await anchorArch
   Tags on Arweave can't be removed. The policy covers the package's uploads, not a publish's.
 - It attests by the route a publish from the Version's attester takes, so a session key needs no
   new permission. The wallet must attest as that attester.
-- The schema has to exist first. Call `ensureArchiveAnchorSchema(wallet)` once per chain with the
-  owner wallet; without it `anchorArchive` throws `ArchiveAnchorSchemaNotRegisteredError` before
+- The schema has to exist first. Call `ensureArchiveAnchorSchema(wallet)` once per chain with any
+  wallet that sends its own transactions ([ADR 0035](adr/0035-any-wallet-registers-schemas.md)); a
+  session key can't. Without it `anchorArchive` throws `ArchiveAnchorSchemaNotRegisteredError` before
   uploading anything.
 
 `estimateArchiveAnchorCost(item)` returns a `PublishCostEstimate` for the files to upload, the

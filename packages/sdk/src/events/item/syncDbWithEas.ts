@@ -1,4 +1,5 @@
 import { resolveItemModelFileId } from '@/db/read/resolveModelRecord'
+import { blobFileKey } from '@/storageValue/blobSources'
 import { resolveModelForSyncedSeed, skipSeedOnAmbiguousModel } from '@/db/read/resolveModelForSyncedSeed'
 import { camelCase } from 'lodash-es'
 import {
@@ -36,7 +37,7 @@ import {
   generateId,
 } from '@/helpers'
 import { modelPropertiesToObject } from '@/helpers/model'
-import { GET_SEEDS } from '@seedprotocol/eas'
+import { GET_SEEDS, isSeedAttestation, withSeedSchemaNames } from '@seedprotocol/eas'
 import {
   getAllAddressesFromDb,
   getItemStoragePropertiesForModel,
@@ -141,7 +142,7 @@ const isRelationPropertyName = (propertyNameSnake: string): boolean =>
   propertyNameSnake !== 'storage_transaction_id' &&
   propertyNameSnake !== 'storage_provider_transaction_id'
 
-type SyncedPropertyName = {
+export type SyncedPropertyName = {
   /** The matched local property's schema key; undefined when no local property matched. */
   key?: string
   /** metadata.property_name for the row. */
@@ -641,7 +642,7 @@ const createMetadataRecordsForStorageTransactionId = async (
       versionLocalId,
       versionUid,
       refValueType: 'file',
-      refResolvedValue: `${propertyValue}${propertyDef.filenameSuffix ?? ''}`,
+      refResolvedValue: `${blobFileKey(propertyValue)}${propertyDef.filenameSuffix ?? ''}`,
       modelType: seedUidToModelType.get(seedUid),
       derivedFromUid: storageTransactionIdProperty.id,
       // Ranked like a synced row, at its attestation's time: a local edit made after that
@@ -1150,7 +1151,7 @@ const getRelatedSeedsAndVersions = async (state: SyncRunState, signal?: AbortSig
   const easClient = BaseEasClient.getEasClient()
 
   // No `revoked` filter, like `getSeedsFromSchemaUids({ excludeRevoked: false })` in the main sync.
-  const { itemSeeds } = await abortable(
+  const { itemSeeds: fetched } = await abortable(
     easClient.request(GET_SEEDS, {
       where: {
         id: {
@@ -1159,6 +1160,12 @@ const getRelatedSeedsAndVersions = async (state: SyncRunState, signal?: AbortSig
       },
     }),
     signal,
+  )
+  // Model names from each schema's definition, not from names attested onto it (ADR 0035). An
+  // attestation that isn't under a Seed model schema gets none, and isn't a seed to store. Nor is
+  // one with a refUID: a property can share a model's schema UID (`bytes32 author`), a seed can't.
+  const itemSeeds = (await abortable(withSeedSchemaNames(fetched.filter(isSeedAttestation)), signal)).filter(
+    (seed) => (seed.schema?.schemaNames?.length ?? 0) > 0,
   )
 
   const { seedUids } = await saveEasSeedsToDb({ itemSeeds, state })

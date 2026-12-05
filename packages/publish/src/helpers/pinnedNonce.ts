@@ -28,11 +28,14 @@ export function nonceKeyForAttempt(attemptId: string): bigint {
 }
 
 /**
- * The EntryPoint nonce key for `CreatePublishOptions.nonceKey`: a host's own id for a publish (a job
- * or run id), so every try of that publish sends under one key, from any process, and lands once.
+ * The EntryPoint nonce key for part `part` of a publish sent with `CreatePublishOptions.nonceKey`: a
+ * host's own id for a publish (a job or run id), so every try of that part sends under one key, from
+ * any process, and lands once. A publish too large for one transaction goes out in parts (ADR
+ * 0036); part 1 uses the key a publish of one transaction always used, and each later part its own.
  */
-export function publishNonceKey(hostKey: string): bigint {
-  return BigInt(keccak256(stringToHex(`seed-publish-nonce-key:${hostKey}`))) >> 64n
+export function publishNonceKey(hostKey: string, part = 1): bigint {
+  const name = part === 1 ? `seed-publish-nonce-key:${hostKey}` : `seed-publish-nonce-key:${hostKey}:part:${part}`
+  return BigInt(keccak256(stringToHex(name))) >> 64n
 }
 
 /** The first nonce under `key`, the one a pinned send uses. */
@@ -56,21 +59,34 @@ type PinnedUserOpParams = {
   sender: Address
   key: bigint
   fromBlock: bigint
+  /** The chain head, when the caller already read it. */
+  head?: bigint
 }
+
+/** The widest block range one `eth_getLogs` asks for: public RPCs such as sepolia.optimism.io refuse more. */
+const LOG_SPAN = 10_000n
 
 async function findPinnedUserOpLog(params: PinnedUserOpParams) {
   const { entryPoint, sender, key, fromBlock } = params
-  const logs = await getPublishPublicClient().getLogs({
-    address: entryPoint,
-    event: entryPointAbi[1],
-    args: { sender },
-    fromBlock,
-  })
-  const log = logs.find((l) => l.args.nonce === pinnedNonce(key))
-  return log?.transactionHash ? log : undefined
+  const client = getPublishPublicClient()
+  const head = params.head ?? (await client.getBlockNumber())
+  const nonce = pinnedNonce(key)
+  for (let from = fromBlock; from <= head; from += LOG_SPAN) {
+    const to = from + LOG_SPAN - 1n < head ? from + LOG_SPAN - 1n : head
+    const logs = await client.getLogs({
+      address: entryPoint,
+      event: entryPointAbi[1],
+      args: { sender },
+      fromBlock: from,
+      toBlock: to,
+    })
+    const log = logs.find((l) => l.args.nonce === nonce)
+    if (log?.transactionHash) return log
+  }
+  return undefined
 }
 
-/** The landed UserOp under `key`, from the logs since `fromBlock`. */
+/** The landed UserOp under `key`, from the logs since `fromBlock`, read 10,000 blocks at a time. */
 export async function findPinnedUserOp(
   params: PinnedUserOpParams,
 ): Promise<{ transactionHash: Hex; success: boolean } | undefined> {
@@ -113,33 +129,57 @@ async function seedUidsOfUserOp(params: {
     .map((a) => a.uid)
 }
 
+type NonceKeyUserOp = {
+  transactionHash: Hex
+  success: boolean
+  /**
+   * With `modelName` and `success`: the uids of the new Seeds of that model the sender attested in
+   * this UserOp, other UserOps in the same transaction left out. Empty when the publish made no new
+   * Seed of it, as when the item was already published.
+   */
+  seedUids?: string[]
+  /** `seedUids[0]` when it holds exactly one uid: the root Seed when `modelName` is the root's model. */
+  seedUid?: string
+}
+
 export type PublishByNonceKey = {
-  /** How many UserOps have landed under the key: 0 means none, and a send under it can still land. */
+  /** How many UserOps have landed under part 1's key: 0 means none, and a send under it can still land. */
   sequence: bigint
-  /** The landed UserOp, when `sequence` is above 0 and its event is at or after `fromBlock`. */
-  userOp?: {
-    transactionHash: Hex
-    success: boolean
-    /**
-     * With `modelName` and `success`: the uids of the new Seeds of that model the sender attested in
-     * this UserOp, other UserOps in the same transaction left out. Empty when the publish made no new
-     * Seed of it, as when the item was already published.
-     */
-    seedUids?: string[]
-    /** `seedUids[0]` when it holds exactly one uid: the root Seed when `modelName` is the root's model. */
-    seedUid?: string
-  }
+  /** Part 1's landed UserOp, when `sequence` is above 0 and its event is at or after `fromBlock`. */
+  userOp?: NonceKeyUserOp
+  /**
+   * Every part that landed, part 1 first, read until a part's key has sequence 0. A publish of one
+   * transaction has at most one. The root Seed is in the last part of a finished publish.
+   */
+  parts: Array<{ part: number; sequence: bigint; userOp?: NonceKeyUserOp }>
+}
+
+/** {@link findPublishByNonceKey}'s default `maxBlocks`: 100 log reads of 10,000 blocks. */
+const DEFAULT_MAX_BLOCKS = 1_000_000n
+
+function blockCap(maxBlocks: bigint | number | undefined): bigint | undefined {
+  if (maxBlocks === undefined) return DEFAULT_MAX_BLOCKS
+  if (typeof maxBlocks === 'bigint') return maxBlocks
+  if (maxBlocks === Infinity) return undefined
+  if (Number.isFinite(maxBlocks) && maxBlocks >= 0) return BigInt(Math.floor(maxBlocks))
+  throw new TypeError(`findPublishByNonceKey: maxBlocks is a block count (bigint or number) or Infinity, got ${maxBlocks}`)
 }
 
 /**
  * What became of a publish sent with `CreatePublishOptions.nonceKey`, read from EntryPoint with no
  * local rows, for a host whose process restarted. A landed UserOp with `success: false` reverted
  * and attested nothing, but it still spent the key.
- * @param fromBlock a block before the first try; logs are read from there
+ * @param fromBlock a block before the first try; logs are read from there, 10,000 blocks per
+ *   `eth_getLogs` call
  * @param entryPoint defaults to EntryPoint v0.6, which ManagedAccounts use
  * @param modelName the published item's model: a successful UserOp then carries `seedUids` and
  *   `seedUid`, read from its transaction's `Attested` events on that model's Seed schema with the
  *   sender as attester. Throws when the model has no EAS schema uid.
+ * @param maxBlocks how far back from the chain head `fromBlock` may be, 1,000,000 blocks (100 log
+ *   reads) by default. A `bigint` or a finite number (rounded down) changes the cap and `Infinity`
+ *   removes it; other numbers throw a `TypeError`. When a part landed and `fromBlock` is further
+ *   back, throws a `RangeError` naming this option, before any log read. A key nothing landed under
+ *   answers `{ sequence: 0n }` from any `fromBlock`, since that takes no log read.
  */
 export async function findPublishByNonceKey(params: {
   sender: Address
@@ -147,15 +187,45 @@ export async function findPublishByNonceKey(params: {
   fromBlock: bigint
   entryPoint?: Address
   modelName?: string
+  maxBlocks?: bigint | number
 }): Promise<PublishByNonceKey> {
   const entryPoint = params.entryPoint ?? entryPoint06Address
-  const { sender, modelName } = params
-  const key = publishNonceKey(params.nonceKey)
-  const sequence = await readNonceSequence(entryPoint, sender, key)
-  if (sequence === 0n) return { sequence }
-  const log = await findPinnedUserOpLog({ entryPoint, sender, key, fromBlock: params.fromBlock })
-  if (!log) return { sequence }
-  const userOp: NonNullable<PublishByNonceKey['userOp']> = {
+  const { sender, modelName, fromBlock } = params
+  const cap = blockCap(params.maxBlocks)
+  // Read every part's sequence first: a key nothing landed under needs no log search, so the
+  // block cap applies only once a part has landed.
+  const landedParts: Array<{ part: number; sequence: bigint; key: bigint }> = []
+  for (let part = 1; ; part++) {
+    const key = publishNonceKey(params.nonceKey, part)
+    const sequence = await readNonceSequence(entryPoint, sender, key)
+    if (sequence === 0n) break
+    landedParts.push({ part, sequence, key })
+  }
+  const parts: PublishByNonceKey['parts'] = []
+  if (landedParts.length > 0) {
+    const head = await getPublishPublicClient().getBlockNumber()
+    if (cap !== undefined && head - fromBlock > cap) {
+      throw new RangeError(
+        `findPublishByNonceKey: fromBlock ${fromBlock} is ${head - fromBlock} blocks behind the head ${head}, more than maxBlocks (${cap}). Pass a later fromBlock, a larger maxBlocks, or maxBlocks: Infinity.`,
+      )
+    }
+    for (const { part, sequence, key } of landedParts) {
+      const userOp = await landedUserOp({ entryPoint, sender, key, fromBlock, head, modelName })
+      parts.push({ part, sequence, ...(userOp && { userOp }) })
+    }
+  }
+  const [first] = parts
+  if (!first) return { sequence: 0n, parts }
+  return { sequence: first.sequence, ...(first.userOp && { userOp: first.userOp }), parts }
+}
+
+async function landedUserOp(
+  params: PinnedUserOpParams & { modelName?: string },
+): Promise<NonceKeyUserOp | undefined> {
+  const { entryPoint, sender, modelName } = params
+  const log = await findPinnedUserOpLog(params)
+  if (!log) return undefined
+  const userOp: NonceKeyUserOp = {
     transactionHash: log.transactionHash!,
     success: log.args.success === true,
   }
@@ -169,5 +239,5 @@ export async function findPublishByNonceKey(params: {
     })
     if (userOp.seedUids.length === 1) userOp.seedUid = userOp.seedUids[0]
   }
-  return { sequence, userOp }
+  return userOp
 }

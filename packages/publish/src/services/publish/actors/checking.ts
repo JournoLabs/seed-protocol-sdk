@@ -16,17 +16,36 @@ import {
 import { getPublishConfig } from '~/config'
 import { getPublishChainName } from '../../../helpers/chainConfig'
 import { verifyPublishChain } from '../../../helpers/verifyPublishChain'
-import { ManagedAccountPublishError, PublishWalletMissingError, UploadNeedsConfirmError, UploadTooLargeError } from '../../../errors'
+import { AttestationOutcomeUnknownError, LicenseOfferSchemaNotRegisteredError, ManagedAccountPublishError, PublishWalletMissingError, UploadNeedsConfirmError, UploadTooLargeError } from '../../../errors'
 import { estimateUpload } from '../../publishCost/uploadEstimate'
+import { PLACEHOLDER_ARWEAVE_TX_ID } from '~/helpers/publishSize'
+import { expectedPartCount } from '~/helpers/publishParts'
+import { partsSentUnderNonceKey, recordedPublishParts } from '~/helpers/nonceKeyParts'
+import { normalizePublishRequest } from './publishRequestNormalize'
+import { LICENSE_OFFER_SCHEMA_UID, licenseOfferAttestation, parseLicenseOffer } from '../../licenseOffer'
+import { getSchemaRecord } from '~/helpers/schemaRegistry'
+import { heuristicPublishGas } from '../../publishCost/gasHeuristics'
+import { confirmSelfPayIfSponsorLow } from '../../sponsorStatus/sponsorStatus'
+import { assertSeedDelegateEas, sendsThroughSeedDelegate } from '~/helpers/seedDelegate'
+import { sendsAsManagedAccount } from '~/helpers/seedSigner'
 
 const activePublishProcesses = new Set<string>()
 
-export async function resolveAttestationStrategy(publisherAddress: string): Promise<'multiPublish' | 'directEas'> {
+/**
+ * How `publisherAddress` attests. `sender` is the wallet's sender, which decides whether an EOA
+ * that isn't on the Seed delegate yet delegates to it on this send (ADR 0040).
+ */
+export async function resolveAttestationStrategy(
+  publisherAddress: string,
+  sender?: Pick<import('~/helpers/seedSigner').SeedTxSender, 'delegatesTo'>,
+): Promise<'multiPublish' | 'directEas'> {
   const cfg = getPublishConfig()
   if (cfg.useDirectEas) return 'directEas'
   if (cfg.useModularExecutor) return 'multiPublish'
-  // An EIP-7702 delegated EOA has code, but it is an EOA with no Seed extension: it attests
-  // directly, like an EOA with no code.
+  // An EOA on the Seed delegate, or delegating to it with this send, sends multiPublish to itself.
+  if (await sendsThroughSeedDelegate(publisherAddress, sender)) return 'multiPublish'
+  // Any other EIP-7702 delegated EOA has code, but no multiPublish: it attests directly, like an
+  // EOA with no code.
   const kind = await getAccountCodeKind(publisherAddress)
   return kind === 'contract' ? 'multiPublish' : 'directEas'
 }
@@ -64,6 +83,15 @@ export function directEasRefusal(
         `The publisher ${publisherAddress} has no contract on ${chain}, and the publish wallet doesn't say whether it is an EOA or an undeployed smart account. Build it with fromEip1193Provider or fromEthersWallet, set kind: 'eoa' on the PublishWallet, or set useDirectEas to attest directly anyway.`,
       )
   }
+}
+
+/** A ManagedAccount the publish wallet sends as, with no code on the publish chain. */
+function managedAccountNotDeployed(managedAddress: string): ManagedAccountPublishError {
+  return new ManagedAccountPublishError(
+    `The ManagedAccount ${managedAddress} that the publish wallet sends as is not deployed on ${getPublishChainName()} yet. Its first transaction through createManagedAccountTxSender deploys it; send one, then publish again.`,
+    'MANAGED_ACCOUNT_NOT_DEPLOYED',
+    managedAddress,
+  )
 }
 
 /** The registered session's deploy, when it publishes as this address. */
@@ -158,13 +186,38 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           sendBack({ type: 'checkingFailed', error: new PublishWalletMissingError() })
           return
         }
+        // ADR 0039: an offer that can't be attested fails the publish before anything is uploaded
+        // or any model schema is registered.
+        const licenseOffer = context.licenseOffer !== undefined ? parseLicenseOffer(context.licenseOffer) : undefined
+        if (licenseOffer && !(await getSchemaRecord(LICENSE_OFFER_SCHEMA_UID as `0x${string}`))) {
+          activePublishProcesses.delete(item.seedLocalId)
+          sendBack({ type: 'checkingFailed', error: new LicenseOfferSchemaNotRegisteredError() })
+          return
+        }
+
+        // A wallet sending as a ManagedAccount skips the in-app prep that deploys it, and the
+        // attestation can't set up an account with no code. Refuse before schemas are registered
+        // or anything is uploaded.
+        if (
+          getPublishConfig().useModularExecutor &&
+          publishWallet.txSender &&
+          sendsAsManagedAccount(publishWallet, address.trim())
+        ) {
+          const codeKind = await getAccountCodeKind(address.trim())
+          if (codeKind !== 'contract') {
+            activePublishProcesses.delete(item.seedLocalId)
+            sendBack({ type: 'checkingFailed', error: managedAccountNotDeployed(address.trim()) })
+            return
+          }
+        }
+
         await ensureEasSchemasForItem(item, publishWallet, {
           managedAddress: typeof address === 'string' ? address : undefined,
         })
 
         let attestationStrategy: 'multiPublish' | 'directEas'
         try {
-          attestationStrategy = await resolveAttestationStrategy(address.trim())
+          attestationStrategy = await resolveAttestationStrategy(address.trim(), publishWallet.txSender)
         } catch (cause) {
           activePublishProcesses.delete(item.seedLocalId)
           sendBack({
@@ -177,18 +230,50 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           return
         }
 
+        // ADR 0040: attestations sent through the Seed delegate go to the EAS fixed in its code.
+        const seedDelegate = getPublishConfig().seedDelegateAddress
+        if (
+          attestationStrategy === 'multiPublish' &&
+          seedDelegate &&
+          (await sendsThroughSeedDelegate(address.trim(), publishWallet.txSender))
+        ) {
+          await assertSeedDelegateEas(seedDelegate)
+        }
+
         // Validate the payload the route will build: the contract links back references, direct
         // EAS defers them. Before an undeployed smart account is deployed below, so an invalid item
-        // costs no transaction.
+        // costs no transaction. Each upload gets a placeholder id of an Arweave id's length, so the
+        // payload has the storage transaction attestations it will send, at their size.
+        const placeholderUploads = uploads.uploadTargets.map((target) => ({ ...target, txId: PLACEHOLDER_ARWEAVE_TX_ID }))
+        let expectedPublishTransactions: number | undefined
+        /** Parts of this publish already recorded, by this run or (under a host key) an earlier one. */
+        let partsSent: number | undefined
         const validate = async (): Promise<boolean> => {
-          const validation = await (validateItemForPublish as any)(item, [], {
+          const validation = await validateItemForPublish(item, placeholderUploads, {
             publishMode: publishMode ?? 'patch',
             backReferences: attestationStrategy === 'multiPublish' ? 'link' : 'defer',
           })
-          if (validation.isValid) return true
-          activePublishProcesses.delete(item.seedLocalId)
-          sendBack({ type: 'validationFailed', errors: validation.errors })
-          return false
+          if (!validation.isValid) {
+            activePublishProcesses.delete(item.seedLocalId)
+            sendBack({ type: 'validationFailed', errors: validation.errors })
+            return false
+          }
+          // multiPublish sends the graph in as many parts as it needs (ADR 0036): refuse one item or
+          // cycle too large for a transaction on its own before anything is uploaded, and count the
+          // parts. The send cuts each part again, with the gas estimate.
+          if (attestationStrategy === 'multiPublish') {
+            const requests = validation.payload.map((request) => normalizePublishRequest(request))
+            const root = licenseOffer ? requests.find((r) => r?.localId === item.seedLocalId) : undefined
+            if (root) root.listOfAttestations.push(licenseOfferAttestation(licenseOffer!))
+            expectedPublishTransactions = expectedPartCount(requests, address.trim())
+            // The payload holds only what is left: recorded parts' Seeds are published. Progress
+            // only: a publish doesn't fail because its parts can't be counted.
+            partsSent ??= await recordedPublishParts(context).then(
+              (parts) => parts.length,
+              () => undefined,
+            )
+          }
+          return true
         }
         if (!(await validate())) return
 
@@ -220,19 +305,46 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           }
         }
 
+        // Before any upload: a sponsor whose deposit can't cover the publish (payment.sponsorPaymaster)
+        // asks the user to pay the gas, so a refusal costs no upload.
+        await confirmSelfPayIfSponsorLow({
+          address: address.trim(),
+          estimateGas: async () => {
+            const { summarizePublishWork } = await import('@seedprotocol/sdk')
+            const work = await summarizePublishWork(item, {
+              publishMode: publishMode ?? 'patch',
+              backReferences: attestationStrategy === 'multiPublish' ? 'link' : 'defer',
+            })
+            return heuristicPublishGas(work)
+          },
+        })
+
         // Before any upload: a host's nonce key that can't be used, or that an earlier try spent,
         // would fail the publish at the send after paying for the uploads.
         if (context.nonceKey !== undefined) {
-          const { usableHostNonceKey } = await import('~/helpers/hostNonceKey')
+          const { nonceKeySender, usableHostNonceKey } = await import('~/helpers/hostNonceKey')
+          const directEas = attestationStrategy === 'directEas'
           await usableHostNonceKey({
             nonceKey: context.nonceKey,
-            sender: publishWallet.txSender,
-            directEas: attestationStrategy === 'directEas',
+            // A run that replaced a parked split publish goes on from its next part (ADR 0036).
+            part: (await partsSentUnderNonceKey(context)) + 1,
+            sender: directEas ? publishWallet.txSender : await nonceKeySender(publishWallet, address.trim()),
+            directEas,
           })
         }
 
         const needsArweave = await itemNeedsArweaveUpload(item)
-        const payload = { attestationStrategy } as const
+        const payload = {
+          attestationStrategy,
+          expectedPublishTransactions,
+          ...(attestationStrategy === 'multiPublish' &&
+            partsSent !== undefined && {
+              partsSent,
+              ...(expectedPublishTransactions !== undefined && {
+                expectedParts: partsSent + expectedPublishTransactions,
+              }),
+            }),
+        } as const
         if (needsArweave) {
           sendBack({ type: 'validPublishProcess', ...payload })
         } else {
@@ -241,6 +353,10 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
       } catch (err) {
         activePublishProcesses.delete(item.seedLocalId)
         console.error('[checking] failed', err)
+        if (err instanceof AttestationOutcomeUnknownError) {
+          sendBack({ type: 'attestationOutcomeUnknown', error: err })
+          return
+        }
         sendBack({
           type: 'checkingFailed',
           error: err instanceof Error ? err : new Error(String(err)),

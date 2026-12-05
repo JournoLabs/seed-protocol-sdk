@@ -87,6 +87,37 @@ Use `startLocalArweave()` from that file in other tests that need an Arweave nod
 posts and mines a transaction so it is readable at once (`{ mine: false }` leaves it unmined), and
 `failRawRead(id, status)` makes `/raw/<id>` answer with a gateway error.
 
+### Account-abstraction stack tests
+
+`packages/publish/src/helpers/adapters/aaSenders.stack.test.ts` sends UserOps through
+`createManagedAccountTxSender` (EntryPoint v0.6) and `createPermissionlessTxSender` (EntryPoint
+v0.8, EIP-7702), sponsored and unsponsored, against the real OP Sepolia contracts. They need
+`anvil` from [Foundry](https://getfoundry.sh); CI installs v1.8.4.
+
+`startAaStack()` (`packages/publish/test-utils/aaStack/aaStack.ts`) starts anvil forked from OP
+Sepolia at a pinned block, Alto (`@pimlico/alto`) for both EntryPoints, and a test-only
+`AcceptAllPaymaster` behind a local ERC-7677 service.
+`packages/publish/src/services/encryptionKey/encryptionKey.stack.test.ts` uses the same stack to
+register the encryption key schema and attest keys from an EOA and from a sponsored ManagedAccount
+against the real SchemaRegistry and EAS predeploys. The fork's upstream is a local server that
+replays `opSepoliaFork.json`, the answers OP Sepolia gave when the tests last ran against it, so
+the tests need no network. Their keys and clock are fixed, because a new address or nonce key reads
+state the fixture doesn't hold; replay reports such reads after the run. A test that attests also
+fixes block timestamps (`anvil_setBlockTimestampInterval`), since an attestation's uid, and so the
+EAS storage it writes, includes its block's time. Record again after changing the pinned block or
+adding a test that reaches new state. Recording adds to the fixture, so record only the file that
+changed:
+
+```bash
+cd packages/publish
+SEED_AA_STACK_RECORD=1 SEED_LIVE_NETWORK_TESTS=1 bun test src/services/encryptionKey/encryptionKey.stack.test.ts
+```
+
+After changing the pinned block, delete `opSepoliaFork.json` and record each file.
+
+`AcceptAllPaymaster.sol` compiles into `acceptAllPaymaster.ts` with
+`bun test-utils/aaStack/compileAcceptAllPaymaster.ts`, which needs `solc` 0.8.25 or later.
+
 ### Live network tests
 
 Files named `*.live.test.ts` call real services and are skipped unless `SEED_LIVE_NETWORK_TESTS=1`,
@@ -199,6 +230,13 @@ git config core.hooksPath .githooks
 ```
 
 `git push --no-verify` skips it once. Lint takes about 5s on a dev machine.
+
+The same setting turns on `.githooks/commit-msg`, which rejects a commit message that names no
+GitHub issue. Use `Refs #N` for work toward an issue and `Completes #N` on the commit that finishes
+it, or a `Refs: none` line for work with no issue. On rejection it lists the open Ready and In
+progress issues on the project board. `git commit --no-verify` skips it once.
+`scripts/reconcile-issues.js` reads those references and moves issues along the board; it prints
+what it would change unless given `--apply`.
 
 **`bun run ci:local`** runs the job's `run:` steps in order: `bun install --frozen-lockfile`,
 `playwright install chromium`, `bun run lint`, the package build, then `bun run test`. It reads the

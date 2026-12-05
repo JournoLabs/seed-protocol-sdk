@@ -2,23 +2,145 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
-- **Breaking:** `exportArchive`, `verifyArchiveAgainstChain`, `ArchiveExportError` and the types `ArchiveExportErrorCode`, `ArchiveOmission`, `ArchiveSeedRef`, `ExportableItem`, `ExportArchiveOptions`, `ExportArchiveResult` and `ArchiveChainVerification` moved to `@seedprotocol/archive`, from both `@seedprotocol/sdk` and `@seedprotocol/sdk/node`. Import them from there and install it; the SDK no longer depends on archive (ADR 0031).
+- EAS sync no longer stores a property attestation as a seed when the property shares a model's schema UID (an `image` property and an `Image` model under `bytes32 image`), in the main sync or when following a relation. Seeds stored that way by an earlier version stay in the local database until `client.resetLocalData()`.
+- `publish_processes` gains `error_service` (migration 0034): `@seedprotocol/publish` saves the `url` and `userOpSent` of a `PublishServiceUnreachableError` there as JSON. Rows saved before the migration, and rows for other errors, have null.
+- **Breaking (in effect):** `private: true` on a model defined in code takes effect. `Model.create` dropped it (and `description`) when it created the model's properties, so a private Image, File, Json, Html or ItemStorage Text value published unencrypted. It now publishes encrypted through `encryptPrivateUpload`, or refuses with `PrivateUploadNotEncryptedError` when there is no encryptor. Values a code-defined model published with `private: true` before this release are public on Arweave.
+- **Breaking:** `Model.create` refuses `private: true` on a property whose value isn't uploaded (scalars, Relation, List and Text without ItemStorage), with the message a schema file gets. Such a value would be attested as plaintext.
+- `Property.Image`, `Property.File`, `Property.Json` and `Property.Html` take `{ private: true }`. For ItemStorage Text, spread it: `{ ...Property.Text('ItemStorage', dir, suffix), private: true }`.
+- Html with embedded images or `seed:property/` references links a file stored under an id a configured blob source reads (`ipfs://<cid>`) by that source's first URL. It linked every id through the Arweave gateway. An id with a scheme that no source reads fails the rewrite with an error naming `SeedConfig.blobSources`. `resolveBlobSource` and `fetchBlobBytes` are exported.
+- A blob source (`SeedConfig.blobSources`) that serves nothing usable for an id logs one `console.warn` per id, naming what each URL answered (status, empty body, hash mismatch or network error). The id read as missing with no log.
+- `publish_attempts` gains `attestation_uids` (migration 0033): `recordPublishRequests(records, { attemptId, attestationUids })` keeps the uids a part attested on its attempt row, and the new `findRecordedPublishParts(publishRunId)` lists a run's recorded `multiPublish` parts oldest first. New `findPublishAttemptsByNonceKey(nonceKey)` lists the attempts that sent under a nonce key, from any run. Rows recorded before the migration have null there.
+- New `announcePublishLockTaken(seedLocalId)` and `onPublishLockTaken(listener)`: tell the other tabs of the database that this tab took a seed's publish lock, and hear when another tab did. `@seedprotocol/publish` uses them to take over publishes left by closed tabs. Nothing is sent or heard without tab coordination (`multiTab: 'off'`, Node).
+- `ResolveMediaRefReason` is exported from `@seedprotocol/arweave`'s union through the SDK: `ResolveMediaRefResult.reason` is `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` or `'unknown_ref'`, not `string`.
+
+### Commits
+
+#### Features
+
+- publish: PublishServiceUnreachableError for a publish request with no response (2b3d95fc)
+- publish: onPublished lists the uids of every part of a split publish (fd8110fe)
+- keep a part's attestation uids on its publish attempt row (98e577d9)
+- publish: tabs hear when another tab takes a publish lock (62c2efef)
+
+#### Fixes
+
+- eas: seed reads return only attestations with refUID zero (4ebfc7f7)
+- publish: count a split publish's parts from the rows under the host nonce key (33bfb35c)
+- publish, ipfs: a store without usesUploadApi still needs the upload API (3591beec)
+- archive: read an ipfs:// storage id through its blob source in Html and archives (ad55a785)
+- honour private on models defined in code (7aac187b)
+- log why a blob source read found nothing (d720089d)
+- publish: don't repeat the Seed's newest license offer from another run (d55442b0)
+- publish: read an attested license offer from the run's recorded attempts (8264e4bc)
+
+#### Other
+
+- CHANGELOG corrections for 0.8.3, ResolveMediaRefReason, released-section check (22cc5e1d)
+
+## 0.8.3 (2026-11-23)
+
+- Depends on `drizzle-orm` `^0.45.4` (was `^0.44.3`). Versions before 0.45.2 wrote names passed to `sql.identifier()` and `sql.as()` into SQL unescaped (CWE-89). An app that also imports `drizzle-orm` should move to 0.45 so both use one copy.
+- `resolveMediaRef` resolves a transaction this device holds only as an unopened `seed-private/v1` envelope to `{ status: 'unresolved', reason: 'encrypted' }`. It returned a gateway link, which served the ciphertext. `useResolvedMediaRef` reports `unresolved` for it.
+- **Breaking (types):** `summarizePublishUploads` takes `{ publishMode }` only. It accepted `backReferences` and ignored it; references don't change what a publish uploads.
+- **Breaking:** The local query source (`createLocalQueryDataSource`) labels listed seeds with the model's EAS name, as the remote source does. It used the name as passed to `queryBySchema`.
+- **Breaking:** A custom `QueryDataSource` receives the model's EAS name (`easName`) as `schemaName` in `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth`, as `queryBySchema` now passes it. It received the name as the caller passed it.
+- `summarizePublishUploads` returns `uploadTargets` (type `PublishUploadTarget`): every upload the publish makes, in upload order, with the seed whose storage transaction attests it.
+- **Breaking (types):** `validateItemForPublish` returns the payload as `payload` when it is valid. Given one placeholder transaction id per upload target, that is the payload the publish sends. `ValidateItemForPublishResult` is now a union on `isValid`: a hand-built `{ isValid: true, errors: [] }` has no `payload` and fails to compile (TS2322).
+- New `countRecordedPublishParts(publishRunIds)` counts the recorded `multiPublish` attempts of those publish runs: the parts of a split publish already on chain (ADR 0036).
+- `PrivateUploadNotEncryptedError`'s message says to pass `encryptPrivateUpload` to `initPublish`, built with `createPrivateUploadEncryptor` from `@seedprotocol/encryption`, which is now on npm.
+
+### Commits
+
+#### Fixes
+
+- resolveMediaRef returns unresolved for an unopened envelope (51d6a708)
+- mapping, arweave: batch 17 Phase 5 (5df16a02)
+- publish: count a split publish's parts from its recorded attempts (cd62989d)
+- query: EAS schema names, one property read, contenthash varint, viem optional peer (4c9371bb)
+- publish: refuse a publish too large for one transaction before uploading; export resumesOnNextLoad (8308dcfc)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking (types):** `DownloadAllFilesResult.encryptedTransactionIds` is required, so code that builds its own result (a mock, say) adds it. `IItemProperty.valueStatus` and `ItemProperty.valueStatus` can be `'encrypted'`, which an exhaustive `switch` on them has to handle.
+- **Breaking:** `fetchArweaveRawFromBaseUrl`, re-exported from `@seedprotocol/arweave`, returns `{ baseUrl, outcome, response? }` (see the @seedprotocol/arweave changelog).
+- **Breaking:** `seedVitePlugin`'s RDF sidecar check (from `@seedprotocol/sdk/vite`) defaults to `seed.schema.json` and `seed.schema.context.jsonld`; it read `seedSchema.json` and `seedSchema.context.jsonld` (see the @seedprotocol/vite changelog).
+- **Breaking:** `Model.create` refuses a model or property name EAS can't use (a reserved Solidity ABI word) when given an `id` or `modelFileId` too. It resolved, wrote no row and left the model in `schema.models`, and the next `saveNewVersion()` rejected.
+- Sync takes a seed's model from its schema's definition (`post` for `bytes32 post`) instead of the first name attested onto the schema, which anyone can add (ADR 0035). A relation that points at an attestation outside a Seed model schema no longer stores it as a seed.
+- An Html body whose local file is missing is read from a file already downloaded under its transaction id, else from `/raw/{id}` on each read gateway once. When no gateway has it, one `console.warn` names the transaction and each gateway's answer (status, `timeout` or `network error`), once per transaction per page load. The read no longer falls back to arweave-js `getData`, which can't serve a bundled data item and logged four console lines per miss, or to a download that asked the same gateways again.
+- Private Versions open on a reading device (ADR 0033). `setEnvelopeDecryptor(fn)` registers how this tab opens a downloaded envelope (`createEnvelopeDecryptor` in `@seedprotocol/encryption` builds one from unlocked identities). Downloads then write each envelope's plaintext where a plain download of it would go, routed by the content type inside the envelope; `DownloadAllFilesResult` has `decryptedTransactionIds`, and `encryptedTransactionIds` now lists only envelopes left unopened. `openAllEncryptedDownloads()` opens envelopes kept from earlier downloads, for an app that unlocks after syncing; it never writes over plaintext already on disk. An Image, File or Html value downloaded as an envelope this device can't open has `valueStatus: 'encrypted'` (a new value) and a `missingFile` with `encrypted: true` and its `transactionId`, and reads again once its plaintext lands. Bulk downloads no longer fetch a kept envelope again, which a private ItemStorage composite was on every run.
+- Private properties' uploads are encrypted: a private property's storage seed, an image embedded in a private Html property, and a composite whose ItemStorage properties are private go through `GetPublishUploadsOptions.encryptUpload`, which is now called only for those uploads. Without an encryptor, or when it returns nothing, building the uploads throws the new `PrivateUploadNotEncryptedError` (code `PRIVATE_UPLOAD_NOT_ENCRYPTED`) and nothing is uploaded. `summarizePublishUploads` and `summarizePublishWork` size a private upload as its envelope, at most, so cost estimates and upload limits include padding and the key wrap.
+- `updatePublishAttempt` takes `{ nonceKey: null, entryPoint: null }`, which records that an attempt's send went out under a key of the wallet's own.
+- `@seedprotocol/sdk/vite` exports `RdfSidecarOptions`, the type of the plugin's `rdfSidecar` option.
+- `Model.create` takes property definitions in schema-file shape (`type`, `items`, `model`) as well as `dataType`/`refValueType`/`ref`. A List of relations given as `{ type: 'List', items: { type: 'Relation', model: 'Tag' } }` was refused when its name was a reserved word, though the same property loads from a schema file.
+- `saveNewVersion()` and `renameModelProperty()` check names, types and rules before writing anything. A reserved rename used to leave a version file the next init couldn't apply; `renameModelProperty` resolved with that file's path, and `saveNewVersion` rejected after writing it.
+- `summarizePublishWork` takes `backReferences` (`'link'` or `'defer'`, the default), as `getPublishPayload` does. With `'defer'` it left out the reference back to an item the publish creates, which a publish through the contract attests.
+- The types `FoundSeedRow`, `PublishAttemptType`, `ResolvedModelRecord` and `SyncedPropertyName`, which exported functions return, are exported.
+- An Image or File value assigned as a `File` or `Blob` could be saved short, with no error: the outbox read its staged copy while the copy was still being written (Node's `fs.promises.writeFile` creates the file, then writes it 512 KiB at a time), and stored those bytes as the final file. `await property.save()` resolved and publish uploaded the short file with a matching `Content-SHA-256`. The outbox now waits until the staged copy's write is done.
+- On Node, `readPublishUploadBytes` rejects a file changed during the publish with `PublishUploadChangedError`. It rejected with the `NotReadableError` from `fs.openAsBlob`'s Blob, so the documented error never came.
+- Schema file properties take `private: true` (ADR 0033) on Html, Json, File, Image and ItemStorage Text properties, whose values are uploaded. It is stored in the property's definition (`private` on its entry in `getPropertyDefinitions(modelId)`) and kept when the schema is saved. A value other than `true` or `false`, the flag on a scalar or relation, or a model whose ItemStorage properties are part private rejects the file. A publish refuses to attest a private scalar from a model defined in code.
+- `GetPublishUploadsOptions.encryptUpload` (ADR 0033): called with each upload's plaintext, real MIME type and target; when it returns bytes, those are uploaded instead, `Content-SHA-256` hashes them, `Content-Type` is `application/octet-stream`, the returned tags are added and `arweaveUploadTags` are left off. Types `PublishUploadToEncrypt` and `EncryptedPublishUpload` are exported. `@seedprotocol/publish` passes its `encryptPrivateUpload` config; `@seedprotocol/encryption`, which builds one, isn't on npm yet.
+- Downloads keep a `seed-private/v1` envelope (an encrypted upload, ADR 0033) whole as `encrypted/<txId>` instead of filing ciphertext as an image or file by its Content-Type or a sniff. `DownloadAllFilesResult` has `encryptedTransactionIds`. The Html storage-seed fallback doesn't return an envelope as the body, and passes bytes from a blob source through the Arweave content read transform.
+- New `SeedConfig.blobSources`, `setBlobSources` and the `BlobSource` interface (ADR 0026, "Blob store reads"): where to read files whose `storage_transaction_id` isn't an Arweave transaction id, such as `ipfs://<cid>` ids from a publish `BlobStore`. The downloader fetches those from the source's URLs and checks the SHA-256 the source gives, and the file is named by the source's key. Ids no source claims are read from the Arweave gateways as before.
+
+### Commits
+
+#### Breaking
+
+- arweave: one gateway pass and one warning per missed Html body (99aa5031)
+- release, vite: refuse a publish that keeps workspace: ranges; rdf sidecar check after install (6d4fc3ba)
+- refuse reserved names before writing a schema version or creating a model (07f70d36)
+- open private Versions on a reading device (170f1789)
+- keep unopened encrypted envelopes out of text and media reads (ee9a618e)
+
+#### Features
+
+- publish: encrypt the uploads of private properties (739895e2)
+- private flag on schema file properties (3b62e2a8)
+- encryptUpload hook in the publish upload builder (1815e386)
+- BlobSource reads for storage ids that aren't Arweave ids (9c8471da)
+
+#### Fixes
+
+- eas, query, publish: identify schemas by definition-derived UID, not by name (63610e20)
+- publish: chunk pinned-nonce log reads; record unpinned sends; check the in-app sender (42cca8e7)
+- export the types exported reads return; correct the 0.8.1 changelog (a4905a96)
+- publish: count linked back references in summarizePublishWork and the cost estimate (cc0a3601)
+- wait for a staged file's write before saving it, and report a changed upload on Node (3ecfd585)
+
+## 0.8.1 (2026-11-04)
+
+- **Breaking:** `exportArchive`, `ArchiveExportError` and the types `ArchiveExportErrorCode`, `ArchiveOmission`, `ExportArchiveOptions` and `ExportArchiveResult` moved to `@seedprotocol/archive`, from both `@seedprotocol/sdk` and `@seedprotocol/sdk/node`. Import them from there and install it; the SDK no longer depends on archive (ADR 0031).
+- **Breaking:** `PublishUploadData` has `blob: Blob` instead of `data: Uint8Array`. `getPublishUploadData` opens each file without reading it into memory: OPFS `getFile()` in the browser, `fs.openAsBlob` in Node, through the new `BaseFileManager.openBlob`. Content-SHA-256 is computed in chunks and the MIME sniff reads the first 4 KiB. New `readPublishUploadBytes(upload)` loads an upload and rejects when its bytes no longer match `contentHash`, because a Blob of a file that changed can return other bytes without an error.
+- **Breaking:** `recordPublishRequest` is now `recordPublishRequests(records)`: all of one publish transaction's seed, version and property uids in one database transaction, repeatable from the same records, and rejecting when the database isn't ready (it used to return without recording). New type `PublishRequestRecord`.
 - The main entry exports the reads `exportArchive` uses, among them `findSeedRow`, `getPropertyDefinitions`, `resolveSyncedPropertyName`, `storedValueKind` and the new `getVersionHistoryRows(seedLocalId)`, every Version row of a seed with its attestation and revocation times.
 - `getEasSchemaUidForModel(modelName)` is exported: the EAS schema uid of a model's Seeds, from the cache, `model_uids`, then EAS.
-- `readPublishUploadBytes` rejects a changed file with the new `PublishUploadChangedError` (code `UPLOAD_CHANGED_DURING_PUBLISH`, with `itemPropertyName`). It was a plain `Error` with the same message.
-- `exportArchive` takes `expectedAttestations`: with `reproducible`, it refuses with `not_synced` until EAS reports those uids, so a bag built right after a publish can't be silently incomplete. A seed with no Version on EAS is `not_synced`, not `not_published`. A reproducible bag holds attested properties only and no schema name, and its default time covers storage seeds. `VERIFY.txt` gives the rebuild command with the bag's `asOf`.
-- `ExportableItem` and `ArchiveSeedRef` are exported.
-- `exportArchive` returns `arweaveTransactions`: with `reproducible`, each bag path whose bytes a published transaction already holds, for `buildPathManifest`.
-- **Breaking:** `PublishUploadData` has `blob: Blob` instead of `data: Uint8Array`. `getPublishUploadData` opens each file without reading it into memory: OPFS `getFile()` in the browser, `fs.openAsBlob` in Node, through the new `BaseFileManager.openBlob`. Content-SHA-256 is computed in chunks and the MIME sniff reads the first 4 KiB. New `readPublishUploadBytes(upload)` loads an upload and rejects when its bytes no longer match `contentHash`, because a Blob of a file that changed can return other bytes without an error.
-- `exportArchive` takes `reproducible`: every client with the same schema gets the same bytes and the same tagmanifest hash for a seed at one time. Values, times and the attester come from EAS and file bytes from their Arweave transactions, with no rows read, so `item` can be `{ seedUid, modelName, schemaName }` on a device that holds nothing for the seed. `asOf` (unix seconds) pins the time: a later patch, Version, retraction or revocation doesn't change that bag. It throws `not_synced`, `chain_unavailable`, `incomplete` or `invalid_options` instead of writing a bag another client couldn't reproduce. Files are typed by their bytes, and bag-info.txt carries `Seed-Bag-Format` and `Seed-Bag-As-Of`. Every time in a bag, reproducible or not, now says whose clock it came from (`chain-block`, `local-record`, `export-device`), in PREMIS event details, `item.json` and `bag-info.txt`.
-- New `verifyArchiveAgainstChain(bag, item)` checks a bag against a fresh reproducible export of the item at the time the bag covers, on top of `verifyArchive`'s checks. Every bag from `exportArchive` now carries `VERIFY.txt`.
-- `exportArchive` writes each Html to `data/source/` byte for byte. It decoded and encoded the text again, which dropped a BOM and replaced invalid UTF-8.
-- `exportArchive` records a published Relation or List of relations in `item.json` as seed uids. It wrote `null` for them. A related seed with no uid stays as its local id and is listed in `omitted`.
+- `readPublishUploadBytes` rejects a changed file with `PublishUploadChangedError` (code `UPLOAD_CHANGED_DURING_PUBLISH`, with `itemPropertyName`).
 - New `publish_attempts` table, with `claimPublishAttempt`, `findOpenPublishAttempts` and `updatePublishAttempt`, for `@seedprotocol/publish`. `recordPublishRequests` takes `{ attemptId }` and ends that attempt in its own transaction.
-- **Breaking:** `recordPublishRequest` is now `recordPublishRequests(records)`: all of one publish transaction's seed, version and property uids in one database transaction, repeatable from the same records, and rejecting when the database isn't ready (it used to return without recording). New type `PublishRequestRecord`; `updateSeedUid` takes `{ db }`.
 - `client.stop()`, `client.unload()` and `client.resetLocalData()` end a running EAS sync before closing the database. Network waits end at once, a database write in progress finishes first, and a pending `client.syncFromEas()` rejects with `EAS sync stopped: the client stopped`. The sync used to keep running, and a queued one started, against a closed or deleted database.
+
+### Commits
+
+#### Breaking
+
+- publish: read uploads as disk-backed Blobs (c8ef0992)
+- publish: record a landed multiPublish once, from its receipt (6fe1a60d)
+- archive: exportArchive moves from the SDK into archive (38df2da0)
+
+#### Features
+
+- publish: findPublishByNonceKey returns the Seed uid with modelName (5e23fef2)
+- export the reads exportArchive uses (f41a6e4a)
+- publish: codes on the attempt errors and the changed-upload error (0246ae41)
+- publish: journal each direct EAS transaction (c458a58d)
+- publish: pin each UserOp attempt to its own EntryPoint nonce key (5d9fbee8)
+- publish: reconcile open attempts before any retry or restore sends (ec41d7f5)
+- publish: journal attestation sends, refuse one that may double-attest (7243e1a0)
+
+#### Fixes
+
+- stopping the client ends a running EAS sync (a958da87)
 
 ## 0.8.0 (2026-10-30)
 
@@ -45,9 +167,7 @@ All notable changes to this package are documented in this file.
 #### Features
 
 - eas, query: readers treat an unfilled reference as no related seed (de73cdfc)
-- publish: decode the three-phase multiPublish's reference errors (1c8bb4e8)
 - publish: a contract publish attests both sides of a draft cycle (22e657e4)
-- publish: publish the whole graph in one multiPublish transaction (1d1c3188)
 - a publish reference into a list names the element it fills (69f3e11a)
 - publish: upload size limit, confirm step and upload estimate (68a833f1)
 

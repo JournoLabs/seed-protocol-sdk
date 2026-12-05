@@ -27,11 +27,16 @@ export type { UpdateSeedUidProps } from './db/write/updateSeedUid'
 export { recordPublishRequests, type PublishRequestRecord } from './db/write/recordPublishRequests'
 export {
   claimPublishAttempt,
+  countRecordedPublishParts,
   findOpenPublishAttempts,
+  findPublishAttemptsByNonceKey,
+  findRecordedPublishAttempts,
+  findRecordedPublishParts,
   updatePublishAttempt,
   type NewPublishAttempt,
   type PublishAttemptStatus,
 } from './db/write/publishAttempts'
+export type { PublishAttemptType } from './seedSchema/PublishAttemptSchema'
 export {
   applyPropertyAttestationUidsFromPublish,
 } from './db/write/applyPropertyAttestationUidsFromPublish'
@@ -94,6 +99,7 @@ export type { ValidationError, ValidationResult } from './Schema/validation'
 export { DatabaseNotPersistentError, FileSystemLockedError, UnsupportedBrowserError } from './helpers/FileManager/errors'
 export { checkBrowserSupport, type BrowserFeature, type BrowserSupport } from './helpers/browserSupport'
 export { isLeaderTab, whenLeaderTab, type MultiTabMode } from './helpers/tabCoordinator'
+export { announcePublishLockTaken, onPublishLockTaken } from './helpers/publishLockMessages'
 export { FILES_CHANGED_EVENT } from './helpers/tabEvents'
 export { TabLockTimeoutError } from './helpers/tabLocks'
 export { ClientNotInitializedError, ResetLocalDataBrowserOnlyError } from './client/errors'
@@ -154,6 +160,7 @@ export type {
   FeedFieldManifest,
   ClassifyMediaRefOptions,
   MediaRefClassification,
+  ResolveMediaRefReason,
   ResolveMediaRefResult,
   ResolveMediaRefOptions,
   NormalizedMediaField,
@@ -376,25 +383,34 @@ export {
   type GetPublishGraphOptions,
 } from './db/read/publishGraph'
 export { getPublishModels, type PublishModel, type GetPublishModelsOptions } from './db/read/publishModels'
+// Private Versions on a reading device (ADR 0033): the app's decryptor opens downloaded envelopes.
+export {
+  setEnvelopeDecryptor,
+  openAllEncryptedDownloads,
+  type EnvelopeDecryptor,
+} from './helpers/envelopeContent'
 export {
   itemHasPublishUploadCandidates,
   getPublishUploadData,
   readPublishUploadBytes,
   PublishUploadChangedError,
+  PrivateUploadNotEncryptedError,
   resolveItemStorageChildFile,
   type GetPublishUploadsOptions,
+  type PublishUploadToEncrypt,
+  type EncryptedPublishUpload,
 } from './db/read/getPublishUploads'
 export type { PublishUploadData } from './types/publish'
 
 // Rows, values and files @seedprotocol/archive's exportArchive reads.
-export { findSeedRow } from './db/read/findSeedRow'
+export { findSeedRow, type FoundSeedRow } from './db/read/findSeedRow'
 export { getLatestPublishedVersionRow } from './db/read/getLatestPublishedVersionRow'
 export { getVersionHistoryRows, type VersionHistoryRow } from './db/read/getVersionHistoryRows'
 export { getMetadata } from './db/read/getMetadata'
 export { nameMatchLevels } from './db/read/nameMatchLevels'
-export { resolveModelRecordByNameOrType } from './db/read/resolveModelRecord'
+export { resolveModelRecordByNameOrType, type ResolvedModelRecord } from './db/read/resolveModelRecord'
 export { findRelatedSeedRow, isLivePublishedSeed, isUnpublishedSeed } from './db/read/resolveRelatedSeedRef'
-export { resolveSyncedPropertyName } from './events/item/syncDbWithEas'
+export { resolveSyncedPropertyName, type SyncedPropertyName } from './events/item/syncDbWithEas'
 export { decodeCompositeUpload, isCompositeUpload } from './helpers/compositeUpload'
 export { syncedPropertyValue } from './helpers/easValueTypes'
 export { getExtensionForMimeType, resolveUploadMimeType } from './helpers/mimeTypes'
@@ -405,6 +421,7 @@ export {
   storedValueKind,
   type StoredValueKind,
 } from './storageValue/resolve'
+export { setBlobSources, resolveBlobSource, fetchBlobBytes, type BlobSource } from './storageValue/blobSources'
 export {
   CONTENT_SHA256_TAG,
   CONTENT_TYPE_TAG,
@@ -418,6 +435,7 @@ export {
   estimateDataUriByteLength,
   type PublishWorkSummary,
   type PublishUploadSummary,
+  type PublishUploadTarget,
   type SummarizePublishWorkOptions,
 } from './db/read/summarizePublishWork'
 

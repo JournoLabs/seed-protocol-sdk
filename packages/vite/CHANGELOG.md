@@ -1,8 +1,58 @@
 # @seedprotocol/vite
 
-## Unreleased
+## 0.8.4 (2026-12-05)
+
+- The RDF sidecar check warns when the installed `@seedprotocol/rdf` is older than `@seedprotocol/vite`, and names the version to update to. An older rdf printed the "not a schema with no id" warning for a schema file without ids, with nothing pointing at the version.
+- The check goes on to the next `node_modules/@seedprotocol/rdf` above the root, and then to the resolver, when the nearest one has no usable `exports` or `main` or a `package.json` that doesn't parse. It stopped there and warned that rdf wasn't installed.
+- With an `@seedprotocol/rdf` that reports it, the check warns that the SDK may have stored other ids when the schema file leaves out ids and every term in the sidecar is stale.
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- read vite's own version through require so the built package finds it (651e84ac)
+- flag an older rdf, and keep looking past a partial rdf install (38d0ef54)
+
+## 0.8.3 (2026-11-23)
+
+- The RDF sidecar check finds `@seedprotocol/rdf` installed while the dev server runs on Node 24.21. It looks for `node_modules/@seedprotocol/rdf` at or above the root on disk and imports its entry by file URL; Node 24.21's resolver kept failing a lookup that failed once in the process. Layouts without `node_modules` (Yarn PnP) still go through the resolver.
+- The check reads a schema file without ids against the ids the SDK derives from its names, given an `@seedprotocol/rdf` with that change. It warned that the sidecar was for another schema.
+
+### Commits
+
+#### Fixes
+
+- rdf: schema files without ids, rdf found after install, zero refs, exit 3 (d446e29e)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking:** the RDF sidecar check defaults to `seed.schema.json` and `seed.schema.context.jsonld`, the names `seed-rdf` now defaults to. They were `seedSchema.json` and `seedSchema.context.jsonld`. Rename the files or set `rdfSidecar: { schema }`.
+- The RDF sidecar check runs again when the app's `package.json` changes while `@seedprotocol/rdf` is missing, so installing rdf with the dev server running checks the sidecar. It used to wait for the next edit to the schema or the sidecar.
+
+### Commits
+
+#### Breaking
+
+- archive, arweave, rdf: archive /seed entry, bag format 2, raw reads, rdf defaults (ce7c0ca8)
+
+#### Fixes
+
+- release: refuse a publish that keeps workspace: ranges; rdf sidecar check after install (6d4fc3ba)
+
+## 0.8.1 (2026-11-04)
 
 - The dev server checks an RDF sidecar (`seedSchema.context.jsonld`) against `seedSchema.json` at startup and when either changes, and warns about stale terms and an out-of-date `@context`. It runs only when the sidecar exists and the app has `@seedprotocol/rdf`; `rdfSidecar` sets the paths, or `false` turns it off.
+
+### Commits
+
+#### Features
+
+- warn on a stale RDF sidecar in dev (f76d3775)
+
+#### Other
+
+- rdf: SHACL, sidecar tooling and the dev check (4651475e)
 
 ## 0.8.0 (2026-10-30)
 

@@ -42,6 +42,11 @@ await item.unpublish()
 
 ## Wallet and Attester
 
+The revoke is sent by the registered publish wallet when its sender is the attester. That covers a
+wallet that sends as the ManagedAccount from an admin it doesn't hold in-app, such as
+`createManagedAccountTxSender` with a browser wallet's signer: it revokes through its own sender and the
+in-app wallets aren't used.
+
 When attestations were created by the ManagedAccount (in-app wallet, EIP4337), the SDK will attempt to use that wallet for revoke if the user is connected with a different wallet (e.g. EOA or modular account) that controls the same ManagedAccount. If the ManagedAccount wallet can be auto-connected, the revoke will succeed without the user switching wallets.
 
 With **`useModularExecutor`**, publish sends `multiPublish` to the user’s **ManagedAccount** contract (the modular account signs the transaction). EAS records whatever address actually invoked `attest` / `multiAttest` on-chain (typically the ManagedAccount or its delegate path), not the standalone SeedProtocol deployment used only as the **ABI** for encoding `multiPublish`. Unpublish uses the same attester resolution as other ManagedAccount flows when the on-chain attester matches the managed account. Prefer keeping the **ManagedAccount** as the EAS attester. Revocation is owner-only: `multiRevoke` always goes to EAS from the publishing account, never through the executor module (which has no revoke), so automation session keys cannot revoke. Items whose EAS attester is the **executor module** cannot be revoked — see [PUBLISH_AUTOMATION.md](./PUBLISH_AUTOMATION.md).

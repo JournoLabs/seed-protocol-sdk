@@ -3,7 +3,7 @@ import { Parser, Store } from 'n3'
 import jsonld from 'jsonld'
 import { canonize } from 'rdf-canonize'
 import SHACLValidator from 'rdf-validate-shacl'
-import { clearLocalQuerySource, registerLocalQuerySource } from '@seedprotocol/query'
+import { clearLocalQuerySource, getSeedAttestations, registerLocalQuerySource } from '@seedprotocol/query'
 import {
   PROVISIONAL_BASE_IRI,
   exportSeeds,
@@ -144,9 +144,42 @@ describe('state graph', () => {
     expect(items).toEqual([at(AUTHOR_1), at(AUTHOR_2)])
   })
 
+  // Batch 16 item 22: stateGraph takes SeedAttestations from anywhere, not only getSeedAttestations
+  it('links no seed for an unfilled reference, in a relation or a list', async () => {
+    const placeholder = `0x${'0'.repeat(63)}2`
+    const post = (await getSeedAttestations([POST], { source: 'local' })).get(POST)!
+    const properties = post.properties.map((p) =>
+      p.easName === 'html' ? { ...p, value: placeholder } : p.easName === 'author_identity_ids' ? { ...p, value: [AUTHOR_1, placeholder] } : p,
+    )
+    const changed = stateGraph([{ ...post, properties }], { chainId: CHAIN_ID })
+    const quads = toNQuads(changed)
+    expect(quads).not.toContain(placeholder.slice(2))
+    expect(quads).toContain(AUTHOR_1.slice(2))
+  })
+
+  it('links no seed for the all-zero bytes32, in a relation or a list', async () => {
+    const zero = `0x${'0'.repeat(64)}`
+    const post = (await getSeedAttestations([POST], { source: 'local' })).get(POST)!
+    const properties = post.properties.map((p) =>
+      p.easName === 'html' ? { ...p, value: zero } : p.easName === 'author_identity_ids' ? { ...p, value: [AUTHOR_1, zero] } : p,
+    )
+    const quads = toNQuads(stateGraph([{ ...post, properties }], { chainId: CHAIN_ID }))
+    expect(quads).not.toContain(zero.slice(2))
+    expect(quads).toContain(AUTHOR_1.slice(2))
+  })
+
   it("gives a storage seed's transaction as an ar:// content IRI beside the attested value", () => {
     expect(objects(at(HTML), `${B}ns#content`).map((o) => o.value)).toEqual([`ar://${TRANSACTION_ID}`])
     expect(objects(at(HTML), `${B}p/string/storage_transaction_id`).map((o) => o.value)).toEqual([TRANSACTION_ID])
+    expect(objects(at(HTML), 'https://schema.org/contentUrl')).toEqual([])
+  })
+
+  it('uses an id that has a scheme as the content IRI as it is, and gives it no Arweave contentUrl', async () => {
+    const id = 'ipfs://bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
+    const html = (await getSeedAttestations([HTML], { source: 'local' })).get(HTML)!
+    const properties = html.properties.map((p) => (p.easName === 'storage_transaction_id' ? { ...p, value: id } : p))
+    graph = stateGraph([{ ...html, properties }], { chainId: CHAIN_ID, contentUrl: (tx) => `https://arweave.net/${tx}` })
+    expect(objects(at(HTML), `${B}ns#content`).map((o) => o.value)).toEqual([id])
     expect(objects(at(HTML), 'https://schema.org/contentUrl')).toEqual([])
   })
 
@@ -211,6 +244,10 @@ describe('writers agree, checked by independent parsers', () => {
   it('the vocabulary parses as Turtle', () => {
     const vocabulary = parse(seedVocabulary(), 'Turtle')
     expect(vocabulary.map((q) => q.subject.value)).toContain(`${B}ns#currentVersion`)
+  })
+
+  it('refuses a vocabulary base without the trailing "/" the graph IRIs use', () => {
+    expect(() => seedVocabulary('https://example.com/seed')).toThrow(/must end with "\/"/)
   })
 })
 

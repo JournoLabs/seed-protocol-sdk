@@ -2,7 +2,57 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
+
+- `seed-rdf` prints its note that ids are derived only when it derived some. A schema with an `id`, models without ids and no `metadata.name` got the note although nothing could be derived.
+- "The sidecar is for schema X, not Y" says "(derived from metadata.name)" after Y when the schema file has no id and Y was derived from its name. `checkSidecar`, `toShacl`, `compileLens` and the state graph's lens all throw it.
+- `SidecarReport` has `derivedIdsMismatch`, true when the schema's ids were derived and every term in the sidecar is stale. `seed-rdf check` then says the SDK may have stored other ids for the schema and that they belong in the schema file.
+- A storage id that has a scheme (`ipfs://<cid>`) is the `seed:content` IRI as it is, not percent-encoded and without the `ar://` prefix it got (`ar://ipfs%3A%2F%2F<cid>`). `contentUrl` is called for Arweave transaction ids only.
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- arweave, feed: read an ipfs:// storage id as a URI, not an Arweave id (cbf027bf)
+- say when schema ids were derived, and what a fully stale sidecar means (fc63ae77)
+
+## 0.8.3 (2026-11-23)
+
+- `jsonLdScript(doc)` wraps a JSON-LD document in a `<script type="application/ld+json">` element for an HTML page, escaping `<`, `>`, `&` and U+2028/U+2029 so no value can end the element.
+- A schema file without ids, such as the `seed.schema.json` the docs' tutorial writes, works with `seed-rdf`, `checkSidecar`, `syncSidecar`, `suggestTerms`, `sidecarContext`, `toShacl` and the state graph's lens. Missing schema, model and property ids are derived from `metadata.name` and the model and property names, as the SDK derives them when it loads the file, and `seed-rdf` notes that on stderr. `seed-rdf check` exited 2 with "has no id". The SDK keeps ids a stored schema already had, so the two differ when a file once carried other ids and then dropped them.
+- The state graph links no seed for the all-zero `bytes32` either. It linked `0x00…00` as a seed.
+- `seed-rdf` exits 3 with a one-line message on an unexpected error, such as `sync --write` to a sidecar it can't write. It printed a stack trace and exited 1, the code `check` uses for stale or unreadable terms.
+
+### Commits
+
+#### Features
+
+- feed: Markdown, llms.txt and JSON-LD script for agent-readable pages (7a4288ac)
+
+#### Fixes
+
+- vite: schema files without ids, rdf found after install, zero refs, exit 3 (d446e29e)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking:** `seed-rdf` reads `seed.schema.json` when `--schema` isn't given, and the sidecar defaults to `seed.schema.context.jsonld`. They were `seedSchema.json` and `seedSchema.context.jsonld`, names neither the SDK nor its docs use. Rename the files or pass `--schema`. The name is exported as `DEFAULT_SCHEMA_FILE`.
+- `seedVocabulary(base)` throws a `TypeError` for a base without a trailing `/`, as `iriScheme` does. It wrote `{base}ns#` IRIs that didn't match the graph's.
+- `suggestTerms` suggests `schema:associatedMedia` for an Html property named `html`, `body` or `content`. It suggested `schema:text`, whose range is Text, for a value that is a storage seed's IRI.
+- The state graph links no seed for any unfilled reference slot (a non-zero relation value below 2^32). It skipped only `0x…20`, so `stateGraph` given another placeholder linked it as a seed.
+- `engines.node` is `>=20.18.1`, the floor of its dependencies `@seedprotocol/eas` and `@seedprotocol/query`. It said `>=20.12.0`, where those dependencies don't install.
+
+### Commits
+
+#### Breaking
+
+- archive, arweave, vite: archive /seed entry, bag format 2, raw reads, rdf defaults (ce7c0ca8)
+
+#### Fixes
+
+- query, eas: QueryModels typing, unfilled references, readSeedAtTime, uid case (d122f018)
+
+## 0.8.1 (2026-11-04)
 
 - New package. `exportSeeds(seedUids, { chainId })` reads seeds with `getSeedAttestations` from @seedprotocol/query and returns their state graph: each seed's values at its head Version, with IRIs minted from the on-chain schemas (`{base}c/{model}`, `{base}p/{easType}/{easName}`, `{base}eas/{chainId}/{uid}`). `toQuads` gives RDF/JS quads; `toNQuads`, `toTurtle` and `toJsonLd` write RDF 1.1 N-Quads, Turtle and JSON-LD 1.1. `seedVocabulary` gives the Seed vocabulary in Turtle. The base IRI defaults to `PROVISIONAL_BASE_IRI`, which isn't registered yet.
 - New `lens` option on `exportSeeds` and `stateGraph`: `{ schema, sidecar }` maps models and properties, by id, to terms such as `schema:headline`, and types Numbers (`xsd:integer`, `xsd:decimal`, canonical `xsd:double`) and Dates (`xsd:dateTime`). `StateGraph.warnings` lists terms it couldn't use.

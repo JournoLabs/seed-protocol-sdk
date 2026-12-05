@@ -13,6 +13,12 @@ export type SeedRecord = {
   readonly timeCreated: number
   readonly versionUid: string
   readonly data: SeedData
+  /**
+   * Fields of `data` (a List's name for one of its elements) that still hold an Arweave transaction
+   * URL because no read gateway returned the body. A later read tries them again, cached or not.
+   * Absent when every body was read or `hydrateStorage` is false.
+   */
+  readonly unreadStorage?: readonly string[]
 }
 
 /** Where to load Seed/Version/property attestations from. Default `'remote'`. */
@@ -98,16 +104,26 @@ export type VersionPin = {
   asOf?: number
 }
 
-/** Options for `getSeed` (changelog is single-seed only). */
-export type GetSeedOptions = AssembleOptions & VersionPin & {
+/** What a read returns, and how its changelog is built. */
+export type ChangelogReadOptions = {
   /** Default `'data'`. */
   include?: ChangelogInclude
   changelog?: ChangelogOptions
 }
 
-/** Options for `getSeeds`: the assemble options, plus versions to read for some of the seeds. */
-export type GetSeedsOptions = AssembleOptions & {
-  /** By seed UID (any case). A seed without its pinned version is left out of the result. */
+/** Options for `getSeed`. */
+export type GetSeedOptions = AssembleOptions & VersionPin & ChangelogReadOptions
+
+/**
+ * Options for `getSeeds`: the assemble options, versions to read for some of the seeds, and
+ * `getSeed`'s `include` and `changelog`. Every seed's changelog is built from one request for the
+ * properties of all their Versions; `since` and `limit` filter each seed's entries after that read.
+ */
+export type GetSeedsOptions = AssembleOptions & ChangelogReadOptions & {
+  /**
+   * By seed UID (any case). A seed without its pinned version is left out of the result. A pin
+   * applies to `data`; the changelog covers every Version, as with `getSeed`.
+   */
   pins?: ReadonlyMap<string, VersionPin>
 }
 
@@ -177,4 +193,10 @@ export type AttestationChange = {
   timeCreated: number
   /** Unix seconds; 0 when not revoked. */
   revocationTime: number
+  /** Lowercase. Set on changes found by a `halves` filter, and by sources that list them. */
+  schemaId?: string
+  /** Lowercase. */
+  attester?: string
+  /** Lowercase. */
+  recipient?: string
 }

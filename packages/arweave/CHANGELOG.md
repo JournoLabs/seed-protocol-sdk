@@ -2,14 +2,69 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
+
+- New `publicStorageUrl(storageId, { ipfsGateway })`: `<gateway>/ipfs/<cid>` for an `ipfs://<cid>` id (default gateway `DEFAULT_IPFS_GATEWAYS[0]`, `https://ipfs.io`, the first of the two `@seedprotocol/ipfs` uses), the public Arweave `/raw/<id>` URL for an Arweave id, and undefined for any other scheme. New `hasUriScheme(storageId)`. `resolveSeedRssImageRelationRef` and `resolveSeedRssImageRelationFromItem` take an `ipfsGateway` option and return the gateway URL as `mediaUrl` for an `ipfs://` id. They returned `https://<gateway>/raw/ipfs://<cid>`.
+- New type `ResolveMediaRefReason`, the union of values `ResolveMediaRefResult.reason` takes: `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` and `'unknown_ref'`. `reason` was `string`.
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- feed, rdf: read an ipfs:// storage id as a URI, not an Arweave id (cbf027bf)
+
+#### Other
+
+- CHANGELOG corrections for 0.8.3, ResolveMediaRefReason, released-section check (22cc5e1d)
+
+## 0.8.3 (2026-11-23)
+
+- The across-gateways reads try the host from before the read-gateway probe last: the one `setHost` configured, else the default `arweave.net`. Without `setHost`, a probe that moved the host past a failing `arweave.net` (to `zigza.xyz`, say) made the probe's pick the host tried last, and `arweave.net` wasn't tried.
+- `getTransactionData`'s and `readArweaveRawAcrossGateways`'s JSDoc say what `decode: false` skips on each: the preferred gateways and the read transform on `getTransactionData`, only the transform on the across-gateways reads.
+
+### Commits
+
+#### Fixes
+
+- mapping, sdk: batch 17 Phase 5 (5df16a02)
+
+## 0.8.2 (2026-11-09)
+
+- **Breaking:** `fetchArweaveRawFromBaseUrl` returns `{ baseUrl, outcome, response? }` instead of `Response | undefined`. `outcome` is the HTTP status, `'timeout'` or `'network'`; `response` is set only for a 2xx answer.
+- New `readArweaveRawAcrossGateways(transactionId, options)`: `/raw/{id}` on each read gateway at most once, returning `{ bytes, attempts }` with what each gateway answered. `fetchArweaveRawBytesAcrossGateways` and `fetchArweaveRawTextAcrossGateways` wrap it.
+- The across-gateways reads try the configured host (`ArweaveClient.getBaseUrl()`) last when the resolved gateways leave it out, as the browser download worker already did.
+- `fetchArweaveRawBytesAcrossGateways(id, { decode: false })` returns the transaction's bytes as a gateway serves them, without the registered content read transform, as `getTransactionData` does. The default still applies the transform.
+- `isEncryptedArweaveContent(bytes)`: true for a `seed-private/v1` envelope (ADR 0033). `fetchArweaveRawTextAcrossGateways` returns undefined for an envelope that no read transform decrypted, rather than decoding ciphertext as text.
+
+### Commits
+
+#### Breaking
+
+- sdk: one gateway pass and one warning per missed Html body (99aa5031)
+
+#### Features
+
+- sdk: keep unopened encrypted envelopes out of text and media reads (ee9a618e)
+
+#### Fixes
+
+- archive, rdf, vite: archive /seed entry, bag format 2, raw reads, rdf defaults (ce7c0ca8)
+
+## 0.8.1 (2026-11-04)
 
 - New `fetchArweaveRawBytesAcrossGateways(transactionId, options)`: `fetchArweaveRawTextAcrossGateways` without the decoding, for callers that need the transaction's exact bytes.
 
+### Commits
+
+#### Features
+
+- sdk: reproducible bags from EAS and Arweave, with asOf (046de15a)
+
 ## 0.8.0 (2026-10-30)
 
-- `probeGateway(url, signal)` from JavaScript throws a `TypeError` naming `{ signal }`. The signal was ignored, so the caller lost its abort and waited out the 5 s timeout.
-- `ArweaveTransaction` is the arweave package's `Transaction`, and `createTransaction` (on `BaseArweaveClient`, `IArweaveClient` and the default client) returns `Promise<ArweaveTransaction>`. Both were `any`, so code that read a property `Transaction` doesn't have now fails to type-check. Nothing changed at runtime.
+- `probeGateway(url, signal)` from JavaScript rejects with a `TypeError` naming `{ signal }`. The signal was ignored, so the caller lost its abort and waited out the 5 s timeout.
+- `ArweaveTransaction` is the arweave package's `Transaction`, and `createTransaction` (on `BaseArweaveClient`, `IArweaveClient` and the default client) returns `Promise<ArweaveTransaction>`. Both were `any`. `Transaction` keeps the arweave package's `[key: string]: any` index signature, so reading a property it doesn't declare still type-checks. Nothing changed at runtime.
 
 ### Commits
 

@@ -9,6 +9,7 @@ import {
   type TransactionTag,
 } from '@seedprotocol/sdk'
 import type { Chain } from 'viem'
+import type { InAppWalletAuth } from 'thirdweb/wallets'
 import { revokeAttestations } from './services/revoke/revokeAttestations'
 import { publishItem } from './helpers/publishItem'
 import {
@@ -17,7 +18,7 @@ import {
   resolveEasChainDeployment,
   type EasChainDeployment,
 } from '@seedprotocol/eas'
-import { MANAGED_ACCOUNT_FACTORY_ADDRESSES } from './helpers/constants'
+import { MANAGED_ACCOUNT_FACTORY_ADDRESSES, SEED_DELEGATE_ADDRESSES } from './helpers/constants'
 import { ethers } from 'ethers'
 import { DEFAULT_PUBLISH_CHAIN } from './helpers/defaultChain'
 import { getPublishWallet } from './helpers/publishWalletRegistry'
@@ -56,7 +57,18 @@ export interface ThirdwebWalletOptions {
    * same either way.
    */
   modularWalletMode?: 'EIP7702' | 'EOA'
+  /**
+   * Sign-in options for both in-app wallets, in the order the connect modal shows them. Default
+   * `['farcaster', 'email', 'passkey', 'phone']`.
+   *
+   * An in-app wallet belongs to the login that created it. Removing an option stops new sign-ins
+   * with it and locks out returning users who never linked another login to their account.
+   */
+  authOptions?: InAppWalletAuth[]
 }
+
+/** The in-app wallets' sign-in options when {@link ThirdwebWalletOptions.authOptions} is unset. */
+const DEFAULT_IN_APP_AUTH_OPTIONS: readonly InAppWalletAuth[] = ['farcaster', 'email', 'passkey', 'phone']
 
 export interface PublishConfig {
   /**
@@ -89,6 +101,12 @@ export interface PublishConfig {
    * Built in for Optimism Sepolia; required on other chains when those flows are enabled.
    */
   managedAccountFactoryAddress?: string
+  /**
+   * Seed EIP-7702 delegate on {@link chain} (ADR 0040). With `accountMode: 'eip7702'`, EOAs delegate
+   * to it and publish with `multiPublish` as themselves. Defaults to the known deployment for
+   * `chain.id`; without one, EOAs delegate to `Simple7702Account` and attest through EAS directly.
+   */
+  seedDelegateAddress?: string
   /**
    * JSON-RPC URL for the publish chain. Required when `thirdwebClientId` is unset.
    * Prefer a public chain RPC from Node. A domain-locked client id in the default
@@ -199,11 +217,24 @@ export interface PublishConfig {
    */
   useArweaveBundler?: boolean
   /**
+   * Where Image, File, Html and Json bytes go. Default: Arweave, through the upload API's bundler or
+   * Turbo (`payment.storage`). The ids it returns are what storage seeds attest.
+   */
+  blobStore?: import('./blobStore/types').BlobStore
+  /**
    * Tags appended to every Arweave upload after Content-SHA-256 / Content-Type (e.g. App-Name).
    * Merged at publish time with {@link CreatePublishOptions.arweaveUploadTags} as
    * `[...config, ...options]`.
    */
   arweaveUploadTags?: TransactionTag[]
+  /**
+   * Encrypts the uploads of private properties (ADR 0033): build it with
+   * `createPrivateUploadEncryptor` from `@seedprotocol/encryption`, wrapping to the publisher's
+   * registered key. Without it, publishing a private Html, Json, File, Image or ItemStorage value
+   * fails with `PrivateUploadNotEncryptedError` (from `@seedprotocol/sdk`) before anything is
+   * uploaded. Public uploads never reach it.
+   */
+  encryptPrivateUpload?: import('@seedprotocol/sdk').GetPublishUploadsOptions['encryptUpload']
   /**
    * Default Html embedded data-URI policy for publishes when not overridden per {@link CreatePublishOptions}.
    * Default behavior when unset: `materialize`.
@@ -256,13 +287,21 @@ export interface PublishConfig {
    */
   maxPublishGas?: bigint
   /**
+   * How long, in milliseconds, the publish chain client waits for each RPC request before it gives
+   * up (and retries, as viem does). Default viem's 10,000. A publish whose gas estimate times out
+   * on every try fails with `PublishGasError` `GAS_ESTIMATE_UNAVAILABLE` before sending, so raise it
+   * for a node that estimates large publishes slowly.
+   */
+  rpcTimeoutMs?: number
+  /**
    * Most a publish may upload, summed over its files, in bytes. Default 100 MiB; `Infinity` turns
    * the limit off. A larger publish fails with `UploadTooLargeError` before reading any file.
    */
   maxUploadBytes?: number
   /**
-   * Above this many upload bytes (default 25 MiB; `Infinity` never asks) a publish fails with
-   * `UploadNeedsConfirmError` unless it is given `confirmUpload: true`.
+   * Above this many upload bytes (default 25 MiB) a publish fails with `UploadNeedsConfirmError`
+   * unless it is given `confirmUpload: true`. It also asks when the publish would use over a quarter
+   * of the device's memory. `Infinity` never asks; the estimate's `memory.risk` still reports it.
    */
   confirmUploadAboveBytes?: number
   /** Uplink speed used for upload time estimates. Default 5 Mbit/s. */
@@ -296,7 +335,8 @@ export interface CreatePublishOptions {
   htmlArweaveRefs?: import('@seedprotocol/sdk').HtmlArweaveRefs
   /**
    * Called when this publish run succeeds with the resolved Seed/Version/property UID batch.
-   * Overrides {@link PublishConfig.onPublished} when both are set.
+   * Overrides {@link PublishConfig.onPublished} when both are set. A run restored after a reload or
+   * a restart calls {@link PublishConfig.onPublished}: a function isn't saved with the run.
    */
   onPublished?: import('./services/publishedBy').OnPublishedCallback
   /** Overrides {@link PublishConfig.authorizePublish} for this publish. */
@@ -317,8 +357,21 @@ export interface CreatePublishOptions {
    * Needs a wallet whose sender pins its nonce (`pinsNonceOn`), and a publish through the Seed
    * contract: either missing fails with `PublishNonceKeyError` before anything is uploaded. A key
    * is spent once a UserOp lands under it, reverted or not, and then fails the same way.
+   *
+   * One key covers a publish split across transactions (ADR 0036): part 1 sends under
+   * `publishNonceKey(nonceKey)` and part *k* under `publishNonceKey(nonceKey, k)`, and
+   * `findPublishByNonceKey` lists every part that landed. A run that replaces a parked publish of
+   * this item takes its count of recorded parts, and its `nonceKey` when this option is left out,
+   * so it sends its next part under the next part's key.
    */
   nonceKey?: string
+  /**
+   * A license offer to attest with this publish (ADR 0039): the offer refers to the root item's
+   * Version and goes in the same transaction as the root's property attestations. The license
+   * offer schema must be registered on the chain (`ensureLicenseOfferSchema`); without it, or with
+   * an invalid offer, the publish fails before anything is uploaded.
+   */
+  licenseOffer?: import('./services/licenseOffer').LicenseOfferInput
 }
 
 /** Internal: module-level config ref set by PublishProvider on mount. */
@@ -340,16 +393,20 @@ export function getConfigRef(): PublishConfig | null {
 
 /**
  * `uploadApiBaseUrl` is where uploads and the operator's storage payments go. With operator-paid
- * storage (the default) it must be set, or requests would go to `undefined/api/upload/...`.
+ * storage (the default) and a blob store that uses the upload API (`BlobStore.usesUploadApi`) it
+ * must be set, or requests would go to `undefined/api/upload/...`.
  * Whenever it is set it must be an absolute http(s) URL, or in a browser a path from the page's
  * origin (`/seed-api`).
  */
-export function assertUploadApiBaseUrl(c: Pick<PublishConfig, 'uploadApiBaseUrl' | 'payment'>): void {
+export function assertUploadApiBaseUrl(c: Pick<PublishConfig, 'uploadApiBaseUrl' | 'payment' | 'blobStore'>): void {
   const raw = typeof c.uploadApiBaseUrl === 'string' ? c.uploadApiBaseUrl.trim() : ''
   if (!raw) {
+    const store = c.blobStore
+    // Only an explicit false skips it: a store written before the field existed sends uploads the old way.
+    if (store && store.usesUploadApi === false) return
     if ((c.payment?.storage ?? 'operator') === 'operator') {
       throw new Error(
-        'initPublish: uploadApiBaseUrl is required (the upload API that stores files on Arweave), unless payment.storage is "user".',
+        `initPublish: uploadApiBaseUrl is required (the upload API that stores files on Arweave) because the blob store "${store?.id ?? 'arweave'}" uses it, unless payment.storage is "user".`,
       )
     }
     return
@@ -413,6 +470,8 @@ export interface ResolvedPublishConfig extends PublishConfig {
    * Use {@link requireManagedAccountFactoryAddress} where a factory is mandatory.
    */
   thirdwebAccountFactoryAddress: string | undefined
+  /** Seed EIP-7702 delegate on the publish chain, or undefined when none is known. */
+  seedDelegateAddress: `0x${string}` | undefined
   /** `''` when unset (user-paid storage). */
   uploadApiBaseUrl: string
   /** Resolved verification origin (defaults to uploadApiBaseUrl). */
@@ -443,6 +502,7 @@ export type ResolvedThirdwebWalletOptions = {
   bundlerUrl: string | undefined
   sponsorGas: boolean
   modularWalletMode: 'EIP7702' | 'EOA'
+  authOptions: InAppWalletAuth[]
 }
 
 /** Applies defaults to {@link PublishConfig.thirdweb}. */
@@ -454,6 +514,7 @@ export function resolveThirdwebWalletOptions(
     bundlerUrl: tw.bundlerUrl?.trim() || undefined,
     sponsorGas: resolveSponsorGas(config ?? {}),
     modularWalletMode: tw.modularWalletMode ?? 'EIP7702',
+    authOptions: [...(tw.authOptions ?? DEFAULT_IN_APP_AUTH_OPTIONS)],
   }
 }
 
@@ -483,6 +544,8 @@ export function getPublishConfig(): ResolvedPublishConfig {
     ...config,
     thirdwebAccountFactoryAddress:
       config.managedAccountFactoryAddress ?? MANAGED_ACCOUNT_FACTORY_ADDRESSES[chain.id],
+    seedDelegateAddress:
+      (config.seedDelegateAddress as `0x${string}` | undefined) ?? SEED_DELEGATE_ADDRESSES[chain.id],
     easContractAddress: easChain.easContractAddress,
     schemaRegistryAddress: easChain.schemaRegistryAddress,
     easChain,

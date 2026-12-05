@@ -1,6 +1,7 @@
 # 0026. Seeds publish through statement and blob stores, and link across stores through proxy Seeds
 
-- **Status:** Proposed
+- **Status:** Accepted for the blob half: `BlobStore` and `BlobSource` shipped in 0.8.2.
+  `StatementStore` and the proxy Seeds have no code yet.
 - **Date:** 2026-10-27
 - **Scope:** `@seedprotocol/sdk` (publish payload, sync, uid checks, ownership, relations),
   `@seedprotocol/publish` (attestation strategies, uploads, verification), `@seedprotocol/eas`,
@@ -85,15 +86,72 @@ type PublishReceipt = {
   raw?: unknown                      // stored in attestation_raw
 }
 
+// Amended 2026-11-04: the write half, as built in @seedprotocol/publish (see "Blob store writes").
 interface BlobStore {
-  readonly id: string                // 'arweave', 's3', ...
-  put(uploads: PublishUploadData[], ctx: PublishContext): Promise<BlobRef[]>
-  exists(refs: BlobRef[]): Promise<boolean[]>
-  get(ref: BlobRef, opts?: { signal?: AbortSignal }): Promise<Uint8Array>
-  url(ref: BlobRef): string | null
+  readonly id: string                // 'arweave', 'ipfs', ...
+  prepare(uploads: PublishUploadData[], ctx: BlobStoreContext): Promise<PreparedBlobs>
+  send(pending: unknown[], ctx: BlobStoreContext): Promise<void>
+  assertStored(ids: string[]): Promise<void>
+  // Amended 2026-11-25 (batch 18): whether uploads go through the upload API or Turbo, and an
+  // optional check that a replacing publish can reuse an upload (otherwise assertStored).
+  readonly usesUploadApi: boolean
+  reusable?(id: string, upload: PublishUploadData): Promise<boolean>
 }
+type PreparedBlobs = { ids: string[]; pending?: unknown[] }
 type BlobRef = { id: string; sha256: string }
 ```
+
+### Blob store writes
+
+Added 2026-11-04. The first draft had one `put` that returned refs. Publish can't use that, because
+it needs an upload's id before the upload is sent: Html with embedded images is uploaded in a second
+pass, after the images' ids are spliced into it, and the ids go into the publish record before
+anything is sent. So a write is three calls:
+
+- `prepare` fixes each upload's id. Arweave signs ANS-104 data items, whose id is the signature's
+  hash. A content-addressed store computes it from the bytes (an IPFS CID, a Swarm reference).
+  An app's `signDataItems` signs and uploads in one step, so `prepare` returns no `pending`.
+- `send` uploads what `prepare` left pending. `pending` stays in memory and isn't saved with the
+  publish, as signed data items aren't today.
+- `assertStored` throws unless each id can be read back. Publish calls it before any attestation
+  names an id.
+
+The interface lives in `@seedprotocol/publish`, beside the code that calls it, and
+`PublishConfig.blobStore` selects one; the default is `arweaveBlobStore` (the upload API's bundler,
+or Turbo with `payment.storage: 'user'`). `anchorArchive` always uses Arweave, since the path
+manifest it uploads names Arweave ids.
+
+Reads are not part of this interface; see "Blob store reads".
+
+### Blob store reads
+
+Added 2026-11-04. Readers live in the SDK, which can't depend on `@seedprotocol/publish`, and file
+downloads run in a worker built from a string, which can't be passed a store object. So the read
+half is a separate SDK interface, `BlobSource`, set with `SeedConfig.blobSources` (or
+`setBlobSources`):
+
+```ts
+interface BlobSource {
+  readonly id: string
+  key(storageId: string): string | undefined   // 'ipfs://<cid>' -> '<cid>'; undefined if not ours
+  urls(key: string): string[]                  // tried in order
+  sha256?(key: string): string | undefined     // when the id fixes the bytes' hash
+}
+```
+
+A store package other than Arweave exports both halves, a `BlobStore` for publish and a `BlobSource`
+for the SDK. An id no source claims is an Arweave transaction id and is read as before: the
+gateway list's `/raw/<id>`, verified against the Content-SHA-256 tag.
+
+The page resolves each id before it posts to the worker. The worker gets the key in place of the
+transaction id and the source's URLs in place of the gateway list, and checks `sha256` the same way
+it checks the tag. The key also names the local file (`images/<key>`, `html/<key>.html`, a synced
+ItemStorage row's `<key><extension>`), so it may not hold `.`, `/`, `\` or `:`, and `key` must
+accept its own keys. Sources are tried before the Arweave id match, since the first 43 characters
+of a base32 CID also look like a transaction id.
+
+Without `sha256`, a source's downloads are saved unverified. Html link rehosting (ADR 0025) still
+moves only Arweave links.
 
 A Seed has one **home store**, the store its Seed statement was first published to. Its Versions
 and properties are published there. It reaches other stores through proxy Seeds (below).

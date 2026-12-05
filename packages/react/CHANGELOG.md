@@ -2,6 +2,37 @@
 
 All notable changes to this package are documented in this file.
 
+## 0.8.4 (2026-12-05)
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+
+## 0.8.3 (2026-11-23)
+
+- Depends on `drizzle-orm` `^0.45.4` (was `^0.44.3`). Versions before 0.45.2 wrote names passed to `sql.identifier()` and `sql.as()` into SQL unescaped (CWE-89). An app that also imports `drizzle-orm` should move to 0.45 so both use one copy.
+
+## 0.8.2 (2026-11-09)
+
+- `SeedImage` doesn't fall back to a gateway URL for an image whose property has `valueStatus: 'encrypted'` (a private image this device has no key for): the gateway only holds its ciphertext. It shows the transparent placeholder; check `valueStatus` to render your own.
+- A `SeedProvider` or `SeedClientGate` remounted with addresses that differ from the stored ones applies them with `client.setAddresses`. It kept the stored addresses, so an app that unmounts its provider or gate across a user switch kept the previous user's, and ownership and sync followed that account. 0.7.13 applied them. A remount with `[]` still keeps the stored addresses.
+
+### Commits
+
+#### Features
+
+- sdk: open private Versions on a reading device (170f1789)
+
+#### Fixes
+
+- a remount with other addresses applies them (788fcd85)
+
+## 0.8.1 (2026-11-04)
+
+No user-facing changes; released at the same version as the other packages.
+
 ## 0.8.0 (2026-10-30)
 
 - **Breaking:** `SeedProvider` and `SeedClientGate` apply a change to their `addresses` (`initConfig.addresses` for the gate) with `client.setAddresses` instead of running `client.init` again, which now leaves the stored addresses alone. Passing `[]` after a disconnect clears them. A remount runs init again and doesn't change them, so a gate remounted with `addresses: []` keeps the connected wallet's addresses. Leaving the prop out keeps the stored ones. A failed `setAddresses` is logged.
@@ -11,10 +42,6 @@ All notable changes to this package are documented in this file.
 #### Breaking
 
 - a repeat client.init leaves the stored addresses alone (0417ee9f)
-
-#### Fixes
-
-- sdk: use seedprotocol.io for the schema file $schema URL (ea2d96e3)
 
 ## 0.7.13 (2026-10-29)
 
