@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth` on the remote source leave out property attestations that share the model's schema UID (an `author` property under `bytes32 author`); they returned them as seeds of the model. `limit` and `skip` now count seeds only.
 - `diffVersionSnapshots` lists a snake_case property once in `changedKeys`, as snake_case. It listed the property under its camelCase alias as well, so `get_changelog` in `@seedprotocol/mcp` printed each change twice. `before` and `after` still carry both keys.
@@ -11,6 +11,21 @@ All notable changes to this package are documented in this file.
 - New pair reads: `getInclusions(publicationUids)`, `inclusionsForPosts(postUids)`, `getStaff(publicationUids)` and `mastheadsForIdentity(identityUid)`, with types `Inclusion`, `PostInclusion` and `PairReadOptions`. They list the posts live in a publication and the identities on its staff by the Inclusion and Staff pair rules (ADR 0037): both halves by the right seed attesters, the newest of each unrevoked and linked, and for an Inclusion a live pinned Version of the post by its attester. Each Inclusion carries a `pin` to pass to `getSeeds(uids, { pins })`. Halves by anyone else and pairs whose seeds share an attester are ignored.
 - New `pendingFor({ publicationUids?, attester? })`, with types `PendingHalf` and `PendingForFilter`: the Inclusion and Staff first halves no one has answered, meaning offers to the given publications and offers or asks waiting on the given attester. A half counts as answered once a half of the same schema by the other side's seed attester references it, revoked or not, so it doesn't wait again after a Remove or a Leave. Each row has `kind`, `half` (`'author'` for an offer, `'owner'` for an ask), the uid, schema, attester, recipient, `timeCreated` and the seeds it names. Answers are cached and checked like the other pair reads.
 - The cache's change check can also ask for attestations of given schemas by, or addressed to, given addresses (`SeedDependencies.halves`, `QueryDataSource.listChangesSince({ halves })`), so a cached pair answer sees a new offer, whose `refUID` is zero, and a revoked half on either side. `AttestationChange` has optional `schemaId`, `attester` and `recipient`. `QueryDataSource` has an optional `listPairHalves`, which the remote source implements.
+
+### Commits
+
+#### Features
+
+- pendingFor lists unanswered Inclusion and Staff halves (b92a7d07)
+- live Inclusion and Staff pair reads (b3501fa8)
+- getLicense and getLicenseHistory (b1f5e35c)
+
+#### Fixes
+
+- eas: seed reads return only attestations with refUID zero (4ebfc7f7)
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- list a snake_case property once in a version diff (dc2a2d65)
+- a pinned Version revoked by asOf has no license (59efd547)
 
 ## 0.8.3 (2026-11-23)
 

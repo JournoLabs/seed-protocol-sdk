@@ -1,5 +1,13 @@
 # @seedprotocol/next
 
+## 0.8.4 (2026-12-05)
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+
 ## 0.8.3 (2026-11-23)
 
 No user-facing changes; released at the same version as the other packages.

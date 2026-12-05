@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - A publish through a registered wallet that sends as a ManagedAccount (`createManagedAccountTxSender`, with `useModularExecutor`) whose account isn't deployed on the publish chain fails in `checking` with `ManagedAccountPublishError` `MANAGED_ACCOUNT_NOT_DEPLOYED`, naming the account, before schemas are registered or anything is uploaded. It used to fail after the uploads with `MANAGED_ACCOUNT_SET_EAS_FAILED`. The sender's first transaction deploys the account.
 - A `multiPublish` whose transaction succeeds with no `Attested` event from the attester on the configured EAS closes its attempt as reverted, so a retry sends again. On the Seed delegate route the send fails with the new `MultiPublishAttestedNothingError` (a `PublishTransactionRevertedError`, code `MULTI_PUBLISH_ATTESTED_NOTHING`); a run restored after a reload finds such an attempt and sends again. The Seed delegate inherits Simple7702Account's payable fallback, which accepts a call it doesn't route and attests nothing; that publish used to finish with no seed uid and no error.
@@ -42,6 +42,74 @@ All notable changes to this project will be documented in this file.
 - **Breaking:** `PublishBlocker` gains `'parked_in_other_tab'` and `'running_in_other_tab'`. `PublishManager.publishBlocker` returned `'none'` for a publish another tab holds; it now reads that tab's last saved state from the seed's latest `publish_processes` row and returns `'parked_in_other_tab'` when the publish waits in `attestationFailureRecoverable` or `attestationFailureRecoverableDirectToEas`, and `'running_in_other_tab'` otherwise, including before its first save.
 - **Breaking:** `ensureWalletThenPublish` and `ensureSmartWalletThenPublish` return the new outcome `parked_in_other_tab` when another tab of the app holds the seed's publish parked after a failed attestation; nothing starts, and `item.publish` rejects with a message to retry it in that tab. `already_publishing` no longer covers that case; another tab's publish in any other state still gives it.
 - `useItemPublishStatus` returns `heldBy`, which tab holds the seed's publish lock (`'here'`, `'other-tab'`, `'none'`; `undefined` until read). When another tab holds an `in_progress` publish, `publishValue` is the state that tab last saved; it was `undefined`, so a publish parked in another tab looked like one with no state. `heldBy` is read again when the row or this tab's run changes, not when the lock changes.
+
+### Commits
+
+#### Breaking
+
+- remove resumesOnNextLoad (ae73aade)
+
+#### Features
+
+- OP Sepolia defaults to the deployed Seed delegate (3691be96)
+- PublishServiceUnreachableError for a publish request with no response (2b3d95fc)
+- partsSent and expectedParts on a publish run (3f451d29)
+- a running publish attests only as the address it runs as (97332cd7)
+- rpcTimeoutMs for the publish chain client (caa3438c)
+- EOAs delegated to the Seed delegate publish with multiPublish (8e43a3b0)
+- EIP-7702 sender delegates to the Seed delegate when one is configured (7cc3f380)
+- let the app choose the in-app sign-in options (09de0721)
+- sponsor deposit preflight and useSponsorStatus (34c2e25b)
+- fall back to user-paid gas when the sponsor declines (5b99d64b)
+- payment.whenSponsorDeclines and confirmSelfPay config (f05310c1)
+- onPublished lists the uids of every part of a split publish (fd8110fe)
+- estimatePublishCost returns expectedPublishTransactions (52149d61)
+- useItemPublishStatus re-reads heldBy when the lock changes (4fd448b3)
+- sdk: tabs hear when another tab takes a publish lock (62c2efef)
+- an open tab takes over a publish whose tab closed (a2d7b38b)
+- waitForPublishLock and onPublishLockHolderChange (f90a1eb5)
+- useItemPublishStatus shows a publish parked in another tab (8695d411)
+- startPublish returns parked_in_other_tab for a publish parked in another tab (5badf45e)
+- publishBlocker reports a publish parked or running in another tab (faf7ca34)
+- Inclusion and Staff schemas and half helpers (0e60532d)
+- send a license offer with a publish (1cf18483)
+
+#### Fixes
+
+- count Bun 1.3's fetch connection error as no response (5862229d)
+- send a licence offer when another client's later offer changed the terms (abe02909)
+- skip the ManagedAccount deploy check for a wallet with no sender (abef0b4e)
+- refuse an undeployed ManagedAccount sender before uploads (3f53762f)
+- forget a restored run's id once the manager holds it (ee667b53)
+- a multiPublish that attested nothing closes its attempt as reverted (b81e8e79)
+- waitForPublishReceipt fails with RPC_UNREACHABLE when the RPC stops answering (3841a007)
+- a restored run never handed to the manager stops waiting (14c2190b)
+- a reverting gas estimate isn't reported as unavailable (5ead5425)
+- count each attestation's base cost in the local gas estimate (5f632d5c)
+- don't send a publish whose gas estimate can't be read (14d5027d)
+- a tab's owned addresses count for the takeover wallet check (6e61edbf)
+- a tab takes over or restores a publish only with its wallet (5acf5d62)
+- Seed delegate review fixes (caa5d4f3)
+- sponsor fallback review fixes (dd59b78f)
+- don't send UserOps from an EOA delegated to another account (863e95f9)
+- route a pending part under the host key to outcome-unknown, harden uid reads (e4a5dc94)
+- a host nonceKey that finished a publish of the item isn't continued (a6c89d3e)
+- count a split publish's parts from the rows under the host nonce key (33bfb35c)
+- ipfs, sdk: a store without usesUploadApi still needs the upload API (3591beec)
+- say how many parts of a split publish are on chain in a failure (55f1a2ea)
+- findPublishByNonceKey answers an unused key from any fromBlock (ed573232)
+- recognise restored repeating errors in the built package (98cc540c)
+- encryption: null for non-envelope bytes; encryption doc fixes (ebd00677)
+- ipfs: check the IPFS copy when a replacing publish reuses an upload (6830a696)
+- an IPFS-only store needs no upload API and prices no Arweave storage (bdc61c99)
+- don't repeat the Seed's newest license offer from another run (d55442b0)
+- read an attested license offer from the run's recorded attempts (8264e4bc)
+- don't attest a license offer twice after a direct EAS crash (016b6a4a)
+- takeover races with stop, Publish and stopAll (183a2ccf)
+
+#### Other
+
+- an open tab takes over a closed tab's publish (ADR 0037) (ec06943f)
 
 ## 0.8.3 (2026-11-23)
 

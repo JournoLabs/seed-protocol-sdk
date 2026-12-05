@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - EAS sync no longer stores a property attestation as a seed when the property shares a model's schema UID (an `image` property and an `Image` model under `bytes32 image`), in the main sync or when following a relation. Seeds stored that way by an earlier version stay in the local database until `client.resetLocalData()`.
 - `publish_processes` gains `error_service` (migration 0034): `@seedprotocol/publish` saves the `url` and `userOpSent` of a `PublishServiceUnreachableError` there as JSON. Rows saved before the migration, and rows for other errors, have null.
@@ -14,6 +14,30 @@ All notable changes to this package are documented in this file.
 - `publish_attempts` gains `attestation_uids` (migration 0033): `recordPublishRequests(records, { attemptId, attestationUids })` keeps the uids a part attested on its attempt row, and the new `findRecordedPublishParts(publishRunId)` lists a run's recorded `multiPublish` parts oldest first. New `findPublishAttemptsByNonceKey(nonceKey)` lists the attempts that sent under a nonce key, from any run. Rows recorded before the migration have null there.
 - New `announcePublishLockTaken(seedLocalId)` and `onPublishLockTaken(listener)`: tell the other tabs of the database that this tab took a seed's publish lock, and hear when another tab did. `@seedprotocol/publish` uses them to take over publishes left by closed tabs. Nothing is sent or heard without tab coordination (`multiTab: 'off'`, Node).
 - `ResolveMediaRefReason` is exported from `@seedprotocol/arweave`'s union through the SDK: `ResolveMediaRefResult.reason` is `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` or `'unknown_ref'`, not `string`.
+
+### Commits
+
+#### Features
+
+- publish: PublishServiceUnreachableError for a publish request with no response (2b3d95fc)
+- publish: onPublished lists the uids of every part of a split publish (fd8110fe)
+- keep a part's attestation uids on its publish attempt row (98e577d9)
+- publish: tabs hear when another tab takes a publish lock (62c2efef)
+
+#### Fixes
+
+- eas: seed reads return only attestations with refUID zero (4ebfc7f7)
+- publish: count a split publish's parts from the rows under the host nonce key (33bfb35c)
+- publish, ipfs: a store without usesUploadApi still needs the upload API (3591beec)
+- archive: read an ipfs:// storage id through its blob source in Html and archives (ad55a785)
+- honour private on models defined in code (7aac187b)
+- log why a blob source read found nothing (d720089d)
+- publish: don't repeat the Seed's newest license offer from another run (d55442b0)
+- publish: read an attested license offer from the run's recorded attempts (8264e4bc)
+
+#### Other
+
+- CHANGELOG corrections for 0.8.3, ResolveMediaRefReason, released-section check (22cc5e1d)
 
 ## 0.8.3 (2026-11-23)
 

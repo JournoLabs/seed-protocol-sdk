@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - **Breaking:** `validateTerms` rejects an `spdx`, share-alike `license` or `transition.changeLicense` that isn't written canonically (SPDX list case, single spaces, no redundant parentheses), so `cc-by-4.0` no longer validates and hashes differently from `CC-BY-4.0`. The error gives the canonical spelling. `termsHash` does not normalize; it throws on such terms like `validateTerms` does.
 - `canonicalSpdx(expression)` returns the canonical spelling of an SPDX expression.
@@ -11,6 +11,19 @@ All notable changes to this package are documented in this file.
 - `terms.schema.json` caps integers at 9007199254740991, as `validateTerms` does.
 - `ACTIONS`, `USER_CLASSES` and `RULE_IDS` are exported.
 - `offerInForce` and `licenseHistory`: which license offer is in force at a time, by the rule in ADR 0039.
+
+### Commits
+
+#### Features
+
+- query: getLicense and getLicenseHistory (b1f5e35c)
+- offerInForce and licenseHistory, ADR 0037 (7ad4bf35)
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- say adapt, not republish, without share; canonical changeLicense (03044664)
+- canonical SPDX terms, summary sentence for non-sharing terms, duplicate hash, schema bound (23a667a7)
 
 ## 0.8.3 (2026-11-23)
 

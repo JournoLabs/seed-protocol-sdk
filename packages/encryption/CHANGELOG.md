@@ -2,10 +2,17 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - `createEnvelopeDecryptor`'s decryptor returns null for bytes that aren't an envelope, as its type says. It threw `EnvelopeError('NOT_ENVELOPE')`. A damaged envelope still throws.
 - SPEC.md is marked stable and says its test vectors are in the repository, not the package.
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- null for non-envelope bytes; encryption doc fixes (ebd00677)
 
 ## 0.8.3 (2026-11-23)
 

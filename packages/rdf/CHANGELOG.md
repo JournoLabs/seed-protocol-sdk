@@ -2,12 +2,20 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - `seed-rdf` prints its note that ids are derived only when it derived some. A schema with an `id`, models without ids and no `metadata.name` got the note although nothing could be derived.
 - "The sidecar is for schema X, not Y" says "(derived from metadata.name)" after Y when the schema file has no id and Y was derived from its name. `checkSidecar`, `toShacl`, `compileLens` and the state graph's lens all throw it.
 - `SidecarReport` has `derivedIdsMismatch`, true when the schema's ids were derived and every term in the sidecar is stale. `seed-rdf check` then says the SDK may have stored other ids for the schema and that they belong in the schema file.
 - A storage id that has a scheme (`ipfs://<cid>`) is the `seed:content` IRI as it is, not percent-encoded and without the `ar://` prefix it got (`ar://ipfs%3A%2F%2F<cid>`). `contentUrl` is called for Arweave transaction ids only.
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- arweave, feed: read an ipfs:// storage id as a URI, not an Arweave id (cbf027bf)
+- say when schema ids were derived, and what a fully stale sidecar means (fc63ae77)
 
 ## 0.8.3 (2026-11-23)
 

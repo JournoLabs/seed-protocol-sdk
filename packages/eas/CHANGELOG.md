@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - **Breaking:** `GET_IMAGE_SEEDS` is removed. It listed every attestation under `bytes32 image`, so it returned `image` properties as Image seeds. List Image seeds with `getSeedsBySchemaName('Image')`.
 - `getSeedsBySchemaName`, `getSeedsFromSchemaUids` and `getSeedsByUidsFromEas` return only seeds, attestations with `refUID` zero. A single Relation, Image, File or Html property shares its model's schema UID when its key matches the model name (an `author` property and an `Author` model under `bytes32 author`), and these reads returned those property attestations as seeds. New `SEED_REF_FILTER` and `isSeedAttestation`.
@@ -10,6 +10,21 @@ All notable changes to this package are documented in this file.
 - New `getPairHalvesFromEas({ schemaUids, attesters?, recipients? })`: Inclusion or Staff halves by one of `attesters` or addressed to one of `recipients`, revoked ones included, as `PairHalfAttestation` with lowercase addresses. New `decodeInclusionHalf` and `decodeStaffHalf`, which return null for data that isn't the schema's.
 - `getAttestationChangesSince` takes `halves: { schemaIds, addresses }` and then also returns attestations of those schemas by or addressed to those addresses. Every change now carries `schemaId`, `attester` and `recipient`, addresses lowercase.
 - New `INCLUSION_SCHEMA_DEF`, `INCLUSION_SCHEMA_UID` and `INCLUSION_SCHEMA_NAME` (`seedprotocol.inclusion`, `bytes32 publication,bytes32 post,bytes32 version`), and `STAFF_SCHEMA_DEF`, `STAFF_SCHEMA_UID` and `STAFF_SCHEMA_NAME` (`seedprotocol.staff`, `bytes32 publication,bytes32 identity`): the two halves of an Inclusion of a post in a publication, and of Staff naming an identity in one. Revocable, zero resolver; the UIDs are the same on every chain.
+
+### Commits
+
+#### Features
+
+- query: live Inclusion and Staff pair reads (b3501fa8)
+- publish: Inclusion and Staff schemas and half helpers (0e60532d)
+- licenseOffer schema and getLicenseOffersFromEas (a9588b28)
+
+#### Fixes
+
+- remove GET_IMAGE_SEEDS (fc756790)
+- seed reads return only attestations with refUID zero (4ebfc7f7)
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- query: a pinned Version revoked by asOf has no license (59efd547)
 
 ## 0.8.3 (2026-11-23)
 

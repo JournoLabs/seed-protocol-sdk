@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.4 (2026-12-05)
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+
 ## 0.8.3 (2026-11-23)
 
 - `resolveTargetLookup` and its result type `SourceLookupResolution` are exported. The 0.8.2 CHANGELOG named `resolveTargetLookup` as new, but the entry didn't export it.

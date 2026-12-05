@@ -1,10 +1,18 @@
 # @seedprotocol/vite
 
-## Unreleased
+## 0.8.4 (2026-12-05)
 
 - The RDF sidecar check warns when the installed `@seedprotocol/rdf` is older than `@seedprotocol/vite`, and names the version to update to. An older rdf printed the "not a schema with no id" warning for a schema file without ids, with nothing pointing at the version.
 - The check goes on to the next `node_modules/@seedprotocol/rdf` above the root, and then to the resolver, when the nearest one has no usable `exports` or `main` or a `package.json` that doesn't parse. It stopped there and warned that rdf wasn't installed.
 - With an `@seedprotocol/rdf` that reports it, the check warns that the SDK may have stored other ids when the schema file leaves out ids and every term in the sidecar is stale.
+
+### Commits
+
+#### Fixes
+
+- publish: recognise restored repeating errors in the built package (98cc540c)
+- read vite's own version through require so the built package finds it (651e84ac)
+- flag an older rdf, and keep looking past a partial rdf install (38d0ef54)
 
 ## 0.8.3 (2026-11-23)
 
