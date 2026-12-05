@@ -238,7 +238,7 @@ describe('getClaims', () => {
     }
   })
 
-  it('non-uid, unknown and revoked stand-ins get no entry and no request', async () => {
+  it('non-uid stand-ins get no request; unknown and revoked ones get no entry and no claim read', async () => {
     expect(await getClaims(['nope', '0x12'])).toEqual(new Map())
     expect(requests).toEqual([])
 
@@ -248,6 +248,7 @@ describe('getClaims', () => {
     revoke(X, T0 + 300)
     const unknown = '0x' + 'ab'.repeat(32)
     expect(await getClaims([X, unknown])).toEqual(new Map())
+    expect(requests).toEqual(['GetSeedsLean'])
   })
 
   it('keys the result by the uids as given', async () => {
@@ -331,6 +332,17 @@ describe('claim read cache', () => {
     const A = ask(X, OWNER, NOW)
     claim({ ref: A.uid, by: CONTRIBUTOR, identity: I, signature: await A.sign(I, CONTRIBUTOR), t: NOW })
     expect((await claimOf(X))?.identityUid).toBe(I)
+    expect(await claimsByIdentity(I)).toEqual([X])
+  })
+
+  it('sees a new Claim on an Ask that was already cached', async () => {
+    const { X, I } = standInAndIdentity()
+    const A = ask(X, OWNER, T0 + 100)
+    expect(await claimOf(X)).toBeUndefined()
+    expect(await claimsByIdentity(I)).toEqual([])
+
+    claim({ ref: A.uid, by: CONTRIBUTOR, identity: I, signature: await A.sign(I, CONTRIBUTOR), t: NOW })
+    expect((await claimOf(X))?.askUid).toBe(A.uid)
     expect(await claimsByIdentity(I)).toEqual([X])
   })
 
