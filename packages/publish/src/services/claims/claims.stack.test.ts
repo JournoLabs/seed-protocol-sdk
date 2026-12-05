@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, mock, setSystemTime, test } from 'bun:test'
 import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 import { CLAIM_ASK_SCHEMA_DEF, CLAIM_ASK_SCHEMA_UID, CLAIM_SCHEMA_DEF, CLAIM_SCHEMA_UID, claimKeyDigest, seedSchemaUid } from '@seedprotocol/eas'
 import { JsonRpcProvider, Wallet } from 'ethers'
@@ -12,6 +12,13 @@ import { startAaStack, type AaStack } from '../../../test-utils/aaStack/aaStack'
 // recorded state: an attestation's uid, and so the EAS storage slot it is written to, includes its
 // block's time. The liveness rules are Query's (`getClaims`), not tested here.
 
+const keyFor = (label: string) => keccak256(toHex(`seed claims ${label}`))
+
+// An Ask's key is random and the Ask's uid includes it, so fixed keys keep the uids the same each run.
+const realAccounts = await import('viem/accounts')
+let askKeys = 0
+mock.module('viem/accounts', () => ({ ...realAccounts, generatePrivateKey: () => keyFor(`ask ${++askKeys}`) }))
+
 const { initPublish } = await import('../../config')
 const { fromEthersWallet } = await import('../../helpers/seedSigner')
 const { ClaimSchemaNotRegisteredError } = await import('../../errors')
@@ -23,7 +30,6 @@ const claims = await import('./index')
 const EAS = '0x4200000000000000000000000000000000000021' as Address
 const SEED_SCHEMA_DEF = 'bytes32 claim_test_seed'
 const SEED_SCHEMA_UID = seedSchemaUid(SEED_SCHEMA_DEF) as `0x${string}`
-const keyFor = (label: string) => keccak256(toHex(`seed claims ${label}`))
 
 type Wallet_ = ReturnType<typeof fromEthersWallet>
 let stack: AaStack & { forkMisses: string[] }
