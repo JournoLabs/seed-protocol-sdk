@@ -30,15 +30,24 @@ function viemRequestWithNoResponse(err: unknown): FailedRequest | undefined {
 }
 
 /**
+ * Codes on the plain `Error` that Bun 1.3 `fetch` throws when it gets no response (Bun 1.4 throws
+ * a `TypeError`): `ConnectionRefused` for a refused connection or a failed DNS lookup,
+ * `ECONNRESET` for a closed socket. The others are the codes Bun 1.4 and Node use for the same.
+ */
+const NO_RESPONSE_CODES = new Set(['ConnectionRefused', 'ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND'])
+
+/**
  * True when `err` (or a cause) is what `fetch` throws when it gets no response: a `TypeError`
- * ("Failed to fetch", "Load failed", "fetch failed"), an abort or timeout, or thirdweb's abort
- * reason `'timeout'`. Use it only around a call whose own code can't throw a `TypeError`.
+ * ("Failed to fetch", "Load failed", "fetch failed"), Bun 1.3's connection `Error`, an abort or
+ * timeout, or thirdweb's abort reason `'timeout'`. Use it only around a call whose own code can't
+ * throw a `TypeError`.
  */
 function isFetchWithNoResponse(err: unknown): boolean {
   return errorChain(err).some((e) => {
     if (e === 'timeout') return true
     if (e instanceof TypeError) return true
-    const name = (e as { name?: unknown }).name
+    const { name, code } = e as { name?: unknown; code?: unknown }
+    if (typeof code === 'string' && NO_RESPONSE_CODES.has(code)) return true
     return name === 'AbortError' || name === 'TimeoutError'
   })
 }

@@ -5,10 +5,17 @@ import { afterAll, beforeEach, describe, expect, mock, test } from 'bun:test'
 // services on this machine.
 
 let failingUrl = ''
+let fetchError: unknown
+// When set, thirdweb's send throws this in place of the real fetch error.
+let thrown: Error | undefined
 mock.module('thirdweb', () => ({
   prepareTransaction: (opts: unknown) => opts,
   sendTransaction: async () => {
-    await fetch(failingUrl, { method: 'POST', body: '{}' })
+    if (thrown) throw thrown
+    await fetch(failingUrl, { method: 'POST', body: '{}' }).catch((e: unknown) => {
+      fetchError = e
+      throw e
+    })
     return { transactionHash: `0x${'11'.repeat(32)}` }
   },
   deploySmartAccount: mock(async () => {}),
@@ -64,6 +71,8 @@ const failure = async (promise: Promise<unknown>) =>
 describe('a send through a thirdweb account that gets no response', () => {
   beforeEach(() => {
     failingUrl = deadUrl()
+    fetchError = undefined
+    thrown = undefined
   })
 
   test('the bundler is down: BUNDLER_UNREACHABLE, and whether it was sent is unknown', async () => {
@@ -73,7 +82,7 @@ describe('a send through a thirdweb account that gets no response', () => {
     expect(err).toBeInstanceOf(PublishServiceUnreachableError)
     expect(err).toMatchObject({ code: 'BUNDLER_UNREACHABLE', userOpSent: undefined })
     expect((err as InstanceType<typeof PublishServiceUnreachableError>).url.replace(/\/$/, '')).toBe(bundlerUrl)
-    expect((err as Error).cause).toBeInstanceOf(TypeError)
+    expect((err as Error).cause).toBe(fetchError)
     expect(attemptStatusAfterFailedSend(err)).toBeUndefined()
   })
 
@@ -87,6 +96,18 @@ describe('a send through a thirdweb account that gets no response', () => {
   test('both answer when asked again: the original error, uncoded', async () => {
     config(answeringUrl, answeringUrl)
     const err = await failure(fromThirdwebAccount(account).txSender.sendTransaction(tx))
-    expect(err).toBeInstanceOf(TypeError)
+    expect(err).toBe(fetchError)
+  })
+
+  // Bun 1.3's fetch throws a plain Error with a code where Bun 1.4 throws a TypeError. These cases
+  // throw that shape directly, so they check it under any Bun.
+  test.each([
+    ['refused or no DNS', 'ConnectionRefused'],
+    ['socket closed', 'ECONNRESET'],
+  ])("Bun 1.3's connection error (%s) counts as no response", async (_label, code) => {
+    thrown = Object.assign(new Error('Unable to connect. Is the computer able to access the url?'), { code })
+    config(failingUrl, answeringUrl)
+    const err = await failure(fromThirdwebAccount(account).txSender.sendTransaction(tx))
+    expect(err).toMatchObject({ code: 'RPC_UNREACHABLE', cause: thrown })
   })
 })
