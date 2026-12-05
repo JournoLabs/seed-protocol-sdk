@@ -140,6 +140,8 @@ describe('claim Asks and Claims on OP Sepolia', () => {
     await expect(claims.revokeClaimAsk({ wallet: contributor, uid: askUid })).rejects.toThrow(/only the Ask's attester/)
     await claims.revokeClaim({ wallet: contributor, uid })
     expect((await onChain(uid)).revocationTime).toBeGreaterThan(0n)
+    await expect(claims.revokeClaim({ wallet: contributor, uid })).rejects.toThrow(`The Claim ${uid} is revoked.`)
+    await expect(claims.revokeClaim({ wallet: owner, uid: askUid })).rejects.toThrow(`${askUid} is not a Claim.`)
     await claims.revokeClaimAsk({ wallet: owner, uid: askUid })
     expect((await onChain(askUid)).revocationTime).toBeGreaterThan(0n)
   }, 60_000)

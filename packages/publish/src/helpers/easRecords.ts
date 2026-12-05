@@ -94,13 +94,13 @@ export async function attestRecord(wallet: PublishWallet, schemaUid: Hex, recipi
 }
 
 /**
- * Revokes the live attestation `uid` of `schemaUid`. Only its attester can. `label` and `noun`
+ * Revokes the live attestation `uid` of `schemaUid`. Only its attester can. `kind` and `noun`
  * name it in errors ("not a Staff half", "only the half's attester").
  */
-export async function revokeRecord(params: { wallet?: PublishWallet; uid: string }, schemaUid: string, label: string, noun: string): Promise<void> {
+export async function revokeRecord(params: { wallet?: PublishWallet; uid: string }, schemaUid: string, kind: string, noun: string): Promise<void> {
   const uid = uidParam(params.uid, 'uid')
-  const record = await readLive(uid, `The ${label} ${noun}`)
-  if (record.schema.toLowerCase() !== schemaUid) throw new Error(`${uid} is not a ${label} ${noun}.`)
+  const record = await readLive(uid, `The ${kind}`)
+  if (record.schema.toLowerCase() !== schemaUid) throw new Error(`${uid} is not a ${kind}.`)
   const wallet = resolvePublishWallet({ wallet: params.wallet })
   if (!sameAddress(wallet.txSender.address, record.attester)) {
     throw new Error(`This wallet sends as ${wallet.txSender.address}; only the ${noun}'s attester, ${record.attester}, can revoke it.`)

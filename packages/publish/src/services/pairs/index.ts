@@ -99,7 +99,7 @@ async function attest(wallet: PublishWallet, schemaUid: Hex, recipient: Hex, ref
 }
 
 const revokeHalf = (params: RevokePairHalfParams, schemaUid: string, schemaLabel: string) =>
-  revokeRecord(params, schemaUid, schemaLabel, 'half')
+  revokeRecord(params, schemaUid, `${schemaLabel} half`, 'half')
 
 /** Both seeds, live and with different attesters. */
 async function readSides(left: { uid: Hex; what: string }, right: { uid: Hex; what: string }) {

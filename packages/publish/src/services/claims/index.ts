@@ -174,12 +174,12 @@ export async function attestClaim(params: AttestClaimParams): Promise<{ uid: Hex
 
 /** Revokes a claim Ask: cancels it, or ends the claim made from it. Only the Ask's attester can. */
 export async function revokeClaimAsk(params: RevokeClaimParams): Promise<void> {
-  await revokeRecord(params, CLAIM_ASK_SCHEMA_UID, 'claim', 'Ask')
+  await revokeRecord(params, CLAIM_ASK_SCHEMA_UID, 'claim Ask', 'Ask')
 }
 
 /** Revokes a Claim, which gives the stand-in back. Only the Claim's attester can. */
 export async function revokeClaim(params: RevokeClaimParams): Promise<void> {
-  await revokeRecord(params, CLAIM_SCHEMA_UID, 'stand-in', 'Claim')
+  await revokeRecord(params, CLAIM_SCHEMA_UID, 'Claim', 'Claim')
 }
 
 /**
