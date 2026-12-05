@@ -1,4 +1,4 @@
-import { SchemaEncoder, NO_EXPIRATION, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
+import { SchemaEncoder, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
 import {
   INCLUSION_SCHEMA_DEF,
   INCLUSION_SCHEMA_NAME,
@@ -8,15 +8,20 @@ import {
   STAFF_SCHEMA_UID,
   VERSION_SCHEMA_UID,
 } from '@seedprotocol/eas'
-import { getPublishConfig } from '~/config'
 import { PairSchemaNotRegisteredError } from '~/errors'
-import { easAbi } from '~/helpers/abi/eas'
-import { getPublishPublicClient, waitForPublishReceipt } from '~/helpers/chainClient'
-import { getAttestedUidsFromReceipt, prepareEasAttest, prepareEasMultiRevoke, ZERO_ADDRESS } from '~/helpers/easDirect'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
-import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { isPublishWallet, isSeedTxSender, type PublishWallet, type SeedTxSender } from '~/helpers/seedSigner'
+import {
+  attestRecord,
+  decodeFields,
+  ensureSchema,
+  readLive,
+  requireSchema as requireRegistered,
+  revokeRecord,
+  sameAddress,
+  senderFor as senderAs,
+  uidParam,
+  type Hex,
+} from '~/helpers/easRecords'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 
 export {
   INCLUSION_SCHEMA_DEF,
@@ -26,8 +31,6 @@ export {
   STAFF_SCHEMA_NAME,
   STAFF_SCHEMA_UID,
 }
-
-type Hex = `0x${string}`
 
 /** What a half helper returns: the new attestation and the values it was sent with. */
 export type AttestPairHalfResult = {
@@ -85,79 +88,18 @@ export type RevokePairHalfParams = {
   uid: string
 }
 
-type OnChainAttestation = {
-  uid: Hex
-  schema: Hex
-  refUID: Hex
-  attester: Hex
-  revocationTime: bigint
-  data: Hex
-}
+const senderFor = (wallet: PublishWallet | undefined, attester: string, half: string, seed: string) =>
+  senderAs(wallet, attester, `the ${half} half is attested by the ${seed} seed's attester`)
 
-const HEX32 = /^0x[0-9a-f]{64}$/
-
-function uidParam(value: string, name: string): Hex {
-  const uid = value.trim().toLowerCase()
-  if (!HEX32.test(uid) || uid === ZERO_BYTES32) throw new Error(`${name} must be an attestation uid, got ${JSON.stringify(value)}`)
-  return uid as Hex
-}
-
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
-/** The attestation `uid` as EAS on the publish chain holds it; undefined when there is none. */
-async function readAttestation(uid: Hex): Promise<OnChainAttestation | undefined> {
-  const onChain = (await getPublishPublicClient().readContract({
-    address: getPublishConfig().easContractAddress as Hex,
-    abi: easAbi,
-    functionName: 'getAttestation',
-    args: [uid],
-  })) as OnChainAttestation
-  return onChain.uid.toLowerCase() === uid ? onChain : undefined
-}
-
-/** The live attestation `uid`, or an error naming `what` it should have been. */
-async function readLive(uid: Hex, what: string): Promise<OnChainAttestation> {
-  const onChain = await readAttestation(uid)
-  if (!onChain) throw new Error(`${what} ${uid} is not on this chain.`)
-  if (onChain.revocationTime !== 0n) throw new Error(`${what} ${uid} is revoked.`)
-  return onChain
-}
-
-function decodeFields(definition: string, data: Hex): Record<string, string> {
-  return Object.fromEntries(
-    new SchemaEncoder(definition).decodeData(data).map((f) => [f.name, String(f.value.value).toLowerCase()]),
-  )
-}
-
-/** Refuses a wallet that doesn't send as `attester`, such as a session key. */
-function senderFor(wallet: PublishWallet | undefined, attester: string, half: string, seed: string): PublishWallet {
-  const resolved = resolvePublishWallet({ wallet })
-  const sender = resolved.txSender.address
-  if (!sameAddress(sender, attester)) {
-    throw new Error(
-      `This wallet sends as ${sender}, but the ${half} half is attested by the ${seed} seed's attester, ${attester}. Send it from that account, never from a session key.`,
-    )
-  }
-  return resolved
-}
-
-async function requireSchema(schemaUid: string, schemaName: string): Promise<void> {
-  if (!(await getSchemaRecord(schemaUid))) throw new PairSchemaNotRegisteredError(schemaName)
-}
+const requireSchema = (schemaUid: string, schemaName: string) =>
+  requireRegistered(schemaUid, () => new PairSchemaNotRegisteredError(schemaName))
 
 async function attest(wallet: PublishWallet, schemaUid: Hex, recipient: Hex, refUid: Hex, data: Hex): Promise<AttestPairHalfResult> {
-  const { transactionHash } = await wallet.txSender.sendTransaction(
-    prepareEasAttest({
-      schema: schemaUid,
-      data: { recipient, expirationTime: BigInt(NO_EXPIRATION), revocable: true, refUID: refUid, data, value: 0n },
-    }),
-  )
-  const receipt = await waitForPublishReceipt(transactionHash)
-  const attested = receipt ? getAttestedUidsFromReceipt(receipt, getPublishConfig().easContractAddress, wallet.txSender.address) : []
-  const created = attested.find((a) => a.schemaUid.toLowerCase() === schemaUid)
-  if (!created) throw new Error(`Transaction ${transactionHash} made no attestation under ${schemaUid} from ${wallet.txSender.address}`)
-  return { uid: created.uid.toLowerCase() as Hex, schemaUid, recipient, refUid }
+  return { uid: await attestRecord(wallet, schemaUid, recipient, refUid, data), schemaUid, recipient, refUid }
 }
+
+const revokeHalf = (params: RevokePairHalfParams, schemaUid: string, schemaLabel: string) =>
+  revokeRecord(params, schemaUid, schemaLabel, 'half')
 
 /** Both seeds, live and with different attesters. */
 async function readSides(left: { uid: Hex; what: string }, right: { uid: Hex; what: string }) {
@@ -279,20 +221,6 @@ export async function attestStaffHalf(params: AttestStaffHalfParams): Promise<At
   return attest(wallet, STAFF_SCHEMA_UID as Hex, other.attester.toLowerCase() as Hex, refUid, encodeStaffData({ publicationUid, identityUid }))
 }
 
-async function revokeHalf(params: RevokePairHalfParams, schemaUid: string, schemaLabel: string): Promise<void> {
-  const uid = uidParam(params.uid, 'uid')
-  const half = await readLive(uid, `The ${schemaLabel} half`)
-  if (half.schema.toLowerCase() !== schemaUid) throw new Error(`${uid} is not a ${schemaLabel} half.`)
-  const wallet = resolvePublishWallet({ wallet: params.wallet })
-  if (!sameAddress(wallet.txSender.address, half.attester)) {
-    throw new Error(`This wallet sends as ${wallet.txSender.address}; only the half's attester, ${half.attester}, can revoke it.`)
-  }
-  const { transactionHash } = await wallet.txSender.sendTransaction(
-    prepareEasMultiRevoke([{ schema: schemaUid as Hex, data: [{ uid }] }]),
-  )
-  await waitForPublishReceipt(transactionHash)
-}
-
 /** Revokes an Inclusion half, which ends the pair. Only the half's attester can. */
 export async function revokeInclusionHalf(params: RevokePairHalfParams): Promise<void> {
   await revokeHalf(params, INCLUSION_SCHEMA_UID, 'Inclusion')
@@ -301,18 +229,6 @@ export async function revokeInclusionHalf(params: RevokePairHalfParams): Promise
 /** Revokes a Staff half, which ends the pair. Only the half's attester can. */
 export async function revokeStaffHalf(params: RevokePairHalfParams): Promise<void> {
   await revokeHalf(params, STAFF_SCHEMA_UID, 'Staff')
-}
-
-async function ensureSchema(account: PublishWallet | SeedTxSender, definition: string, schemaUid: string, schemaName: string): Promise<Hex> {
-  const sender = isPublishWallet(account) ? account.txSender : account
-  if (!isSeedTxSender(sender)) throw new Error(`@seedprotocol/publish: registering ${schemaName} requires a PublishWallet or SeedTxSender`)
-  if (!(await getSchemaRecord(schemaUid))) {
-    const send = async (tx: Parameters<SeedTxSender['sendTransaction']>[0]) =>
-      waitForPublishReceipt((await sender.sendTransaction(tx)).transactionHash)
-    await send(registerSchema({ schema: definition, resolverAddress: ZERO_ADDRESS, revocable: true }))
-    await send(prepareNameSchemaAttestation({ schemaUid, schemaName }))
-  }
-  return schemaUid as Hex
 }
 
 /**

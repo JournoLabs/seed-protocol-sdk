@@ -76,6 +76,7 @@ export {
   LicenseOfferSchemaNotRegisteredError,
   EncryptionKeySchemaNotRegisteredError,
   PairSchemaNotRegisteredError,
+  ClaimSchemaNotRegisteredError,
   type ArchiveAnchorResume,
   EasSchemasNotRegisteredError,
   PublishTransactionRevertedError,
@@ -335,3 +336,4 @@ export * from './services/archiveAnchor/public'
 export * from './services/encryptionKey/public'
 export * from './services/licenseOffer/public'
 export * from './services/pairs/public'
+export * from './services/claims/public'

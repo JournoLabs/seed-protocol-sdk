@@ -561,6 +561,15 @@ export class PairSchemaNotRegisteredError extends Error {
   }
 }
 
+/** A claim Ask or Claim was sent before its schema was registered on the publish chain. */
+export class ClaimSchemaNotRegisteredError extends Error {
+  readonly code = 'CLAIM_SCHEMA_NOT_REGISTERED'
+  constructor(readonly schemaName: string) {
+    super(`The ${schemaName} schema is not registered on this chain. Call ensureClaimSchemas once with any wallet that isn't a session key.`)
+    this.name = 'ClaimSchemaNotRegisteredError'
+  }
+}
+
 /** What an interrupted `anchorArchive` already uploaded. Plain data, so a job can store it. */
 export type ArchiveAnchorResume = {
   /** The bag these uploads belong to. A retry that builds another bag ignores them. */

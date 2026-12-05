@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+- Claims of stand-in identities: `attestClaimAsk({ wallet, standInUid })` attests an Ask from the stand-in seed's attester and returns its uid and `askKey`, a one-off private key for the link the contributor opens. `attestClaim({ wallet, identityUid, askUid, askKey })` attests the contributor's Claim, signed with that key (`claimKeySignature`); `attestClaim({ wallet, identityUid, standInUid })` lets the stand-in's attester claim it for an identity of their own. `revokeClaimAsk` and `revokeClaim` end a claim from either side. Each refuses before sending when the wallet isn't the right attester, a seed or the Ask isn't live, or `askKey` isn't the Ask's key. `ensureClaimSchemas` registers and names both schemas; until then the helpers throw `ClaimSchemaNotRegisteredError`. Also `encodeClaimAskData`, `encodeClaimData` and the schema constants from `@seedprotocol/eas`.
+
 ## 0.8.4 (2026-12-05)
 
 - A publish through a registered wallet that sends as a ManagedAccount (`createManagedAccountTxSender`, with `useModularExecutor`) whose account isn't deployed on the publish chain fails in `checking` with `ManagedAccountPublishError` `MANAGED_ACCOUNT_NOT_DEPLOYED`, naming the account, before schemas are registered or anything is uploaded. It used to fail after the uploads with `MANAGED_ACCOUNT_SET_EAS_FAILED`. The sender's first transaction deploys the account.
