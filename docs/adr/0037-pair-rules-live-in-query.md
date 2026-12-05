@@ -42,7 +42,17 @@ in front of anyone; a new request after that is a new first half.
 The cache's change check also asks for attestations of the pair schemas by, or addressed to, the
 seed's attester, so a cached answer sees a new or revoked half on either side.
 
-Claims will follow the same way: their rules go in Query, not in each client.
+Claims follow the same way (amended 2026-12-05). A stand-in's attester attests an Ask
+(`address key`, refUID the stand-in) naming a one-off key; the contributor answers with a Claim
+(`bytes32 identity,bytes key_signature`, refUID the Ask) signed by that key. `getClaims` and
+`claimsByIdentity` count a Claim when it and its Ask are unrevoked, the Ask is by the stand-in's
+attester, the key's signature over `claimKeyDigest` (Ask uid, identity, Claim attester) checks,
+the Claim's attester attested the identity and it is live, it is the first signed Claim on its
+Ask, and it is the newest such Claim on the stand-in. A Claim on the stand-in itself by its
+attester needs no Ask. Only signed Claims count as first, so a junk Claim on a public Ask can't use
+up the link. Asks and Claims are found by `refUID` (Asks by stand-in, Claims by Ask or stand-in),
+so the Claim carries no stand-in field. Claims aren't read as of a time: a pinned Version shows
+the current claim.
 
 ## Consequences
 

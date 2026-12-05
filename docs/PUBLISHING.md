@@ -584,6 +584,41 @@ A missing schema throws `PairSchemaNotRegisteredError`. Each helper resolves to 
 
 To read which pairs are live, use `getInclusions`, `inclusionsForPosts`, `getStaff` and `mastheadsForIdentity` from `@seedprotocol/query`, which apply the pair rules; `pendingFor` lists the offers and asks still waiting on an answer ([its README](../packages/query/README.md#publications-getinclusions-getstaff-pendingfor)).
 
+## Claims of stand-ins
+
+A publication can publish under a stand-in: an identity seed its owner attests for someone who has no identity of their own yet. That person later claims the stand-in for their own identity. Posts that name the stand-in aren't republished; hosts read the claim and show the identity that holds it.
+
+| Schema | Fields | Attester | `refUID` | `recipient` |
+| --- | --- | --- | --- | --- |
+| `seedprotocol.claimAsk` | `address key` | the stand-in seed's attester | the stand-in | zero |
+| `seedprotocol.claim` | `bytes32 identity,bytes key_signature` | the identity seed's attester | the Ask, or the stand-in (below) | the stand-in seed's attester |
+
+Both are revocable with the zero resolver; `CLAIM_ASK_SCHEMA_UID` and `CLAIM_SCHEMA_UID` in `@seedprotocol/eas` are the same on every chain.
+
+An Ask is public, so the Ask alone can't authorise a Claim. `attestClaimAsk` makes a one-off key, records its address in the Ask, and returns its private key as `askKey`. Put the key only in the link you send the contributor, after the `#`, so no host receives it. `attestClaim` signs `claimKeyDigest({ askUid, identityUid, attester })` (keccak256 of the packed Ask uid, identity uid and the Claim's attester) with that key as an EIP-191 personal message. The signature names the Claim's attester, so someone who copies a pending Claim can't reuse it.
+
+```typescript
+import { attestClaim, attestClaimAsk, ensureClaimSchemas, revokeClaim, revokeClaimAsk } from '@seedprotocol/publish'
+
+await ensureClaimSchemas(wallet) // once per chain, from any wallet that isn't a session key
+
+// The publication's owner, from the stand-in seed's attester:
+const { uid: askUid, askKey } = await attestClaimAsk({ wallet: ownerWallet, standInUid })
+const link = `https://example.com/claim/${askUid}#${askKey}`
+
+// The contributor, from their identity seed's attester:
+await attestClaim({ wallet: contributorWallet, identityUid, askUid, askKey })
+
+// The owner claiming a stand-in for an identity of their own needs no Ask or key:
+await attestClaim({ wallet: ownerWallet, identityUid: ownIdentityUid, standInUid })
+```
+
+Either side ends a claim by revoking its own attestation: the owner with `revokeClaimAsk({ wallet, uid: askUid })`, which also cancels an unanswered Ask, and the contributor with `revokeClaim({ wallet, uid })`. To claim again, the owner makes a new Ask with a new link.
+
+The helpers read the seeds and the Ask from the chain and refuse before sending when the wallet isn't the attester the table names (an automation session key never is), a seed or the Ask isn't live, the Ask isn't a claim Ask, or `askKey` isn't the Ask's key. Only the stand-in's own attester can claim it without an Ask. A missing schema throws `ClaimSchemaNotRegisteredError`.
+
+To read who holds a stand-in, use `getClaims` and `claimsByIdentity` from `@seedprotocol/query`, which apply the claim rules ([its README](../packages/query/README.md#claims-getclaims-claimsbyidentity)).
+
 ## Revoking (Unpublishing)
 
 To revoke attestations and remove an item from feeds and discovery, call `item.unpublish()`. Revocation is permanent; see [ATTESTATION_REVOCATION.md](./ATTESTATION_REVOCATION.md) for permanence, UX guidance, and republishing.

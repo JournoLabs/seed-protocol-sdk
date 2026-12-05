@@ -174,6 +174,32 @@ A first half has a zero `refUID`: an author half offering a post, or an owner ha
 
 The reads always go to EAS (there is no local source for halves). Each one is a request for the seeds, one for the halves, one for the other side's seeds and, for Inclusions, one for the posts' Versions. With the cache on, an answer is cached per uid in memory and checked before reuse: a new or revoked half by or addressed to the seed's attester, a new or revoked Version of a listed post, or a listed seed revoked, reads it again. Pass `{ cache: false }` to skip the cache. See [ADR 0037](../../docs/adr/0037-pair-rules-live-in-query.md).
 
+## Claims (`getClaims`, `claimsByIdentity`)
+
+A stand-in is an identity seed a publication's owner attests for someone without an identity yet; that person later claims it with an Ask and a Claim ([docs/PUBLISHING.md](../../docs/PUBLISHING.md#claims-of-stand-ins) covers the schemas and the write helpers). Posts keep naming the stand-in, so hosts read the claim when they show an author.
+
+```typescript
+import { claimsByIdentity, getClaims } from '@seedprotocol/query'
+
+await getClaims([standInUid]) // Map<standInUid, { identityUid, claimUid, askUid, timeCreated }>
+await claimsByIdentity(identityUid) // standInUid[], newest claim first
+```
+
+A Claim is live when:
+
+1. it isn't revoked;
+2. its Ask isn't revoked and is by the stand-in seed's attester;
+3. its `key_signature` recovers to the Ask's `key` over `claimKeyDigest({ askUid, identityUid, attester })`, as an EIP-191 personal message;
+4. its attester attested the identity it names, and that identity seed is live;
+5. it is the first Claim on its Ask that passes 3, revoked or not, so a link works for one wallet, once (a Claim without the key's signature can't use up a link);
+6. it is the newest Claim on the stand-in that passes 1–5.
+
+A Claim whose `refUID` is the stand-in itself, by the stand-in seed's attester, needs no Ask or signature (`askUid` is `null`): the owner claiming a stand-in for an identity of their own. It is live under rules 1, 4 and 6. "First" means the earliest `timeCreated`, then the smaller uid; "newest" the latest `timeCreated`, then the greater uid. A claim is read as it stands now, whichever Version of a post names the stand-in.
+
+`getClaims` is keyed by the uids as given and has no entry for a stand-in without a live claim, or one that is revoked, missing or not a 32-byte uid. `claimsByIdentity` lists the stand-ins whose live claim names the identity, so a host can list posts that name either uid. Reading claims needs viem, an optional peer of this package, to recover signatures.
+
+The reads always go to EAS: `getClaims` reads the stand-ins, their Asks, the Claims on those, and the claimed identities; `claimsByIdentity` first reads the Claims by the identity's attester. With the cache on, answers are cached per uid in memory and checked before reuse: a new Ask on the stand-in, a new Claim on it or its Asks, a new or revoked Claim by the identity's attester, or any of those attestations or seeds revoked, reads it again. Pass `{ cache: false }` to skip the cache. See [ADR 0037](../../docs/adr/0037-pair-rules-live-in-query.md).
+
 ## Source (`local` / `remote` / `auto`)
 
 | `source` | Behavior |
@@ -255,7 +281,7 @@ Behavior:
 - **Read-only results** — records from a cached read are the cache's own objects, shared with every later caller, so `SeedRecord` is typed read-only (`data: SeedData`, `changelog: readonly ChangelogEntry[]`). Outside `NODE_ENV=production`, records are also deep-frozen as they enter the memory cache (stored, or loaded from disk), so a write throws a `TypeError` instead of silently changing what later callers see and leaving the ETag stale. Production skips the freeze. Copy before changing anything, nested values included (copy-on-write, as feed's `applyFeedDefaultsDeep` does). `queryBySchema`'s `items` array is the caller's own. Set `freezeRecords` on the cache config to override.
 - **`cache: false`** — skip all cache reads/writes for that call.
 - **`skip > 0`** — no collection cache; still write-through items when cache is enabled.
-- **Pair reads** — `getInclusions`, `inclusionsForPosts`, `getStaff`, `mastheadsForIdentity` and `pendingFor` answers are cached in memory only, per uid (per filter for `pendingFor`), and checked like items; the change check also asks for Inclusion and Staff halves by or addressed to the seed's attester, since a new offer references nothing cached.
+- **Pair reads** — `getInclusions`, `inclusionsForPosts`, `getStaff`, `mastheadsForIdentity` and `pendingFor` answers are cached in memory only, per uid (per filter for `pendingFor`), and checked like items; the change check also asks for Inclusion and Staff halves by or addressed to the seed's attester, since a new offer references nothing cached. `getClaims` and `claimsByIdentity` are cached the same way.
 - **Local source** — no query CacheManager (SQLite is authoritative).
 - Refresh lock — concurrent remote `queryBySchema` calls for the same schema, options and `limit` share one in-flight refresh.
 
