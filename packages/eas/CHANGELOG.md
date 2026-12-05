@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- Claims of stand-in identities: `CLAIM_ASK_SCHEMA_DEF`, `CLAIM_ASK_SCHEMA_UID`, `CLAIM_ASK_SCHEMA_NAME` (`seedprotocol.claimAsk`, `address key`) and `CLAIM_SCHEMA_DEF`, `CLAIM_SCHEMA_UID`, `CLAIM_SCHEMA_NAME` (`seedprotocol.claim`, `bytes32 identity,bytes key_signature`). Revocable, zero resolver; the UIDs are the same on every chain. New `decodeClaimAsk` and `decodeClaim`, which return null for data that isn't the schema's.
+- New `claimKeyDigest({ askUid, identityUid, attester })`: keccak256 of the packed Ask uid, identity uid and Claim attester, which the Ask's key signs as an EIP-191 personal message.
+- New `getAttestationsFromEas({ schemaUids, refUIDs?, attesters?, ids? })`: attestations of those schemas matching any of the lists, revoked ones included, newest first.
+
 ## 0.8.4 (2026-12-05)
 
 - **Breaking:** `GET_IMAGE_SEEDS` is removed. It listed every attestation under `bytes32 image`, so it returned `image` properties as Image seeds. List Image seeds with `getSeedsBySchemaName('Image')`.

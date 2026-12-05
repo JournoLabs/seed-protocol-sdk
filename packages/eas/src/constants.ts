@@ -97,3 +97,32 @@ export const STAFF_SCHEMA_UID =
 
 /** Schema #1 display name for {@link STAFF_SCHEMA_DEF}. */
 export const STAFF_SCHEMA_NAME = 'seedprotocol.staff'
+
+/**
+ * Schema of a claim Ask: the stand-in seed's attester asks someone to claim it. refUID is the
+ * stand-in; `key` is the address of a one-off key whose private half travels only in the link the
+ * owner sends. Recipient zero. Revocable, zero resolver, like {@link VERSION_SCHEMA_DEF}.
+ */
+export const CLAIM_ASK_SCHEMA_DEF = 'address key'
+
+/** UID of {@link CLAIM_ASK_SCHEMA_DEF}, the same on every chain. */
+export const CLAIM_ASK_SCHEMA_UID =
+  '0x9b3ddfd94a95a67b43233b8114b13573b0d638cdb0288c292902074061173582'
+
+/** Schema #1 display name for {@link CLAIM_ASK_SCHEMA_DEF}. */
+export const CLAIM_ASK_SCHEMA_NAME = 'seedprotocol.claimAsk'
+
+/**
+ * Schema of a Claim: the attester of `identity` claims a stand-in. refUID is the Ask it answers,
+ * with `key_signature` the Ask key's signature over `claimKeyDigest`; or the stand-in itself when
+ * the stand-in's attester claims it for an identity of their own, with an empty `key_signature`.
+ * Recipient is the stand-in's attester. Revocable, zero resolver, like {@link VERSION_SCHEMA_DEF}.
+ */
+export const CLAIM_SCHEMA_DEF = 'bytes32 identity,bytes key_signature'
+
+/** UID of {@link CLAIM_SCHEMA_DEF}, the same on every chain. */
+export const CLAIM_SCHEMA_UID =
+  '0x218d6d61615ba16768af213d56ddd52fb9ab5118ed5ce40f9af10cf93848d6fa'
+
+/** Schema #1 display name for {@link CLAIM_SCHEMA_DEF}. */
+export const CLAIM_SCHEMA_NAME = 'seedprotocol.claim'
