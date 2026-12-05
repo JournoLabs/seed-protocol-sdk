@@ -72,6 +72,7 @@ describe('attestClaim refusals', () => {
         return uid(7)
       },
     }))
+    // @ts-expect-error The query makes Bun load a fresh copy that sees the mock; tsc can't resolve it.
     const { attestClaim } = await import('./index?refusal')
     await expect(attestClaim({ identityUid: uid(1), askUid: uid(2), askKey })).rejects.toThrow(/not by the stand-in seed's attester/)
     expect(sent).toBe(0)
