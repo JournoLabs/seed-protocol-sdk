@@ -250,7 +250,12 @@ and 2FA:
 1. Publishes it once by hand: `node scripts/publish-package.js [--tag <tag>] <name>`.
 2. Runs the three `npm trust github` commands above for it and turns on "Allow npm dist-tag"
    for each configuration.
-3. Moves it from `AWAITING_FIRST_PUBLISH` into `PUBLISH_ORDER` and adds it to the loop above.
+3. Checks the result with `npm trust list @seedprotocol/<name>`, which asks for 2FA in the
+   browser. It must list three entries for `JournoLabs/seed-protocol-sdk`: `release.yml` with
+   environment `release`, `release.yml` with `preview`, and `cleanup-dist-tags.yml` with
+   `cleanup`. Each one's permissions must include `manageDistTags`. Branch builds only use
+   `preview`, so a missing `release` entry shows up first on the next tag run.
+4. Moves it from `AWAITING_FIRST_PUBLISH` into `PUBLISH_ORDER` and adds it to the loop above.
 
 **Warning:** when a published package depends on the new one, do this before the next release.
 0.7.10 shipped `@seedprotocol/sdk` before its dependency `@seedprotocol/archive` was on npm, and
@@ -268,6 +273,11 @@ new package needs that step too; `scripts/__tests__/check-publish-manifest.test.
 
 ## Troubleshooting
 
+- **E404 on `PUT https://registry.npmjs.org/@seedprotocol%2f<name>` for a package already on
+  npm:** the package has no trusted publisher for the run's environment. Tag runs use `release`
+  and branch runs use `preview`. Add it with the `npm trust github` command above, turn on
+  "Allow npm dist-tag", check it with `npm trust list`, and re-run the failed jobs. v0.8.2
+  (`rdf`) and v0.8.4 (`encryption`) both stopped here after a package was published by hand.
 - **"Tag vX.Y.Z does not match the committed version":** bump with `new-version`,
   commit, and tag that commit. Delete the bad tag first.
 - **"would all publish to dist-tag …":** two live branches clean to the same id
@@ -280,7 +290,8 @@ new package needs that step too; `scripts/__tests__/check-publish-manifest.test.
 - **"could not point … at …":** npm still rejected a dist-tag write after 10 minutes
   of retries. Packages earlier in publish order may already be on the new version.
   Re-run the failed **promote** job to finish; it skips packages whose tag is already
-  there.
+  there. If the same package fails again, check with `npm trust list` that its configuration
+  for the run's environment includes `manageDistTags`.
 - **"could not remove staging tag …" warning:** `npm dist-tag rm` reads the tags first
   and refuses a tag that read doesn't show yet. The real tag has moved; the leftover
   `ci-*` tag is untidy, not broken. Remove it with `npm dist-tag rm`.
