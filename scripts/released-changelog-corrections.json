@@ -57,7 +57,7 @@
     "package": "sdk",
     "version": "0.8.4",
     "reason": "batch 19 items 15 and 31: the 0.8.3 leak claim for private on code-defined models wasn't reproduced at v0.8.3 (D7): only the option-less builders ignored private; ResolveMediaRefResult.reason marked Breaking (types); Breaking group added",
-    "sha256": "ea59614c75a4a527c2e515aeab4b2b7db6d735018651f10f7dcecb9149a9df72"
+    "sha256": "aae71cae1e3178bd1aa961d2483f0c6e5eedfcb6d3d474dff4bc3c6e66a9e9e5"
   },
   {
     "package": "mcp",
