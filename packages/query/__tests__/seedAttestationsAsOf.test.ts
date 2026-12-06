@@ -113,6 +113,14 @@ describe('getSeedAttestations with asOf', () => {
     expect(await valuesAt(105)).toBeUndefined()
   })
 
+  it('leaves out a Seed revoked by asOf, and reads it before then', async () => {
+    fakeEas.seeds[0] = { ...fakeEas.seeds[0]!, ...revokedAt(500) }
+    fakeEas.properties = [property(uid('21'), V1, 'title', 'One', 120)]
+    expect(await valuesAt(400)).toEqual({ title: 'One' })
+    expect(await valuesAt(500)).toBeUndefined()
+    expect(await valuesAt(600)).toBeUndefined()
+  })
+
   it("picks the same attestations as readSeedAtTime", async () => {
     fakeEas.versions = [attestation(V1, SEED, 110), attestation(V2, SEED, 300, revokedAt(500))]
     fakeEas.properties = [

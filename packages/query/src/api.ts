@@ -713,8 +713,9 @@ function changelogOnlyRecords(
 export type GetSeedAttestationsOptions = Pick<GetSeedsOptions, 'source' | 'pins'> & {
   /**
    * Unix seconds. Read what EAS held then, by readSeedAtTime's rule: attestations made later are
-   * left out, and one revoked later counts as live. Reads EAS, so `source: 'local'` is refused
-   * (local rows don't record what EAS held at a time) and `'auto'` reads remote. Applies to every
+   * left out, one revoked later counts as live, and a Seed revoked by then is left out. Reads EAS,
+   * so `source: 'local'` is refused (local rows don't record what EAS held at a time) and `'auto'`
+   * reads remote. Applies to every
    * seed; a pin's own `asOf` or `versionUid` narrows it further.
    */
   asOf?: number

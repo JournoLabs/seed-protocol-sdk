@@ -10,6 +10,7 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - `getLicense` returns null for a Seed revoked by `asOf` (default now). It returned the license of the revoked Seed. A pin with an `asOf` before the revocation keeps its answer. `getLicenseHistory` is unchanged.
+- `getSeedAttestations({ asOf })` leaves out a Seed revoked by `asOf`, as a read without `asOf` leaves out a revoked Seed. It returned the Seed's record and attestations as if it were live. `readSeedAtTime` returns a Seed revoked by `asOf` with no `version` and no properties, and its `seed.revoked` now means revoked by `asOf`: it was the Seed's current state, so a read from before the revocation said `true`.
 - `diffVersionSnapshots` reports a real camelCase property that sits beside a snake_case one (`foo_bar` and `fooBar`) in `changedKeys`. It treated `fooBar` as the alias of `foo_bar` and left it out.
 
 #### Other

@@ -23,9 +23,13 @@ export function createAsOfQueryDataSource(asOf: number): QueryDataSource {
 
   return {
     kind: 'remote',
-    getSeedByUid: async (uid) => atTime(await getSeedsByUidsFromEas({ uids: [uid], excludeRevoked: false }))[0] ?? null,
+    // Revoked by `asOf` are left out, as the live remote source leaves out revoked Seeds.
+    getSeedByUid: async (uid) =>
+      atTime(await getSeedsByUidsFromEas({ uids: [uid], excludeRevoked: false })).find((s) => !s.revoked) ?? null,
     getSeedsByUids: async (uids) =>
-      uids.length === 0 ? [] : atTime(await getSeedsByUidsFromEas({ uids, excludeRevoked: false })),
+      uids.length === 0
+        ? []
+        : atTime(await getSeedsByUidsFromEas({ uids, excludeRevoked: false })).filter((s) => !s.revoked),
     getVersionsForSeed: async (uid) =>
       atTime(await getItemVersionsFromEas({ seedUids: [uid], excludeRevoked: false })).filter((v) => !v.revoked),
     async getVersionsForSeeds(seedUids, opts) {

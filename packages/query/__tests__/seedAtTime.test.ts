@@ -148,6 +148,22 @@ describe('readSeedAtTime', () => {
     expect((await readSeedAtTime(SEED, 150))?.version?.id).toBe(V1)
   })
 
+  it('has no live Version once the Seed was revoked, and marks the Seed revoked only from then', async () => {
+    fakeEas.seeds = [attestation(SEED, '0x0', 100, { revoked: true, revocationTime: 500 })]
+    fakeEas.properties = [property(uid('21'), V1, TITLE_SCHEMA, 120)]
+    const before = await readSeedAtTime(SEED, 400)
+    expect(before?.seed.revoked).toBe(false)
+    expect(before?.version?.id).toBe(V1)
+    expect(ids(before!.properties)).toEqual([uid('21')])
+    for (const after of [await readSeedAtTime(SEED, 600), await readSeedAtTime(SEED)]) {
+      expect(after?.seed.revoked).toBe(true)
+      expect(after?.version).toBeUndefined()
+      expect(after?.properties).toEqual([])
+      expect(after?.allProperties).toEqual([])
+      expect(after?.versions.map((v) => v.id)).toEqual([V1])
+    }
+  })
+
   it('has no Version before the first one', async () => {
     const state = await readSeedAtTime(SEED, 105)
     expect(state?.version).toBeUndefined()
