@@ -2,6 +2,16 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Breaking
+
+- `getPublicArweaveRawUrl` returns `string | undefined`: undefined for an id with a scheme other than `ar://` (`ipfs://<cid>` gave `https://arweave.net/raw/ipfs://<cid>`). `MediaRefClassification` has a new member, `{ kind: 'storageUri'; uri }`, which `classifyMediaRef` returns for `ipfs://<cid>` (it returned `unknown`).
+
+#### Fixes
+
+- `getPublicArweaveRawUrl`, `publicStorageUrl` and `classifyMediaRef` read `ar://<tx>` as the transaction `<tx>` (`classifyMediaRef` gives `arweaveTxId`). `resolveSeedRssImageRelationRef` gives an `ar://<tx>` relation value a `mediaUrl` and `storageTransactionId: <tx>`; it gave neither a URL nor the bare id.
+
 ## 0.8.4 (2026-12-05)
 
 - New `publicStorageUrl(storageId, { ipfsGateway })`: `<gateway>/ipfs/<cid>` for an `ipfs://<cid>` id (default gateway `DEFAULT_IPFS_GATEWAYS[0]`, `https://ipfs.io`, the first of the two `@seedprotocol/ipfs` uses), the public Arweave `/raw/<id>` URL for an Arweave id, and undefined for any other scheme. New `hasUriScheme(storageId)`. `resolveSeedRssImageRelationRef` and `resolveSeedRssImageRelationFromItem` take an `ipfsGateway` option and return the gateway URL as `mediaUrl` for an `ipfs://` id. They returned `https://<gateway>/raw/ipfs://<cid>`.

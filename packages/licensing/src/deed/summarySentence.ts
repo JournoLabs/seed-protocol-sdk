@@ -4,16 +4,31 @@ import { deriveRules } from './rules'
 
 /**
  * One sentence that says what others may do, built from the same rules as the deed. It says
- * "republish" only when the rules grant sharing. Terms with a condition the rules don't cover end with "Other conditions apply." rather than leaving it out.
+ * "republish" only when the rules grant sharing. What the rules don't cover decides the ending:
+ * - a duty, prohibition or end-of-term block left uncovered (`youMust`, `youCannot`,
+ *   `whenTimeRunsOut`) ends it with "Other conditions apply." and drops "with no conditions";
+ * - only an uncovered permission (`youCan`), with or without uncovered `creatorPromises`, ends it
+ *   with "The license text grants other rights too.";
+ * - only uncovered `creatorPromises` ends it with "The license text has other terms.";
+ * - nothing uncovered adds no ending.
  */
 export function summarySentence(terms: SeedLicenseTerms, options: { locale: 'en' }): string {
   assertLocale(options.locale)
   const { rules, uncovered } = deriveRules(terms)
   const has = (rule: (typeof rules)[number]) => rules.includes(rule)
-  const tail = uncovered.length > 0 ? ' Other conditions apply.' : ''
+  const conditionsUncovered = uncovered.some((s) => s === 'youMust' || s === 'youCannot' || s === 'whenTimeRunsOut')
+  const tail = conditionsUncovered
+    ? ' Other conditions apply.'
+    : uncovered.includes('youCan')
+      ? ' The license text grants other rights too.'
+      : uncovered.includes('creatorPromises')
+        ? ' The license text has other terms.'
+        : ''
 
   if (has('permission-required')) return `Others need permission to republish this.${tail}`
-  if (has('no-conditions') && has('use-any-purpose')) return `Anyone may use it for any purpose, with no conditions.${tail}`
+  if (has('no-conditions') && has('use-any-purpose') && !conditionsUncovered) {
+    return `Anyone may use it for any purpose, with no conditions.${tail}`
+  }
 
   // "Republish" claims distribution of the work itself, so it needs the share rule. Terms granting
   // other actions only get a sentence that claims nothing beyond the license text.

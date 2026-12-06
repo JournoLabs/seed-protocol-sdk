@@ -154,6 +154,28 @@ describe('itemMarkdown', () => {
   })
 })
 
+describe('itemMarkdown authors', () => {
+  it('takes the first non-empty authors field, so authors: [] does not hide author', () => {
+    const md = itemMarkdown(record({ title: 'A post', authors: [], author: { name: 'Ada' } }))
+    expect(md).toContain('authors:\n  - "Ada"')
+  })
+
+  it('skips an authors field whose entries have no names', () => {
+    const md = itemMarkdown(record({ title: 'A post', authors: [{}, ''], Author: 'Grace' }))
+    expect(md).toContain('authors:\n  - "Grace"')
+  })
+})
+
+describe('llmsTxt link targets', () => {
+  it('encodes newlines, tabs and angle brackets so the link stays on one line', () => {
+    const txt = llmsTxt({
+      title: 'T',
+      sections: [{ name: 'S', links: [{ title: 'x', url: 'https://e.example/a\nb\tc<d>e (f)' }] }],
+    })
+    expect(txt).toContain('- [x](https://e.example/a%0Ab%09c%3Cd%3Ee%20%28f%29)')
+  })
+})
+
 describe('llmsTxt', () => {
   it('writes the llms.txt layout: title, summary, details, then link sections', () => {
     const txt = llmsTxt({

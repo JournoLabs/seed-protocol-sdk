@@ -2,6 +2,13 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `itemMarkdown` writes the authors of the first of `authors`, `Authors`, `author`, `Author` that has a name. An empty `authors: []` hid a populated `author`.
+- `llmsTxt` also percent-encodes newlines, other control characters and `<` and `>` in link URLs. They broke the link line.
+
 ## 0.8.4 (2026-12-05)
 
 - `itemMarkdown` collapses whitespace in the title it writes after the front matter, so a title with a newline stays on the `# ` heading line.

@@ -8,6 +8,8 @@ All notable changes to this package are documented in this file.
 - New `claimKeyDigest({ askUid, identityUid, attester })`: keccak256 of the packed Ask uid, identity uid and Claim attester, which the Ask's key signs as an EIP-191 personal message.
 - New `getAttestationsFromEas({ schemaUids, refUIDs?, attesters?, ids? })`: attestations of those schemas matching any of the lists, revoked ones included, newest first.
 
+- `AttestationChangeHalves`, the type of `getAttestationChangesSince`'s `halves` option, is exported.
+
 ## 0.8.4 (2026-12-05)
 
 - **Breaking:** `GET_IMAGE_SEEDS` is removed. It listed every attestation under `bytes32 image`, so it returned `image` properties as Image seeds. List Image seeds with `getSeedsBySchemaName('Image')`.

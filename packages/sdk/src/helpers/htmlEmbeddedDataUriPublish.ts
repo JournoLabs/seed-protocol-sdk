@@ -512,7 +512,10 @@ function storageLink(txId: string, htmlArweaveRefs: HtmlArweaveRefs | undefined)
         'Add the blob source of the store that wrote it (ipfsBlobSource for ipfs:// ids).',
     )
   }
-  return htmlArweaveRefs === 'ar' ? `ar://${txId}` : getPublicArweaveRawUrl(txId)
+  if (htmlArweaveRefs === 'ar') return `ar://${txId}`
+  const url = getPublicArweaveRawUrl(txId)
+  if (!url) throw new Error(`Html can't link ${txId}: no Arweave URL exists for it.`)
+  return url
 }
 
 async function rewriteHtmlEmbeddedImagesOfNode(

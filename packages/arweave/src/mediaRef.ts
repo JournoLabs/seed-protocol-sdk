@@ -1,4 +1,5 @@
 import { BaseArweaveClient } from './ArweaveClient/BaseArweaveClient.js'
+import { arUriTxId } from './gateway/arUri.js'
 import { getArweaveReadBaseUrls } from './gateway/readBaseUrls.js'
 import { isEasAttestationExplorerUrl } from './easAttestationUrl.js'
 import {
@@ -26,6 +27,8 @@ export type MediaRefClassification =
   | { kind: 'seedUid'; uid: string }
   | { kind: 'seedLocalId'; localId: string }
   | { kind: 'arweaveTxId'; txId: string }
+  /** An id a blob store other than Arweave wrote, as a URI (`ipfs://<cid>`). Map it with `publicStorageUrl`. */
+  | { kind: 'storageUri'; uri: string }
   | { kind: 'unknown'; raw: string }
 
 /**
@@ -112,6 +115,14 @@ export function classifyMediaRef(
       return { kind: 'nonMediaUrl', href: s }
     }
     return { kind: 'url', href: s }
+  }
+
+  const arTx = arUriTxId(s)
+  if (arTx) {
+    return { kind: 'arweaveTxId', txId: arTx }
+  }
+  if (/^ipfs:\/\/[^/?#]+$/i.test(s)) {
+    return { kind: 'storageUri', uri: s }
   }
 
   const unwrapped = unwrapRelationString(s)

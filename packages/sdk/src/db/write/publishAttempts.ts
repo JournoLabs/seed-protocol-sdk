@@ -26,10 +26,19 @@ export type NewPublishAttempt = Omit<
 const overlaps = (row: PublishAttemptType, seeds: Set<string>): boolean =>
   (JSON.parse(row.seedLocalIds) as string[]).some((id) => seeds.has(id))
 
+/**
+ * The app database, or a "not ready" error naming `caller`. `BaseDb.getAppDb()` alone throws
+ * "Db not configured" before a host has configured the SDK, which doesn't say what to wait for.
+ */
+export function readyAppDb(caller: string): NonNullable<ReturnType<typeof BaseDb.getAppDb>> {
+  const db = BaseDb.isAppDbReady() ? BaseDb.getAppDb() : undefined
+  if (!db) throw new Error(`${caller}: the database is not ready`)
+  return db
+}
+
 /** Open attempts covering any of `seedLocalIds`. `claimPublishAttempt` lets one seed have one. */
 export async function findOpenPublishAttempts(seedLocalIds: string[]): Promise<PublishAttemptType[]> {
-  const db = BaseDb.getAppDb()
-  if (!db) throw new Error('findOpenPublishAttempts: the database is not ready')
+  const db = readyAppDb('findOpenPublishAttempts')
   const open: PublishAttemptType[] = await db
     .select()
     .from(publishAttempts)
@@ -45,8 +54,7 @@ export async function findOpenPublishAttempts(seedLocalIds: string[]): Promise<P
  */
 export async function countRecordedPublishParts(publishRunIds: string[]): Promise<number> {
   if (publishRunIds.length === 0) return 0
-  const db = BaseDb.getAppDb()
-  if (!db) throw new Error('countRecordedPublishParts: the database is not ready')
+  const db = readyAppDb('countRecordedPublishParts')
   const rows: Array<{ id: string }> = await db
     .select({ id: publishAttempts.id })
     .from(publishAttempts)
@@ -66,8 +74,7 @@ export async function countRecordedPublishParts(publishRunIds: string[]): Promis
  * rows under a key say what became of that part (ADR 0036).
  */
 export async function findPublishAttemptsByNonceKey(nonceKey: string): Promise<PublishAttemptType[]> {
-  const db = BaseDb.getAppDb()
-  if (!db) throw new Error('findPublishAttemptsByNonceKey: the database is not ready')
+  const db = readyAppDb('findPublishAttemptsByNonceKey')
   return db
     .select()
     .from(publishAttempts)
@@ -80,8 +87,7 @@ export async function findPublishAttemptsByNonceKey(nonceKey: string): Promise<P
  * recorded after attempt rows kept them, the uids it attested (`attestationUids`, a JSON array).
  */
 export async function findRecordedPublishParts(publishRunId: string): Promise<PublishAttemptType[]> {
-  const db = BaseDb.getAppDb()
-  if (!db) throw new Error('findRecordedPublishParts: the database is not ready')
+  const db = readyAppDb('findRecordedPublishParts')
   return db
     .select()
     .from(publishAttempts)
@@ -97,8 +103,7 @@ export async function findRecordedPublishParts(publishRunId: string): Promise<Pu
 
 /** Recorded attempts covering any of `seedLocalIds`, from any run, any step, oldest first. */
 export async function findRecordedPublishAttempts(seedLocalIds: string[]): Promise<PublishAttemptType[]> {
-  const db = BaseDb.getAppDb()
-  if (!db) throw new Error('findRecordedPublishAttempts: the database is not ready')
+  const db = readyAppDb('findRecordedPublishAttempts')
   const recorded: PublishAttemptType[] = await db
     .select()
     .from(publishAttempts)
@@ -118,7 +123,7 @@ export async function findRecordedPublishAttempts(seedLocalIds: string[]): Promi
 export async function claimPublishAttempt(
   attempt: NewPublishAttempt,
 ): Promise<PublishAttemptType | undefined> {
-  if (!BaseDb.getAppDb()) throw new Error('claimPublishAttempt: the database is not ready')
+  readyAppDb('claimPublishAttempt')
   return BaseDb.transaction(async (tx) => {
     const open: PublishAttemptType[] = await tx
       .select()
@@ -149,8 +154,9 @@ export async function updatePublishAttempt(
   update:
     | { status: PublishAttemptStatus; txHash?: string; attestationUids?: string[] }
     | { nonceKey: null; entryPoint: null },
-  { db = BaseDb.getAppDb() }: { db?: NonNullable<ReturnType<typeof BaseDb.getAppDb>> | null } = {},
+  { db: given }: { db?: NonNullable<ReturnType<typeof BaseDb.getAppDb>> | null } = {},
 ): Promise<void> {
+  const db = given === undefined ? readyAppDb('updatePublishAttempt') : given
   if (!db) throw new Error('updatePublishAttempt: the database is not ready')
   await db
     .update(publishAttempts)
