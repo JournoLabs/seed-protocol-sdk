@@ -61,7 +61,12 @@ export function validateTerms(terms: unknown): TermsValidationResult {
   function spdx(value: unknown, path: string) {
     if (!string(value, path)) return
     const parsed = parseSpdx(value)
-    if (!parsed.ok) return err(path, `not an SPDX expression: ${parsed.error}`)
+    if (!parsed.ok) {
+      // A lower-case operator makes the parser read the word as a license id, so the error that comes
+      // first can be about an unrelated id. Name the operator rule whenever one is present.
+      const hint = !/uppercase/.test(parsed.error) && /\b(?:and|or|with)\b/.test(value) ? '; write the operators AND, OR and WITH in upper case' : ''
+      return err(path, `not an SPDX expression: ${parsed.error}${hint}`)
+    }
     // The hash covers the string as written, so one spelling per expression keeps one hash per license.
     const canonical = canonicalSpdx(value)
     if (value !== canonical) err(path, `must be written canonically: "${canonical}"`)

@@ -28,7 +28,7 @@ describe('summarySentence', () => {
     it.each(['seed:aiTrain', 'seed:search', 'derive', 'reproduce'])('%s does not say republish', (action) => {
       const text = sentence(action)
       expect(text).not.toMatch(/republish/)
-      expect(text).toMatch(/Other conditions apply\.$/)
+      expect(text).toMatch(/The license text grants other rights too\.$/)
     })
     it('adapting without sharing the work itself says adapt, not republish', () => {
       const text = summarySentence(
@@ -38,7 +38,38 @@ describe('summarySentence', () => {
       expect(text).toBe('Anyone may adapt it.')
     })
     it('the fallback claims no action the terms do not grant', () => {
-      expect(sentence('seed:aiTrain')).toBe('Others may do only what the license text allows. Other conditions apply.')
+      expect(sentence('seed:aiTrain')).toBe('Others may do only what the license text allows. The license text grants other rights too.')
+    })
+  })
+
+  describe('endings for terms the rules do not cover', () => {
+    const base = creativeCommons[0]!.toTerms()
+    const sentence = (changes: Record<string, unknown>) =>
+      summarySentence({ ...base, duties: [], ...changes } as unknown as SeedLicenseTerms, { locale: 'en' })
+
+    it('use plus an uncovered permission does not contradict itself', () => {
+      expect(sentence({ permissions: [{ action: 'use' }, { action: 'seed:aiTrain' }] })).toBe(
+        'Anyone may use it for any purpose, with no conditions. The license text grants other rights too.',
+      )
+    })
+    it('use plus an uncovered prohibition drops "with no conditions"', () => {
+      const text = sentence({ permissions: [{ action: 'use' }], prohibitions: [{ action: 'seed:aiTrain' }] })
+      expect(text).toBe('Anyone may use it for any purpose. Other conditions apply.')
+    })
+    it('an uncovered permission and prohibition together say other conditions apply', () => {
+      const text = sentence({ permissions: [{ action: 'use' }, { action: 'seed:aiTrain' }], prohibitions: [{ action: 'seed:search' }] })
+      expect(text).toBe('Anyone may use it for any purpose. Other conditions apply.')
+    })
+    it('a limited grant duration says other conditions apply', () => {
+      const text = sentence({ permissions: [{ action: 'use' }], grant: { ...base.grant, duration: 3600 } })
+      expect(text).toBe('Anyone may use it for any purpose. Other conditions apply.')
+    })
+    it('only an uncovered warranty says the license text has other terms', () => {
+      const text = sentence({ permissions: [{ action: 'use' }], grant: { ...base.grant, warranty: 'ownership' } })
+      expect(text).toBe('Anyone may use it for any purpose, with no conditions. The license text has other terms.')
+    })
+    it('covered terms get no ending', () => {
+      expect(sentence({ permissions: base.permissions })).toBe('Anyone may use it for any purpose, with no conditions.')
     })
   })
 

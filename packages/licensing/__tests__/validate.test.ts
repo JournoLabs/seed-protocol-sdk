@@ -18,6 +18,16 @@ describe('validateTerms', () => {
     expect(!result.ok && result.errors[0]!.path).toBe('permissions[0].action')
   })
 
+  it('tells a lower-case SPDX operator to be written in upper case, whatever else fails first', () => {
+    for (const spdx of ['mit and apache-2.0', 'mit and no-such-license', 'no-such-license or MIT', 'GPL-2.0-only with no-such-exception']) {
+      const result = validateTerms({ ...validTerms.ccBy, spdx })
+      expect(result.ok, spdx).toBe(false)
+      if (!result.ok) expect(result.errors[0]!.message, spdx).toMatch(/upper ?case/)
+    }
+    const unrelated = validateTerms({ ...validTerms.ccBy, spdx: 'no-such-license' })
+    if (!unrelated.ok) expect(unrelated.errors[0]!.message).not.toMatch(/upper ?case/)
+  })
+
   it('rejects a non-canonical SPDX expression and names the canonical spelling', () => {
     for (const [spdx, canonical] of [
       ['cc-by-4.0', 'CC-BY-4.0'],
