@@ -16,7 +16,6 @@ All notable changes to this project will be documented in this file.
 - The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) includes the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate, as `estimatePublishCost` does, so `estimatedCostWei` matches the cost estimate.
 - `estimateArchiveAnchorCost` returns `ArchiveAnchorCostEstimate` with `arweave` required, since an anchor is always priced on Arweave. Callers no longer get TS18048 reading `estimate.arweave.usd`.
 
-
 ## 0.8.4 (2026-12-05)
 
 - A publish through a registered wallet that sends as a ManagedAccount (`createManagedAccountTxSender`, with `useModularExecutor`) whose account isn't deployed on the publish chain fails in `checking` with `ManagedAccountPublishError` `MANAGED_ACCOUNT_NOT_DEPLOYED`, naming the account, before schemas are registered or anything is uploaded. It used to fail after the uploads with `MANAGED_ACCOUNT_SET_EAS_FAILED`. The sender's first transaction deploys the account.
