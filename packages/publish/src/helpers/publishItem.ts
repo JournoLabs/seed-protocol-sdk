@@ -1,4 +1,4 @@
-import { countRecordedPublishParts, Item, type IItem, type ItemPublishOptions } from '@seedprotocol/sdk'
+import { Item, type IItem, type ItemPublishOptions } from '@seedprotocol/sdk'
 import type { ActorRef } from 'xstate'
 import type { CreatePublishOptions } from '../config'
 import { PublishManager } from '../services/publishManager'
@@ -31,24 +31,19 @@ function errorMessage(error: unknown): string | undefined {
 type PublishSnapshot = {
   value: unknown
   status?: string
-  context?: { error?: unknown; errorStep?: string; publishRunId?: string; expectedPublishTransactions?: number }
+  context?: { error?: unknown; errorStep?: string; partsSent?: number; expectedParts?: number }
 }
 
 /**
- * "N of M parts are on chain" for a run of a split publish that has recorded parts (ADR 0036), read
- * from its attempt rows. Empty when none is recorded, and when the rows can't be read. M is left
- * out when the run has no estimate.
+ * "N of M parts are on chain" for a split publish that has recorded parts (ADR 0036). N and M are
+ * the run's `partsSent` and `expectedParts`, the numbers `useItemPublishStatus` reports: parts
+ * recorded by every run of the publish, including a run this one replaced or restarted. Empty when
+ * no part is recorded. M is left out when it is unknown or smaller than N.
  */
-async function partsOnChainNote(context: PublishSnapshot['context']): Promise<string> {
-  if (!context?.publishRunId) return ''
-  let recorded = 0
-  try {
-    recorded = await countRecordedPublishParts([context.publishRunId])
-  } catch {
-    return ''
-  }
+function partsOnChainNote(context: PublishSnapshot['context']): string {
+  const recorded = context?.partsSent ?? 0
   if (recorded === 0) return ''
-  const total = context.expectedPublishTransactions
+  const total = context?.expectedParts
   if (total === undefined || total < recorded) return `${recorded} ${recorded === 1 ? 'part is' : 'parts are'} on chain.`
   return `${recorded} of ${total} parts are on chain.`
 }
@@ -78,7 +73,7 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
         RECOVERABLE_FAILURE_STATES.has(value)
       ) {
         if (settled) return
-        void partsOnChainNote(snapshot.context).then((note) => finishFailure(snapshot, note))
+        finishFailure(snapshot, partsOnChainNote(snapshot.context))
         return
       }
       finishFailure(snapshot, '')
