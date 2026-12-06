@@ -33,3 +33,14 @@ describe('getPublicArweaveBaseUrl', () => {
     expect(getPublicArweaveRawUrl(TX)).toBe(`https://arweave.net/raw/${TX}`)
   })
 })
+
+describe('getPublicArweaveRawUrl with a scheme id', () => {
+  it('reads an ar:// id as the transaction id', () => {
+    expect(getPublicArweaveRawUrl(`ar://${TX}`)).toBe(`https://arweave.net/raw/${TX}`)
+  })
+
+  it('builds no Arweave URL for an ipfs:// or other scheme id', () => {
+    expect(getPublicArweaveRawUrl('ipfs://bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy')).toBeUndefined()
+    expect(getPublicArweaveRawUrl('foo://bar')).toBeUndefined()
+  })
+})

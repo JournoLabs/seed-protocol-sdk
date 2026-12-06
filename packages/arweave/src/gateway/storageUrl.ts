@@ -24,12 +24,12 @@ export function hasUriScheme(storageId: string): boolean {
 
 /**
  * The URL a reader outside Seed loads a storage id from: `<gateway>/ipfs/<cid>` for `ipfs://<cid>`,
- * else the public Arweave gateway's `/raw/<id>` ({@link getPublicArweaveRawUrl}). Undefined for an
+ * else the public Arweave gateway's `/raw/<id>` ({@link getPublicArweaveRawUrl}), also for `ar://<id>`. Undefined for an
  * id with any other scheme, which has no gateway to map to.
  */
 export function publicStorageUrl(storageId: string, options?: PublicStorageUrlOptions): string | undefined {
   const id = storageId.trim()
-  if (!hasUriScheme(id)) return getPublicArweaveRawUrl(id)
+  if (!hasUriScheme(id) || /^ar:\/\/[^/?#]+$/i.test(id)) return getPublicArweaveRawUrl(id)
   const match = /^ipfs:\/\/([^/?#]+)$/.exec(id)
   if (!match) return undefined
   const gateway = (options?.ipfsGateway?.trim() || DEFAULT_IPFS_GATEWAYS[0]!).replace(/\/+$/, '')

@@ -26,6 +26,8 @@ export type MediaRefClassification =
   | { kind: 'seedUid'; uid: string }
   | { kind: 'seedLocalId'; localId: string }
   | { kind: 'arweaveTxId'; txId: string }
+  /** An id a blob store other than Arweave wrote, as a URI (`ipfs://<cid>`). Map it with `publicStorageUrl`. */
+  | { kind: 'storageUri'; uri: string }
   | { kind: 'unknown'; raw: string }
 
 /**
@@ -112,6 +114,14 @@ export function classifyMediaRef(
       return { kind: 'nonMediaUrl', href: s }
     }
     return { kind: 'url', href: s }
+  }
+
+  const arUri = /^ar:\/\/([^/?#]+)$/i.exec(s)
+  if (arUri) {
+    return { kind: 'arweaveTxId', txId: arUri[1]! }
+  }
+  if (/^ipfs:\/\/[^/?#]+$/i.test(s)) {
+    return { kind: 'storageUri', uri: s }
   }
 
   const unwrapped = unwrapRelationString(s)
