@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- `ItemPublishOptions` types `licenseOffer` (`{ termsHash, spdx, legalTxId? }`), which `item.publish({ licenseOffer })` already passed through to `@seedprotocol/publish`. It was reachable only through the options' index signature, as `unknown`.
+
 ## 0.8.4 (2026-12-05)
 
 - EAS sync no longer stores a property attestation as a seed when the property shares a model's schema UID (an `image` property and an `Image` model under `bytes32 image`), in the main sync or when following a relation. Seeds stored that way by an earlier version stay in the local database until `client.resetLocalData()`.

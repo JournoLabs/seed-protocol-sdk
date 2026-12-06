@@ -72,7 +72,7 @@ describe('publishRpcTransportOptions', () => {
 })
 
 describe('rpcTimeoutMs reaches the account senders', () => {
-  const signer = fromEthersWallet(Wallet.createRandom()).signer
+  const signer = fromEthersWallet(new Wallet(`0x${'11'.repeat(32)}`)).signer
   const tx = { to: `0x${'44'.repeat(20)}` as const, data: '0x' as const }
 
   async function sendTimesOutAtRpcTimeout(build: () => Promise<{ sendTransaction: (t: typeof tx) => Promise<unknown> }>) {

@@ -1,8 +1,24 @@
 import { describe, expect, test } from 'bun:test'
 import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 import { LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_UID, arweaveTxIdToBytes32 } from '@seedprotocol/eas'
+import type { ItemPublishOptions } from '@seedprotocol/sdk'
+import type { CreatePublishOptions } from '../../config'
 import { InvalidLicenseOfferError } from '../../errors'
 import { encodeLicenseOfferData, licenseOfferAttestation, parseLicenseOffer } from './index'
+
+// The SDK types `item.publish({ licenseOffer })` structurally (it can't import publish). This fails to
+// compile when the SDK's field is untyped (`unknown`, as through its index signature) or when publish's
+// option stops being assignable to it.
+type SdkLicenseOffer = ItemPublishOptions['licenseOffer']
+const licenseOfferTypesAgree: unknown extends SdkLicenseOffer
+  ? never
+  : NonNullable<CreatePublishOptions['licenseOffer']> extends NonNullable<SdkLicenseOffer>
+    ? true
+    : never = true
+
+test('item.publish licenseOffer type matches the publish option', () => {
+  expect(licenseOfferTypesAgree).toBe(true)
+})
 
 const TERMS = `0x${'AB'.repeat(32)}`
 const TX = 'p1zjJ0gVyVyJtnHqO8pKcqQ4Ew3cZtYwYgC2QbE5xdA'

@@ -66,6 +66,13 @@ export type ItemPublishOptions = {
   confirmUpload?: boolean
   /** Most this publish may upload, in bytes. @seedprotocol/publish defaults to 100 MiB. */
   maxUploadBytes?: number
+  /**
+   * Offers the item's license with this publish: @seedprotocol/publish attests a license offer
+   * (ADR 0039) next to the item's Version in the same publish. `termsHash` is `0x` and 64 hex
+   * digits, `spdx` the license's SPDX id or expression, `legalTxId` the Arweave transaction id of
+   * the legal text. Mirrors publish's `LicenseOfferInput`; the SDK doesn't import it.
+   */
+  licenseOffer?: { termsHash: string; spdx: string; legalTxId?: string }
   [option: string]: unknown
 }
 
