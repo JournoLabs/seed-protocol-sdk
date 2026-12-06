@@ -16,7 +16,8 @@ const BIGINT_REQUEST_FIELDS = new Set(['expirationTime', 'value', 'elementIndex'
 /**
  * The uids one recorded part attested: those its row stored, else (a row recorded before
  * `attestation_uids` existed) those read from the part's receipt by `tx_hash`, matched to the
- * requests the row kept. Empty when neither is available.
+ * requests the row kept. Empty when neither is available; a failed receipt read also logs a
+ * warning, since `onPublished` then lists fewer uids than the publish attested.
  */
 async function recordedPartUids(row: RecordedPartRow): Promise<string[]> {
   try {
@@ -41,6 +42,11 @@ async function recordedPartUids(row: RecordedPartRow): Promise<string[]> {
     return partAttestationUids(requests, attributed)
   } catch (err) {
     logger('reading the uids of part %s from its receipt failed: %O', row.id, err)
+    console.warn(
+      `[@seedprotocol/publish] Reading the receipt of publish part ${row.id} (tx ${row.txHash ?? 'unknown'}) failed, ` +
+        'so the attestation uids of that part are missing from onPublished. The part is on chain.',
+      err,
+    )
     return []
   }
 }

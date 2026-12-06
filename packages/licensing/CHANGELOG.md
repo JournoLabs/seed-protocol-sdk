@@ -2,6 +2,13 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `summarySentence` no longer says "with no conditions" next to "Other conditions apply." Terms with an uncovered duty, prohibition or end-of-term block end with "Other conditions apply." and never say "with no conditions". Terms with only an uncovered permission end with "The license text grants other rights too."; only uncovered creator promises, "The license text has other terms."
+- `validateTerms` tells you to write `AND`, `OR` and `WITH` in upper case when an SPDX expression that fails to parse contains them in lower case, instead of reporting only the first unknown license id.
+
 ## 0.8.4 (2026-12-05)
 
 - **Breaking:** `validateTerms` rejects an `spdx`, share-alike `license` or `transition.changeLicense` that isn't written canonically (SPDX list case, single spaces, no redundant parentheses), so `cc-by-4.0` no longer validates and hashes differently from `CC-BY-4.0`. The error gives the canonical spelling. `termsHash` does not normalize; it throws on such terms like `validateTerms` does.

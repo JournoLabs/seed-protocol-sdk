@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `SidecarReport.derivedIdsMismatch` is true when the ids were derived and any term in the sidecar is stale. It was true only when every term was, so a sidecar with one stale term and one current one got no warning. `seed-rdf check` says "Some terms are stale" instead of "Every term is stale". A sidecar with no terms is not a mismatch.
+
 ## 0.8.4 (2026-12-05)
 
 - `seed-rdf` prints its note that ids are derived only when it derived some. A schema with an `id`, models without ids and no `metadata.name` got the note although nothing could be derived.

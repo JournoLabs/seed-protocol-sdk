@@ -83,29 +83,55 @@ export function decodePropertyAttestation(
 }
 
 /**
- * Build a flat property map from canonical property attestations for one Version.
+ * Build a flat property map from canonical property attestations for one Version, plus the keys that
+ * are only camelCase aliases of a snake_case property. A property a real attestation names keeps its
+ * own value even when another property's alias has the same key.
+ */
+export function flattenPropertyAttestations(
+  properties: AttestationLike[],
+  modelName?: string,
+): { data: Record<string, unknown>; aliases: string[] } {
+  const data: Record<string, unknown> = {}
+  const decodedAll: DecodedProperty[] = []
+  for (const property of properties) {
+    const decoded = decodePropertyAttestation(property, modelName)
+    // A removed property is absent, so it diffs as removed
+    if (!decoded || decoded.removed) continue
+    decodedAll.push(decoded)
+    data[decoded.propertyName] = decoded.value
+  }
+  const real = new Set(decodedAll.map((d) => d.propertyName))
+  const aliases = new Set<string>()
+  for (const decoded of decodedAll) {
+    if (decoded.camelName && !real.has(decoded.camelName)) {
+      data[decoded.camelName] = decoded.value
+      aliases.add(decoded.camelName)
+    }
+  }
+  return { data, aliases: [...aliases] }
+}
+
+/**
+ * Build a flat property map from canonical property attestations for one Version. A snake_case
+ * property also appears under its camelCase alias.
  */
 export function buildFlatSnapshotFromProperties(
   properties: AttestationLike[],
   modelName?: string,
 ): Record<string, unknown> {
-  const snapshot: Record<string, unknown> = {}
-  for (const property of properties) {
-    const decoded = decodePropertyAttestation(property, modelName)
-    // A removed property is absent, so it diffs as removed
-    if (!decoded || decoded.removed) continue
-    snapshot[decoded.propertyName] = decoded.value
-    if (decoded.camelName) {
-      snapshot[decoded.camelName] = decoded.value
-    }
-  }
-  return snapshot
+  return flattenPropertyAttestations(properties, modelName).data
 }
 
 export type VersionSnapshot = {
   versionUid: string
   at: number
   data: Record<string, unknown>
+  /**
+   * Keys of `data` that are camelCase aliases of a snake_case property, from
+   * `flattenPropertyAttestations`. The diff skips them. When omitted, a key counts as an alias when
+   * another key camelizes to it.
+   */
+  aliases?: string[]
 }
 
 function isCamelAliasOfAnotherKey(key: string, keys: Set<string>): boolean {
@@ -124,14 +150,20 @@ export function diffVersionSnapshots(
 ): VersionChangelogEntry[] {
   const entries: VersionChangelogEntry[] = []
   let before: Record<string, unknown> = {}
+  let beforeAliases: string[] | undefined
 
   for (const snap of sortedSnapshots) {
     const after = snap.data
     const keySet = new Set([...Object.keys(before), ...Object.keys(after)])
+    const afterAliases = snap.aliases
     const changedKeys: string[] = []
     for (const key of keySet) {
       // A snake_case property is also stored under its camelCase alias: report it once, as snake
-      if (isCamelAliasOfAnotherKey(key, keySet)) continue
+      // Skipped only when it's an alias in every snapshot that holds it. Without a list, a key is an
+      // alias when another key in the diff camelizes to it.
+      const aliasIn = (data: Record<string, unknown>, list: string[] | undefined): boolean =>
+        !(key in data) || (list ? list.includes(key) : isCamelAliasOfAnotherKey(key, keySet))
+      if (aliasIn(before, beforeAliases) && aliasIn(after, afterAliases)) continue
       if (!changelogValuesEqual(before[key], after[key])) {
         changedKeys.push(key)
       }
@@ -146,6 +178,7 @@ export function diffVersionSnapshots(
       changedKeys,
     })
     before = after
+    beforeAliases = snap.aliases
   }
 
   return entries

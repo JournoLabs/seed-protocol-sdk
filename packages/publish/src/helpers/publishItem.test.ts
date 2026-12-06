@@ -13,11 +13,6 @@ mock.module('./ensureWalletThenPublish', () => ({
 }))
 
 const realSdk = await import('@seedprotocol/sdk')
-let recordedParts = 0
-mock.module('@seedprotocol/sdk', () => ({
-  ...realSdk,
-  countRecordedPublishParts: async (_runIds: string[]) => recordedParts,
-}))
 
 const { publishItem, waitForPublishActor } = await import('./publishItem')
 const { Item } = realSdk
@@ -121,19 +116,16 @@ describe('waitForPublishActor', () => {
 
   // Batch 18 item 4: the messages read as if nothing had been published
   describe('a split publish that failed after some parts landed', () => {
-    const run = { publishRunId: 'run-1', expectedPublishTransactions: 3 }
+    // `partsSent` and `expectedParts` are what the run's snapshot and useItemPublishStatus report:
+    // the parts recorded by every run of the publish.
+    const run = { publishRunId: 'run-1', partsSent: 2, expectedParts: 3 }
     const failWith = async (state: string, context: Record<string, unknown>) => {
       const actor = fakePublishActor(state, { ...run, ...context }, false)
       const done = waitForPublishActor(actor, 'seed-1')
       actor.send({ type: 'finish' })
       return ((await done.catch((e: unknown) => e)) as Error).message
     }
-    afterEach(() => {
-      recordedParts = 0
-    })
-
     test('says how many parts are on chain in a failure, a recoverable failure and an unknown outcome', async () => {
-      recordedParts = 2
       expect(await failWith('failure', { error: new Error('gas'), errorStep: 'sendingAttestations' })).toContain(
         'Publish of seed-1 failed at sendingAttestations: gas. 2 of 3 parts are on chain.',
       )
@@ -146,17 +138,30 @@ describe('waitForPublishActor', () => {
     })
 
     test('names no total when the run has no estimate', async () => {
-      recordedParts = 1
       const message = await failWith('attestationFailureRecoverable', {
         error: { message: 'boom' },
-        expectedPublishTransactions: undefined,
+        partsSent: 1,
+        expectedParts: undefined,
       })
       expect(message).toContain('1 part is on chain.')
     })
 
     test('adds nothing when no part is recorded', async () => {
-      recordedParts = 0
-      expect(await failWith('attestationFailureRecoverable', { error: { message: 'boom' } })).not.toContain('on chain')
+      expect(await failWith('attestationFailureRecoverable', { error: { message: 'boom' }, partsSent: 0 })).not.toContain(
+        'on chain',
+      )
+    })
+
+    test('counts the parts of every run, as the status does, after a replaced or restarted publish', async () => {
+      // This run sent one part; an earlier run under the same host key recorded two. partsSent
+      // (rows of every run) is 3 of 4.
+      const message = await failWith('attestationFailureRecoverable', {
+        error: { message: 'boom' },
+        publishRunId: 'run-2',
+        partsSent: 3,
+        expectedParts: 4,
+      })
+      expect(message).toContain('3 of 4 parts are on chain.')
     })
   })
 

@@ -1,4 +1,4 @@
-import { isManagedAccountPublishError, PublishNonceKeyError, type ManagedAccountPublishErrorCode } from '~/errors'
+import { isEip7702ModularAccountPublishError, isManagedAccountPublishError, PublishNonceKeyError, type ManagedAccountPublishErrorCode } from '~/errors'
 import { errorChain } from './errorChain'
 import { PublishChainConfigError } from './verifyPublishChain'
 
@@ -18,7 +18,9 @@ const REPEATING_CODES = new Set<ManagedAccountPublishErrorCode>([
  * send from its hash), a `PublishChainConfigError`, or a
  * `ManagedAccountPublishError` whose code is `PUBLISH_PREFLIGHT_FAILED`, `PUBLISH_TOO_LARGE`,
  * `MULTI_PUBLISH_NOT_ROUTED`, `USEROP_REVERTED`, `USEROP_FAILED_NO_REASON`,
- * `MANAGED_ACCOUNT_NOT_DEPLOYED` or `EXECUTOR_MODULE_NOT_INSTALLED`, anywhere in the cause chain.
+ * `MANAGED_ACCOUNT_NOT_DEPLOYED` or `EXECUTOR_MODULE_NOT_INSTALLED`, or an
+ * `Eip7702ModularAccountPublishError` with code `EIP7702_DELEGATED_ELSEWHERE` (the EOA is delegated
+ * to another account until its owner changes that), anywhere in the cause chain.
  * An error restored with a publish from the database matches by `name` and `code`.
  *
  * The run still waits for `retry` or `PublishManager.giveUpPublish`. A host can offer giving up
@@ -30,7 +32,8 @@ export function isRepeatingAttestationError(err: unknown): boolean {
     (e) =>
       (isNamed(e, PublishNonceKeyError, 'PublishNonceKeyError') && (e as { code?: unknown }).code !== 'NONCE_KEY_UNUSED') ||
       isNamed(e, PublishChainConfigError, 'PublishChainConfigError') ||
-      (isManagedAccountPublishError(e) && REPEATING_CODES.has(e.code)),
+      (isManagedAccountPublishError(e) && REPEATING_CODES.has(e.code)) ||
+      (isEip7702ModularAccountPublishError(e) && e.code === 'EIP7702_DELEGATED_ELSEWHERE'),
   )
 }
 

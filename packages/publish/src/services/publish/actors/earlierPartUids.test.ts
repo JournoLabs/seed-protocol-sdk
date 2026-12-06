@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test'
+import { describe, expect, mock, spyOn, test } from 'bun:test'
 import { encodeAbiParameters, encodeEventTopics, zeroAddress } from 'viem'
 import { easAbi } from '../../../helpers/abi/eas'
 
@@ -33,6 +33,8 @@ let rows: Row[] = []
 /** publish_attempts rows by the decimal nonce key they sent under. */
 let rowsByKey = new Map<string, Row[]>()
 const receiptsRead: string[] = []
+/** Tx hashes whose receipt read fails. */
+const unreadableReceipts = new Set<string>()
 const attested = (schemaUID: `0x${string}`, uid: `0x${string}`) => ({
   address: EAS,
   topics: encodeEventTopics({ abi: easAbi, eventName: 'Attested', args: { recipient: zeroAddress, attester: ATTESTER, schemaUID } }),
@@ -49,6 +51,7 @@ mock.module('../../../helpers/chainClient', () => ({
   ...realChainClient,
   waitForPublishReceipt: async (hash: string) => {
     receiptsRead.push(hash)
+    if (unreadableReceipts.has(hash)) throw new Error('rpc unreachable')
     return {
       logs: [attested(SCHEMA_SEED, h('a')), attested(SCHEMA_VERSION, h('b')), attested(SCHEMA_TITLE, h('c'))],
     }
@@ -105,6 +108,26 @@ describe('earlierPartUids', () => {
       { id: 'bad', txHash: h('8'), attestationUids: '{not json', requests: sentRequests, attester: ATTESTER },
     ]
     expect(await uidsOf('run-1', new Set())).toEqual([h('1'), h('a'), h('b'), h('c')])
+  })
+
+  test('a part whose receipt can not be read warns, naming its attempt row and tx hash, and the other parts stay', async () => {
+    rows = [
+      { id: 'p1', txHash: h('7'), attestationUids: JSON.stringify([h('1')]), requests: sentRequests, attester: ATTESTER },
+      { id: 'lost', txHash: h('8'), attestationUids: null, requests: sentRequests, attester: ATTESTER },
+      { id: 'p3', txHash: h('9'), attestationUids: JSON.stringify([h('3')]), requests: sentRequests, attester: ATTESTER },
+    ]
+    unreadableReceipts.add(h('8'))
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      expect(await uidsOf('run-1', new Set())).toEqual([h('1'), h('3')])
+      const text = warn.mock.calls.map((c) => c.map(String).join(' ')).join('\n')
+      expect(text).toContain('lost')
+      expect(text).toContain(h('8'))
+      expect(text).toContain('onPublished')
+    } finally {
+      warn.mockRestore()
+      unreadableReceipts.clear()
+    }
   })
 
   test('a row with neither stored uids nor a transaction adds nothing, and does not throw', async () => {

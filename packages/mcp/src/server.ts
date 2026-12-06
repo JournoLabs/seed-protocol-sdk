@@ -83,7 +83,9 @@ function asOfSeconds(asOf: string | undefined): number | undefined {
   return Math.floor(ms / 1000)
 }
 
-/** An MCP server with read-only tools over published Seed Protocol content. */
+/**
+ * An MCP server with read-only tools over published Seed Protocol content. The read cache follows `@seedprotocol/query`'s `CACHE_DIR` (default `./cache` in the working directory); only the `seed-mcp` binary sets it to the user cache folder.
+ */
 export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServer {
   const publishers = new Set((options.attesters ?? []).map((a) => a.toLowerCase()))
   const source = options.source ?? 'remote'
@@ -144,10 +146,11 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
         }
 
         const result = await queryBySchema(schema, { limit, skip, attesters, source, relations: 'uids', hydrateStorage: false })
-        if (result.items.length === 0) {
+        const items = result.items
+        if (items.length === 0) {
           return skip > 0 ? `No seeds of schema "${schema}" after the first ${skip}.` : `No seeds of schema "${schema}" from ${attesters.join(', ')}.`
         }
-        const lines = result.items.map((record) => {
+        const lines = items.map((record) => {
           const title = stringField(record.data, ['title', 'Title']) ?? '(untitled)'
           const summary = stringField(record.data, ['summary', 'Summary', 'description', 'Description'])
           return [
@@ -159,12 +162,14 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
             ...(summary ? [`  summary: ${oneLine(summary)}`] : []),
           ].join('\n')
         })
+        // `listed` counts listed Seeds, including ones with no live Version, so it advances the cursor.
+        // A full page needs a one-row probe: query reports no more than the page it listed.
         const next = skip + result.listed
         const more =
           result.listed >= limit && (await queryBySchema(schema, { limit: 1, skip: next, attesters, source, relations: 'uids', hydrateStorage: false })).listed > 0
             ? `\n\nMore may follow: call again with skip: ${next}.`
             : ''
-        return `${result.items.length} item(s) of schema "${schema}":\n\n${lines.join('\n')}${more}`
+        return `${items.length} item(s) of schema "${schema}":\n\n${lines.join('\n')}${more}`
       }),
   )
 

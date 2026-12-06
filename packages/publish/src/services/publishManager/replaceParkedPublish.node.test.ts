@@ -148,6 +148,25 @@ describe('Publish on a parked seed', () => {
     expect(await partsSentUnderNonceKey(context)).toBe(0)
   }, TEST_TIMEOUT_MS)
 
+  const OFFER = { termsHash: `0x${'ab'.repeat(32)}`, spdx: 'CC-BY-4.0' }
+
+  test("a replacing Publish with no licenseOffer sends the parked run's offer", async () => {
+    const item = makeItem()
+    runIn(item, 'attestationFailureRecoverable', { ...parkedContext, licenseOffer: OFFER })
+    const actor = await PublishManager.createPublish(item, ADDRESS, fromEthersWallet(ethers.Wallet.createRandom()))
+    expect(actor!.getSnapshot().context.licenseOffer).toEqual(OFFER)
+  }, TEST_TIMEOUT_MS)
+
+  test("a replacing Publish's own licenseOffer wins over the parked run's", async () => {
+    const item = makeItem()
+    const own = { termsHash: `0x${'cd'.repeat(32)}`, spdx: 'MIT' }
+    runIn(item, 'attestationFailureRecoverable', { ...parkedContext, licenseOffer: OFFER })
+    const actor = await PublishManager.createPublish(item, ADDRESS, fromEthersWallet(ethers.Wallet.createRandom()), {
+      licenseOffer: own,
+    })
+    expect(actor!.getSnapshot().context.licenseOffer).toEqual(own)
+  }, TEST_TIMEOUT_MS)
+
   test('a nonceKey replacing a parked run that had none starts at part 1', async () => {
     const item = makeItem()
     rowsByKey = new Map([[publishNonceKey('job-1', 1).toString(), [{ id: 'part-1', status: 'recorded', txHash: '0x1' }]]])

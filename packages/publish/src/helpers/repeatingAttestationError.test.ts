@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import {
   AttestationOutcomeUnknownError,
+  Eip7702ModularAccountPublishError,
   ManagedAccountPublishError,
   PublishNonceKeyError,
   type ManagedAccountPublishErrorCode,
@@ -24,6 +25,21 @@ describe('isRepeatingAttestationError', () => {
       const err = new Error('outer', { cause: new ManagedAccountPublishError('inner', code) })
       expect([code, isRepeatingAttestationError(err)]).toEqual([code, true])
     }
+  })
+
+  test('true for EIP7702_DELEGATED_ELSEWHERE, live and restored from a saved snapshot', () => {
+    const live = new Eip7702ModularAccountPublishError('delegated to 0xbb', 'EIP7702_DELEGATED_ELSEWHERE', '0xaa')
+    expect(isRepeatingAttestationError(live)).toBe(true)
+    expect(isRepeatingAttestationError(new Error('outer', { cause: live }))).toBe(true)
+    const restored = JSON.parse(JSON.stringify({ context: { error: live } })).context.error
+    expect(isRepeatingAttestationError(restored)).toBe(true)
+    expect(isRepeatingAttestationError({ name: 'Eip7702ModularAccountPublishError', code: 'EIP7702_DELEGATED_ELSEWHERE' })).toBe(true)
+  })
+
+  test('false for the other EIP-7702 modular account codes', () => {
+    expect(
+      isRepeatingAttestationError(new Eip7702ModularAccountPublishError('x', 'EIP7702_MODULAR_ACCOUNT_UNAVAILABLE')),
+    ).toBe(false)
   })
 
   test('true for a nonce key or chain config error', () => {
