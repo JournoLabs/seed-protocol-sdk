@@ -74,8 +74,7 @@ function itemTitle(record: SeedRecord): string {
   return stringField(record.data, ['title', 'Title']) ?? record.seedUid
 }
 
-function authorNames(data: Record<string, unknown>): string[] {
-  const found = data.authors ?? data.Authors ?? data.author ?? data.Author
+function namesOf(found: unknown): string[] {
   if (found === undefined || found === null) return []
   const authors: unknown[] = Array.isArray(found) ? found : [found]
   return authors.flatMap((author) => {
@@ -86,6 +85,15 @@ function authorNames(data: Record<string, unknown>): string[] {
     }
     return []
   })
+}
+
+/** The names under the first of `authors`, `Authors`, `author`, `Author` that has any. */
+function authorNames(data: Record<string, unknown>): string[] {
+  for (const key of ['authors', 'Authors', 'author', 'Author']) {
+    const names = namesOf(data[key])
+    if (names.length > 0) return names
+  }
+  return []
 }
 
 /** A YAML double-quoted scalar. JSON string syntax is valid YAML. */
@@ -157,8 +165,13 @@ export interface LlmsTxtInput {
 }
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
-/** Spaces and parentheses end or break a Markdown link destination, so they're percent-encoded. */
-const linkUrl = (url: string): string => url.replace(/[ ()]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)
+/**
+ * Percent-encodes the characters that end or break an inline Markdown link destination: whitespace
+ * and other control characters (a newline ends the line, a space ends the destination), parentheses
+ * (they close the link) and `<`/`>` (they open and close the angle-bracket destination form).
+ */
+const linkUrl = (url: string): string =>
+  url.replace(/[\u0000-\u0020\u007f()<>]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`)
 const linkText = (text: string): string => oneLine(text).replace(/[[\]]/g, (c) => `\\${c}`)
 
 function linkLines(links: readonly LlmsTxtLink[]): string[] {
