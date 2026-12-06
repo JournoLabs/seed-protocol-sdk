@@ -101,8 +101,9 @@ async function readSeedVersions(seedUid: string): Promise<{ seed: Attestation; v
  * pin shows (the Version's own and each property's current one as of `asOf`). A revoked offer
  * reads as reserved rights from its revocation time.
  *
- * Null when no offer was in force, or when EAS has no such Seed, no Version of it by `asOf`, or no
- * Version `versionUid` from the Seed's attester live at `asOf`. Reads EAS on every call and keeps no cache, so a
+ * Null when no offer was in force, or when EAS has no such Seed, the Seed was revoked by `asOf`
+ * (default now), no Version of it by `asOf`, or no Version `versionUid` from the Seed's attester live
+ * at `asOf`. Reads EAS on every call and keeps no cache, so a
  * result is never reused after an offer changes. The EAS indexer lists attestations a little late,
  * so an offer made seconds earlier can be missing.
  * @throws RangeError when `asOf` isn't a finite number
@@ -114,6 +115,8 @@ export async function getLicense(options: GetLicenseOptions): Promise<License | 
   if (!read) return null
   const { seed, versions } = read
   const time = asOf ?? Number.POSITIVE_INFINITY
+  // A Seed revoked by `asOf` has no license in force; a pin from before the revocation keeps its answer.
+  if (revokedBy(seed, time)) return null
   const version = versionUid
     ? versions.find((v) => sameAddress(v.id, versionUid.trim()) && v.timeCreated <= time && !revokedBy(v, time))
     : versions.filter((v) => v.timeCreated <= time && !revokedBy(v, time)).at(-1)
