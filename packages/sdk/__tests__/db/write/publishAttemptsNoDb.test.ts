@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { recordPublishRequests } from '@/db/write/recordPublishRequests'
 import { BaseDb } from '@/db/Db/BaseDb'
 import {
   claimPublishAttempt,
@@ -25,6 +26,7 @@ describe('publish attempt reads and writes before the database is set up', () =>
     ['findRecordedPublishAttempts', () => findRecordedPublishAttempts(['s'])],
     ['claimPublishAttempt', () => claimPublishAttempt({} as NewPublishAttempt)],
     ['updatePublishAttempt', () => updatePublishAttempt('id', { status: 'recorded' })],
+    ['recordPublishRequests', () => recordPublishRequests([], { attemptId: 'a' })],
   ]
   it.each(calls)('%s rejects with "the database is not ready"', async (name, call) => {
     await expect(call()).rejects.toThrow(`${name}: the database is not ready`)

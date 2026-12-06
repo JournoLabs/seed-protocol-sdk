@@ -11,7 +11,7 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
-- The publish attempt reads and writes (`findOpenPublishAttempts`, `countRecordedPublishParts`, `findPublishAttemptsByNonceKey`, `findRecordedPublishParts`, `findRecordedPublishAttempts`, `claimPublishAttempt`, `updatePublishAttempt`) reject with "<function>: the database is not ready" when called before the SDK is configured. They rejected with "Db not configured. Call BaseDb.configure() during platform init."
+- The publish attempt reads and writes (`findOpenPublishAttempts`, `countRecordedPublishParts`, `findPublishAttemptsByNonceKey`, `findRecordedPublishParts`, `findRecordedPublishAttempts`, `claimPublishAttempt`, `updatePublishAttempt`) and `recordPublishRequests` reject with "<function>: the database is not ready" when called before the SDK is configured. They rejected with "Db not configured. Call BaseDb.configure() during platform init."
 
 #### Other
 

@@ -30,7 +30,7 @@ const overlaps = (row: PublishAttemptType, seeds: Set<string>): boolean =>
  * The app database, or a "not ready" error naming `caller`. `BaseDb.getAppDb()` alone throws
  * "Db not configured" before a host has configured the SDK, which doesn't say what to wait for.
  */
-function readyAppDb(caller: string): NonNullable<ReturnType<typeof BaseDb.getAppDb>> {
+export function readyAppDb(caller: string): NonNullable<ReturnType<typeof BaseDb.getAppDb>> {
   const db = BaseDb.isAppDbReady() ? BaseDb.getAppDb() : undefined
   if (!db) throw new Error(`${caller}: the database is not ready`)
   return db

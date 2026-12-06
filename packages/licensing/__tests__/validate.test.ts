@@ -24,6 +24,9 @@ describe('validateTerms', () => {
       expect(result.ok, spdx).toBe(false)
       if (!result.ok) expect(result.errors[0]!.message, spdx).toMatch(/upper ?case/)
     }
+    const ref = validateTerms({ ...validTerms.ccBy, spdx: 'LicenseRef-with-x!' })
+    expect(ref.ok).toBe(false)
+    if (!ref.ok) expect(ref.errors[0]!.message).not.toMatch(/upper ?case/)
     const unrelated = validateTerms({ ...validTerms.ccBy, spdx: 'no-such-license' })
     if (!unrelated.ok) expect(unrelated.errors[0]!.message).not.toMatch(/upper ?case/)
   })
