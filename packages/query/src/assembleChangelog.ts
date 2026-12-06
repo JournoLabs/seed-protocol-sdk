@@ -4,7 +4,7 @@ import {
 } from '@seedprotocol/eas'
 import {
   applyChangelogFilters,
-  buildFlatSnapshotFromProperties,
+  flattenPropertyAttestations,
   diffPropertyAttestations,
   diffVersionSnapshots,
   type VersionSnapshot,
@@ -102,7 +102,7 @@ export async function assembleSeedChangelogs(
       const snapshots: VersionSnapshot[] = sortedVersions.map((version) => ({
         versionUid: version.id,
         at: version.timeCreated,
-        data: buildFlatSnapshotFromProperties(
+        ...flattenPropertyAttestations(
           pickLatestPropertyAttestationsByRefAndSchema(propertiesByVersion.get(version.id) ?? []) as AttestationLike[],
           modelName,
         ),
