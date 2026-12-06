@@ -20,16 +20,20 @@ All notable changes to this package are documented in this file.
 
 ## 0.8.4 (2026-12-05)
 
+#### Breaking
+
+- **Breaking:** `Model.create` refuses `private: true` on a property whose value isn't uploaded (scalars, Relation, List and Text without ItemStorage), with the message a schema file gets. Such a value would be attested as plaintext.
+- **Breaking (types):** The SDK re-exports `ResolveMediaRefReason` from `@seedprotocol/arweave`; `ResolveMediaRefResult.reason` is `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` or `'unknown_ref'`, not `string`.
+
+#### Other
+
 - EAS sync no longer stores a property attestation as a seed when the property shares a model's schema UID (an `image` property and an `Image` model under `bytes32 image`), in the main sync or when following a relation. Seeds stored that way by an earlier version stay in the local database until `client.resetLocalData()`.
 - `publish_processes` gains `error_service` (migration 0034): `@seedprotocol/publish` saves the `url` and `userOpSent` of a `PublishServiceUnreachableError` there as JSON. Rows saved before the migration, and rows for other errors, have null.
-- **Breaking (in effect):** `private: true` on a model defined in code takes effect. `Model.create` dropped it (and `description`) when it created the model's properties, so a private Image, File, Json, Html or ItemStorage Text value published unencrypted. It now publishes encrypted through `encryptPrivateUpload`, or refuses with `PrivateUploadNotEncryptedError` when there is no encryptor. Values a code-defined model published with `private: true` before this release are public on Arweave.
-- **Breaking:** `Model.create` refuses `private: true` on a property whose value isn't uploaded (scalars, Relation, List and Text without ItemStorage), with the message a schema file gets. Such a value would be attested as plaintext.
-- `Property.Image`, `Property.File`, `Property.Json` and `Property.Html` take `{ private: true }`. For ItemStorage Text, spread it: `{ ...Property.Text('ItemStorage', dir, suffix), private: true }`.
+- `Property.Image`, `Property.File`, `Property.Json` and `Property.Html` take `{ private: true }`. In 0.8.3 they took no `private` option, so a call such as `Property.File({ private: true })`, a type error in TypeScript, made a public property. A property object with `private: true` (`{ dataType: 'File', private: true }`, or the spread form) already kept the flag through `Model.create`, a schema file, `config.schema` and `importJsonSchema` in 0.8.3, and its value published encrypted or was refused without an encryptor. For ItemStorage Text, spread it: `{ ...Property.Text('ItemStorage', dir, suffix), private: true }`.
 - Html with embedded images or `seed:property/` references links a file stored under an id a configured blob source reads (`ipfs://<cid>`) by that source's first URL. It linked every id through the Arweave gateway. An id with a scheme that no source reads fails the rewrite with an error naming `SeedConfig.blobSources`. `resolveBlobSource` and `fetchBlobBytes` are exported.
 - A blob source (`SeedConfig.blobSources`) that serves nothing usable for an id logs one `console.warn` per id, naming what each URL answered (status, empty body, hash mismatch or network error). The id read as missing with no log.
 - `publish_attempts` gains `attestation_uids` (migration 0033): `recordPublishRequests(records, { attemptId, attestationUids })` keeps the uids a part attested on its attempt row, and the new `findRecordedPublishParts(publishRunId)` lists a run's recorded `multiPublish` parts oldest first. New `findPublishAttemptsByNonceKey(nonceKey)` lists the attempts that sent under a nonce key, from any run. Rows recorded before the migration have null there.
 - New `announcePublishLockTaken(seedLocalId)` and `onPublishLockTaken(listener)`: tell the other tabs of the database that this tab took a seed's publish lock, and hear when another tab did. `@seedprotocol/publish` uses them to take over publishes left by closed tabs. Nothing is sent or heard without tab coordination (`multiTab: 'off'`, Node).
-- `ResolveMediaRefReason` is exported from `@seedprotocol/arweave`'s union through the SDK: `ResolveMediaRefResult.reason` is `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` or `'unknown_ref'`, not `string`.
 
 ### Commits
 
@@ -57,13 +61,18 @@ All notable changes to this package are documented in this file.
 
 ## 0.8.3 (2026-11-23)
 
-- Depends on `drizzle-orm` `^0.45.4` (was `^0.44.3`). Versions before 0.45.2 wrote names passed to `sql.identifier()` and `sql.as()` into SQL unescaped (CWE-89). An app that also imports `drizzle-orm` should move to 0.45 so both use one copy.
-- `resolveMediaRef` resolves a transaction this device holds only as an unopened `seed-private/v1` envelope to `{ status: 'unresolved', reason: 'encrypted' }`. It returned a gateway link, which served the ciphertext. `useResolvedMediaRef` reports `unresolved` for it.
+#### Breaking
+
 - **Breaking (types):** `summarizePublishUploads` takes `{ publishMode }` only. It accepted `backReferences` and ignored it; references don't change what a publish uploads.
 - **Breaking:** The local query source (`createLocalQueryDataSource`) labels listed seeds with the model's EAS name, as the remote source does. It used the name as passed to `queryBySchema`.
 - **Breaking:** A custom `QueryDataSource` receives the model's EAS name (`easName`) as `schemaName` in `listSeedsBySchemaName` and `listSeedsBySchemaNameForMonth`, as `queryBySchema` now passes it. It received the name as the caller passed it.
-- `summarizePublishUploads` returns `uploadTargets` (type `PublishUploadTarget`): every upload the publish makes, in upload order, with the seed whose storage transaction attests it.
 - **Breaking (types):** `validateItemForPublish` returns the payload as `payload` when it is valid. Given one placeholder transaction id per upload target, that is the payload the publish sends. `ValidateItemForPublishResult` is now a union on `isValid`: a hand-built `{ isValid: true, errors: [] }` has no `payload` and fails to compile (TS2322).
+
+#### Other
+
+- Depends on `drizzle-orm` `^0.45.4` (was `^0.44.3`). Versions before 0.45.2 wrote names passed to `sql.identifier()` and `sql.as()` into SQL unescaped (CWE-89). An app that also imports `drizzle-orm` should move to 0.45 so both use one copy.
+- `resolveMediaRef` resolves a transaction this device holds only as an unopened `seed-private/v1` envelope to `{ status: 'unresolved', reason: 'encrypted' }`. It returned a gateway link, which served the ciphertext. `useResolvedMediaRef` reports `unresolved` for it.
+- `summarizePublishUploads` returns `uploadTargets` (type `PublishUploadTarget`): every upload the publish makes, in upload order, with the seed whose storage transaction attests it.
 - New `countRecordedPublishParts(publishRunIds)` counts the recorded `multiPublish` attempts of those publish runs: the parts of a split publish already on chain (ADR 0036).
 - `PrivateUploadNotEncryptedError`'s message says to pass `encryptPrivateUpload` to `initPublish`, built with `createPrivateUploadEncryptor` from `@seedprotocol/encryption`, which is now on npm.
 

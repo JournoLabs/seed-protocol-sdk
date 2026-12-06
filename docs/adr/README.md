@@ -49,6 +49,7 @@ Public docs in `docs/` describe how things work for users and contributors.
 | [0037](0037-pair-rules-live-in-query.md) | Attestation pair rules live in Query | Accepted |
 | [0038](0038-an-open-tab-takes-over-a-closed-tabs-publish.md) | An open tab takes over a closed tab's publish | Accepted |
 | [0039](0039-license-offers-in-force-by-content-time.md) | A license offer is an attestation on a Version, in force by content time | Accepted |
+| [0040](0040-eoas-publish-through-a-seed-eip7702-delegate.md) | EOAs publish with multiPublish through a Seed EIP-7702 delegate | Accepted |
 
 ## Writing one
 
@@ -59,4 +60,3 @@ Public docs in `docs/` describe how things work for users and contributors.
 4. Don't rewrite accepted ADRs. To change a decision, write a new ADR and mark the old
    one **Superseded by NNNN**.
 5. Add a row to the index above.
-| [0040](0040-eoas-publish-through-a-seed-eip7702-delegate.md) | EOAs publish with multiPublish through a Seed EIP-7702 delegate | Proposed |
