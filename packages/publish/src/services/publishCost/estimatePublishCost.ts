@@ -9,7 +9,7 @@ import { resolvePublishPayment } from '~/payment'
 import { expectedPartCount } from '~/helpers/publishParts'
 import { PLACEHOLDER_ARWEAVE_TX_ID } from '~/helpers/publishSize'
 import { normalizePublishRequest } from '../publish/actors/publishRequestNormalize'
-import { heuristicPublishGas } from './gasHeuristics'
+import { PUBLISH_GAS_HEURISTICS, heuristicPublishGas } from './gasHeuristics'
 import { getCachedMarketRates, type MarketRates } from './marketRates'
 import type { EstimatePublishCostOptions, PublishCostEstimate, PublishMode, PublishWorkSummary } from './types'
 import { estimateUpload, type UploadLimits } from './uploadEstimate'
@@ -25,10 +25,12 @@ export const ARWEAVE_MIN_CHARGED_BYTES = 256 * 1024
 export const TURBO_FREE_BYTES = 100 * 1024
 const TURBO_FREE_BYTES_CACHE_MS = 10 * 60_000
 /** Gas for an EIP-7702 authorization to an account with no code (EIP-7702's PER_EMPTY_ACCOUNT_COST). */
-const PER_EMPTY_ACCOUNT_COST = 25_000n
+export const PER_EMPTY_ACCOUNT_COST = 25_000n
 
 type PublishCostFlags = {
   evmUserPays?: boolean
+  /** `payment.gas.fallback`: the user pays if the sponsor declines. */
+  evmFallback?: 'user'
   arweaveUserPays?: boolean
   /** Ignored: uploads are always bundled. Accepted so a previous estimate's `arweave.path` can be passed back. */
   arweavePath?: 'bundler'
@@ -50,6 +52,8 @@ type PublishCostFlags = {
   uploadLimits?: UploadLimits
   /** Gas beyond the attestations: the EIP-7702 authorization of an EOA's first publish through the Seed delegate. */
   authorizationGas?: bigint
+  /** Transactions beyond the first of a split publish (ADR 0036); each adds the heuristic's base gas. */
+  extraTransactions?: number
 }
 
 /** Who pays, from the same resolution the publish flow uses ({@link resolvePublishPayment}). */
@@ -67,6 +71,7 @@ function readPublishFlags(): PublishCostFlags & {
     const payment = resolvePublishPayment(config, getPublishWallet())
     return {
       evmUserPays: payment.gas.payer === 'user',
+      ...(payment.gas.fallback && { evmFallback: payment.gas.fallback }),
       arweaveUserPays: payment.storage.payer === 'user',
       uploadTo: payment.storage.uploadTo,
       turbo: payment.storage.turbo,
@@ -156,11 +161,14 @@ export function combinePublishCostEstimate(
   const freeBytes = uploadTo === 'turbo' ? (flags?.freeBytes ?? TURBO_FREE_BYTES) : 0
   return priceEstimate(
     work,
-    heuristicPublishGas(work) + (flags?.authorizationGas ?? 0n),
+    heuristicPublishGas(work) +
+      (flags?.authorizationGas ?? 0n) +
+      PUBLISH_GAS_HEURISTICS.BASE * BigInt(flags?.extraTransactions ?? 0),
     chargedUploadBytes(work, uploadTo, { freeBytes, uploadTags: flags?.uploadTags, uploadBatches: flags?.uploadBatches }),
     rates,
     {
       evmUserPays: flags?.evmUserPays ?? true,
+      evmFallback: flags?.evmFallback,
       arweaveUserPays: flags?.arweaveUserPays ?? false,
       testnet: flags?.testnet ?? false,
       uploadTo,
@@ -183,6 +191,7 @@ export function repricePublishCostEstimate(
   const { arweave } = estimate
   const repriced = priceEstimate(estimate.work, estimate.evm.gas, arweave?.chargedBytes ?? 0, rates, {
     evmUserPays: estimate.evm.userPays,
+    evmFallback: estimate.evm.fallback,
     arweaveUserPays: arweave?.userPays ?? false,
     testnet: estimate.evm.testnet,
     uploadTo: arweave?.uploadTo ?? 'upload-api',
@@ -202,6 +211,7 @@ function priceEstimate(
   rates: MarketRates,
   flags: {
     evmUserPays: boolean
+    evmFallback?: 'user'
     arweaveUserPays: boolean
     testnet: boolean
     uploadTo: 'upload-api' | 'turbo'
@@ -228,6 +238,7 @@ function priceEstimate(
       usd: roundUsd(evmUsd),
       gas,
       userPays: evmUserPays,
+      ...(flags.evmFallback && { fallback: flags.evmFallback }),
       testnet,
     },
     ...(flags.usesUploadApi && {
@@ -281,7 +292,7 @@ async function defaultBackReferences(): Promise<'link' | 'defer'> {
  * {@link PER_EMPTY_ACCOUNT_COST} when the registered wallet's EOA delegates to the Seed delegate with
  * this publish (ADR 0040), else 0.
  */
-async function authorizationGas(): Promise<bigint> {
+export async function authorizationGas(): Promise<bigint> {
   const config = getConfigRef()
   if (!config || config.useDirectEas || config.useModularExecutor) return 0n
   const wallet = getPublishWallet()
@@ -344,6 +355,8 @@ export async function estimatePublishCost(
   if (options?.uploadTags) flags.uploadTags = options.uploadTags
   if (options?.uploadBatches) flags.uploadBatches = options.uploadBatches
   flags.authorizationGas = await authorizationGas()
+  // Each part after the first is a transaction of its own, with its own base cost.
+  flags.extraTransactions = Math.max(0, (expectedPublishTransactions ?? 1) - 1)
   const rates = options?.rates ?? (await getCachedMarketRates())
   const estimate = combinePublishCostEstimate(work, rates, flags)
   return expectedPublishTransactions === undefined ? estimate : { ...estimate, expectedPublishTransactions }

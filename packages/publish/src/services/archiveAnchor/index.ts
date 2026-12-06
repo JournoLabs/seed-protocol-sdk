@@ -300,6 +300,8 @@ export async function anchorArchive(
 
 /** {@link estimateArchiveAnchorCost}'s answer. */
 export type ArchiveAnchorCostEstimate = PublishCostEstimate & {
+  /** Always present: anchors are stored on Arweave whatever the configured blob store says. */
+  arweave: NonNullable<PublishCostEstimate['arweave']>
   /** The attester already anchored this bag, so `anchorArchive` would send nothing: every cost is 0. */
   alreadyAnchored: boolean
 }
@@ -335,7 +337,7 @@ export async function estimateArchiveAnchorCost(
       ...base,
       totalUsd: 0,
       evm: { ...base.evm, gas: 0n, eth: zero, usd: 0 },
-      ...(base.arweave && { arweave: { ...base.arweave, chargedBytes: 0, ar: zero, usd: 0 } }),
+      arweave: { ...base.arweave!, chargedBytes: 0, ar: zero, usd: 0 },
       alreadyAnchored: true,
     }
   }
@@ -364,7 +366,7 @@ export async function estimateArchiveAnchorCost(
       : []
   const uploadBatches = files.length > 0 ? [files.length, 1] : [1]
   const estimate = await estimatePublishCost(item as never, { work, rates: options.rates, uploadTags, uploadBatches, arweaveStorage: true })
-  return { ...estimate, alreadyAnchored: false }
+  return { ...estimate, arweave: estimate.arweave!, alreadyAnchored: false }
 }
 
 /**

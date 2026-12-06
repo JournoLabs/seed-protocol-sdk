@@ -27,9 +27,23 @@ export type PublishCostEstimate = {
   evm: {
     eth: string
     usd: number
+    /**
+     * Gas of the whole publish: the heuristic's gas for the work, the EIP-7702 authorization's
+     * 25,000 on an EOA's first publish through the Seed delegate, and one base transaction cost
+     * (`PUBLISH_GAS_HEURISTICS.BASE`) for each part after the first when
+     * `expectedPublishTransactions` is above 1. `eth`, `usd` and `totalUsd` follow it.
+     */
     gas: bigint
-    /** Whether the user's wallet pays this gas, or a sponsor (paymaster / Thirdweb) does. */
+    /**
+     * Whether the user's wallet pays this gas, or a sponsor (paymaster / Thirdweb) does: who pays
+     * if the sponsor accepts. See `fallback` for who pays if it declines.
+     */
     userPays: boolean
+    /**
+     * `'user'` when `payment.whenSponsorDeclines` is `'user'` on a sponsored EIP-7702 sender: the
+     * user's wallet pays this gas if the sponsor declines. Absent otherwise.
+     */
+    fallback?: 'user'
     /** The publish chain is a testnet: its ETH has no value, so `usd` is 0. */
     testnet: boolean
   }
@@ -81,7 +95,8 @@ export type PublishCostEstimate = {
   /**
    * How many transactions the publish is expected to go out in when it goes through the publish
    * contract (ADR 0036): the same count `checking` reports as `expectedPublishTransactions`, from
-   * the local gas estimate, so a lower bound. Each costs `evm.gas` of its own. Absent on the
+   * the local gas estimate, so a lower bound. `evm.gas` and `totalUsd` include one base transaction
+   * cost for each part after the first, not the gas of the parts' contents twice. Absent on the
    * direct EAS route, when `options.work` was passed, and when the payload can't be built or one
    * item is too large for a transaction (the publish refuses that).
    */

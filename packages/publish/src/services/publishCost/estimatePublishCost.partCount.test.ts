@@ -59,6 +59,7 @@ mock.module('@seedprotocol/sdk', () => ({
 }))
 
 const { estimatePublishCost } = await import('./estimatePublishCost')
+const { heuristicPublishGas, PUBLISH_GAS_HEURISTICS } = await import('./gasHeuristics')
 const { resetMarketRateCache } = await import('./marketRates')
 
 const rates = { ethUsd: 2000, arUsd: 10, fetchedAt: 1, gasPriceWei: 1_000_000n, winstonPerByte: 1000 }
@@ -149,5 +150,31 @@ describe('estimatePublishCost expectedPublishTransactions', () => {
     const work = { publishMode: 'patch', seedCount: 1, newSeedCount: 1, newVersionCount: 1, attestationCount: 1, uploadCount: 0, uploadBytes: 0 } as const
     expect((await estimatePublishCost(item, { rates, work })).expectedPublishTransactions).toBeUndefined()
     expect(harness.uploadsSeen).toHaveLength(0)
+  })
+})
+
+describe('estimatePublishCost gas of a split publish', () => {
+  test('a one-part publish costs the heuristic gas', async () => {
+    harness.payload = [request('post0001', 100)]
+    const estimate = await estimatePublishCost(item, { rates })
+    expect(estimate.evm.gas).toBe(heuristicPublishGas(estimate.work))
+  })
+
+  test("a two-part publish adds the second transaction's base to gas and totalUsd", async () => {
+    harness.payload = Array.from({ length: 50 }, (_, i) => request(`item${String(i).padStart(4, '0')}`))
+    const estimate = await estimatePublishCost(item, { rates })
+    expect(estimate.expectedPublishTransactions).toBe(2)
+    expect(estimate.evm.gas).toBe(heuristicPublishGas(estimate.work) + PUBLISH_GAS_HEURISTICS.BASE)
+    const wei = estimate.evm.gas * rates.gasPriceWei
+    // Testnet or not, evm.usd follows the gas; totalUsd is evm.usd (no uploads here).
+    expect(estimate.evm.eth).toBe((Number(wei) / 1e18).toPrecision(6))
+    expect(estimate.totalUsd).toBe(estimate.evm.usd + (estimate.arweave?.usd ?? 0))
+  })
+
+  test('repricing keeps the extra parts in gas', async () => {
+    harness.payload = Array.from({ length: 50 }, (_, i) => request(`item${String(i).padStart(4, '0')}`))
+    const estimate = await estimatePublishCost(item, { rates })
+    const { repricePublishCostEstimate } = await import('./estimatePublishCost')
+    expect(repricePublishCostEstimate(estimate, rates).evm.gas).toBe(estimate.evm.gas)
   })
 })

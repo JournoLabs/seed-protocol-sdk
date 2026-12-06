@@ -24,6 +24,7 @@ import { partsSentUnderNonceKey, recordedPublishParts } from '~/helpers/nonceKey
 import { normalizePublishRequest } from './publishRequestNormalize'
 import { LICENSE_OFFER_SCHEMA_UID, licenseOfferAttestation, parseLicenseOffer } from '../../licenseOffer'
 import { getSchemaRecord } from '~/helpers/schemaRegistry'
+import { authorizationGas } from '../../publishCost/estimatePublishCost'
 import { heuristicPublishGas } from '../../publishCost/gasHeuristics'
 import { confirmSelfPayIfSponsorLow } from '../../sponsorStatus/sponsorStatus'
 import { assertSeedDelegateEas, sendsThroughSeedDelegate } from '~/helpers/seedDelegate'
@@ -315,7 +316,8 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
               publishMode: publishMode ?? 'patch',
               backReferences: attestationStrategy === 'multiPublish' ? 'link' : 'defer',
             })
-            return heuristicPublishGas(work)
+            // The same gas the cost estimate reports, authorization included.
+            return heuristicPublishGas(work) + (await authorizationGas())
           },
         })
 

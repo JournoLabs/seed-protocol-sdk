@@ -18,8 +18,12 @@ let asked: SelfPayRequest[] = []
 let answer: () => Promise<boolean> = async () => true
 let payment: Record<string, unknown> = {}
 let depositReadFails = false
+/** Whether the publisher's first publish delegates to the Seed delegate (EIP-7702 authorization gas). */
+let willDelegate = false
 
 const realConfig = await import('~/config')
+const { setConfigRef } = realConfig
+const { PER_EMPTY_ACCOUNT_COST } = await import('../../publishCost/estimatePublishCost')
 const realChainClient = await import('~/helpers/chainClient')
 mock.module('@seedprotocol/sdk', () => ({
   assertLocalDbChain: async () => {},
@@ -37,6 +41,16 @@ mock.module('@seedprotocol/sdk', () => ({
   }),
   getPendingRetractions: async () => [],
   RelatedItemUnpublishedError,
+}))
+const realRegistry = await import('~/helpers/publishWalletRegistry')
+mock.module('~/helpers/publishWalletRegistry', () => ({
+  ...realRegistry,
+  getPublishWallet: () => (willDelegate ? { signer: { address: ADDRESS }, txSender: { address: ADDRESS } } : null),
+}))
+const realSeedDelegate = await import('~/helpers/seedDelegate')
+mock.module('~/helpers/seedDelegate', () => ({
+  ...realSeedDelegate,
+  sendsThroughSeedDelegate: async () => (willDelegate ? 'will_delegate' : false),
 }))
 mock.module('../helpers/ensureEasSchemas', () => ({ ensureEasSchemasForItem: async () => {} }))
 mock.module('~/helpers/chainClient', () => ({
@@ -104,6 +118,8 @@ beforeEach(() => {
   answer = async () => true
   depositWei = 0n
   depositReadFails = false
+  willDelegate = false
+  setConfigRef(null)
   payment = { whenSponsorDeclines: 'user', sponsorPaymaster: PAYMASTER, confirmSelfPay }
 })
 
@@ -186,5 +202,17 @@ describe('checking: sponsor deposit preflight', () => {
     const verdict = await runChecking()
     expect(verdict.type).toBe('validPublishProcess')
     expect(order).not.toContain('readDeposit')
+  }, TEST_TIMEOUT_MS)
+
+  test("the estimate includes the EIP-7702 authorization's gas, as the cost estimate does", async () => {
+    depositWei = 1n
+    await runChecking()
+    const without = asked[0]!.estimatedCostWei!
+    asked = []
+    willDelegate = true
+    setConfigRef({} as never)
+    await runChecking()
+    // GAS_PRICE is 1 wei, so wei equal gas.
+    expect(asked[0]!.estimatedCostWei! - without).toBe(PER_EMPTY_ACCOUNT_COST * GAS_PRICE)
   }, TEST_TIMEOUT_MS)
 })

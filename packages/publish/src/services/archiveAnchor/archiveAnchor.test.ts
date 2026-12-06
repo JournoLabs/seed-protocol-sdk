@@ -341,6 +341,14 @@ describe('estimateArchiveAnchorCost', () => {
     expect(estimate.arweave!.chargedBytes).toBe(2 * MIN)
   })
 
+  // Batch 19 item 21a: `arweave` is required on the result, so this compiles without narrowing (tsc checks it).
+  test('arweave is on the result without narrowing', async () => {
+    const estimate = await estimateArchiveAnchorCost(REF, { rates } as never)
+    const usd: number = estimate.arweave.usd
+    expect(usd).toBe(estimate.arweave.usd)
+    expect(estimate.arweave.uploadTo).toBe('upload-api')
+  })
+
   test('sizes the tags tagPolicy puts on the uploads', async () => {
     extraBytes = 300 * 1024
     const discoverable = await estimateArchiveAnchorCost(REF, { rates } as never)

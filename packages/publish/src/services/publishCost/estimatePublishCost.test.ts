@@ -111,6 +111,33 @@ describe('estimatePublishCost', () => {
     expect(estimate.evm.userPays).toBe(false)
   })
 
+  test("whenSponsorDeclines 'user' on a sponsored sender sets evm.fallback, and userPays stays false", async () => {
+    initPublish({
+      uploadApiBaseUrl: 'https://example.test',
+      bundlerUrl: 'https://bundler.example',
+      paymasterUrl: 'https://paymaster.example',
+      payment: { whenSponsorDeclines: 'user' },
+      getTokenPrices: async () => ({ ethUsd: 1, arUsd: 1 }),
+    })
+    const estimate = await estimatePublishCost(dummyItem(), { work, rates })
+    expect(estimate.evm.userPays).toBe(false)
+    expect(estimate.evm.fallback).toBe('user')
+    // A repricing keeps it.
+    expect(repricePublishCostEstimate(estimate, { ...rates, ethUsd: 3000 }).evm.fallback).toBe('user')
+  })
+
+  test('evm.fallback is absent without whenSponsorDeclines', async () => {
+    initPublish({
+      uploadApiBaseUrl: 'https://example.test',
+      bundlerUrl: 'https://bundler.example',
+      paymasterUrl: 'https://paymaster.example',
+      getTokenPrices: async () => ({ ethUsd: 1, arUsd: 1 }),
+    })
+    const estimate = await estimatePublishCost(dummyItem(), { work, rates })
+    expect('fallback' in estimate.evm).toBe(false)
+    expect('fallback' in repricePublishCostEstimate(estimate, rates).evm).toBe(false)
+  })
+
   test("EIP-7702 with payment.gas 'user': the user pays gas", async () => {
     initPublish({
       uploadApiBaseUrl: 'https://example.test',
