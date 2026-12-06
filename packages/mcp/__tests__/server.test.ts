@@ -93,6 +93,24 @@ describe('list_seeds', () => {
     expect(last.text).not.toContain('More may follow')
   })
 
+  it('lists a full page with one read of the Seed list', async () => {
+    const source = localSource()
+    let reads = 0
+    const list = source.listSeedsBySchemaName
+    source.listSeedsBySchemaName = async (...args) => {
+      reads++
+      return list(...args)
+    }
+    registerLocalQuerySource(source)
+    const more = await call('list_seeds', { schema: 'post', limit: 1 })
+    expect(more.text).toContain('More may follow: call again with skip: 1.')
+    expect(reads).toBe(1)
+    reads = 0
+    const exact = await call('list_seeds', { schema: 'post', limit: 2 })
+    expect(exact.text).not.toContain('More may follow')
+    expect(reads).toBe(1)
+  })
+
   it('shows no Seed on two pages when a Seed with no live Version sits in the page', async () => {
     const data = chain()
     const DEAD = '0x' + 'd'.repeat(64)

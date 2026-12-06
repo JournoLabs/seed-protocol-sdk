@@ -69,8 +69,8 @@ type Assembled = {
   dependencies: Map<string, SeedDependencies>
 }
 
-/** A page's records and how many Seeds the listing returned for it. */
-type ListedAssembled = Assembled & { listed: number }
+/** A page's records, how many Seeds the listing returned for it, and whether more follow. */
+type ListedAssembled = Assembled & { listed: number; hasMore: boolean }
 
 async function fetchAndAssemble(
   schemaName: string,
@@ -80,9 +80,11 @@ async function fetchAndAssemble(
   options: AssembleOptions | undefined,
   dataSource: QueryDataSource,
 ): Promise<ListedAssembled> {
-  const seeds = await dataSource.listSeedsBySchemaName(schemaName, { limit, skip, ...filter })
+  // One Seed past the page says whether more follow; it isn't assembled.
+  const read = await dataSource.listSeedsBySchemaName(schemaName, { limit: limit + 1, skip, ...filter })
+  const seeds = read.slice(0, limit)
   const assembled = await assembleSeedsWithDependencies(schemaName, seeds, options, dataSource)
-  return { ...assembled, listed: seeds.length }
+  return { ...assembled, listed: seeds.length, hasMore: read.length > limit }
 }
 
 /**
@@ -162,10 +164,13 @@ async function refreshCollection(
   const startedAt = nowSeconds()
   const cached = await cache.getCollection(schemaName, optionsKey)
   const checks = cached ? collectionChangeChecks(cached) : undefined
-  const [listed, found] = await Promise.all([
-    dataSource.listSeedsBySchemaName(schemaName, { limit, skip: 0 }),
+  const [read, found] = await Promise.all([
+    dataSource.listSeedsBySchemaName(schemaName, { limit: limit + 1, skip: 0 }),
     cached && checks ? findChangedSeeds(dataSource, checks, cached) : undefined,
   ])
+  // One Seed past the page says whether more follow; it isn't assembled.
+  const listed = read.slice(0, limit)
+  const hasMore = read.length > limit
 
   const cachedBySeedUid = new Map(cached?.items.map((item) => [item.seedUid, item]) ?? [])
   let changed = new Set<string>()
@@ -220,7 +225,7 @@ async function refreshCollection(
     items.length === cached.items.length &&
     items.every((item, i) => item === cached.items[i])
   if (cached && unchanged && !checkWindowAged(cached, startedAt)) {
-    return { items, limit, skip: 0, listed: listed.length, etag: cached.etag }
+    return { items, limit, skip: 0, listed: listed.length, hasMore, etag: cached.etag }
   }
   if (cached) cache.recordRefresh()
 
@@ -238,6 +243,7 @@ async function refreshCollection(
     limit,
     skip: 0,
     listed: listed.length,
+    hasMore,
     etag: stored?.etag,
   }
 }
@@ -273,8 +279,8 @@ export function normalizeAttesters(attesters: readonly string[]): string[] | nul
  * The schema's Seeds as SeedRecords. Like `getSeed` and `getSeeds`, a Seed with no
  * Version from its attester, or whose Versions were all revoked, is left out; `limit` and `skip`
  * count listed Seeds, so a page can come back shorter than `limit`, even empty, with more after
- * it. `listed` is the number of Seeds listed for the page: page on (`skip += limit`) while it
- * equals `limit`. `name` is the model name in any form (`BlogPost`, `blog_post`); records, cache keys
+ * it. `listed` is the number of Seeds listed for the page and `hasMore` says whether the listing
+ * goes on: page on (`skip += listed`) while `hasMore` is true. `name` is the model name in any form (`BlogPost`, `blog_post`); records, cache keys
  * and the listing use its EAS name (`blog_post`), as a read by uid does.
  */
 export async function queryBySchema(
@@ -292,12 +298,12 @@ export async function queryBySchema(
   const filter: SeedListFilter = {}
   if (options?.uidPrefix !== undefined) {
     const uidPrefix = normalizeUidPrefix(options.uidPrefix)
-    if (!uidPrefix) return { items: [], limit, skip, listed: 0 }
+    if (!uidPrefix) return { items: [], limit, skip, listed: 0, hasMore: false }
     filter.uidPrefix = uidPrefix
   }
   if (options?.attesters !== undefined) {
     const attesters = normalizeAttesters(options.attesters)
-    if (!attesters) return { items: [], limit, skip, listed: 0 }
+    if (!attesters) return { items: [], limit, skip, listed: 0, hasMore: false }
     filter.attesters = attesters
   }
   const filtered = filter.uidPrefix !== undefined || filter.attesters !== undefined
@@ -319,8 +325,8 @@ export async function queryBySchema(
       if (maxAge > 0) {
         const recent = await cache.getCheckedCollection(lockKey, schemaName, optionsKey, maxAge)
         if (recent) {
-          const { collection, listed } = recent
-          return { items: [...collection.items], limit, skip: 0, listed, etag: collection.etag }
+          const { collection, listed, hasMore } = recent
+          return { items: [...collection.items], limit, skip: 0, listed, hasMore, etag: collection.etag }
         }
       }
       const result = await refreshCollection(
@@ -330,7 +336,7 @@ export async function queryBySchema(
         optionsKey,
         resolved.dataSource,
       )
-      if (result.etag) cache.markCollectionChecked(lockKey, result.etag, result.listed)
+      if (result.etag) cache.markCollectionChecked(lockKey, result.etag, result.listed, result.hasMore)
       return result
     })
   }
@@ -347,7 +353,7 @@ export async function queryBySchema(
   if (shouldUseCache(options, useQueryCache) && used.kind === 'remote') {
     await writeThroughAssembled(assembled, optionsKey, startedAt)
   }
-  return { items: assembled.records, limit, skip, listed: assembled.listed }
+  return { items: assembled.records, limit, skip, listed: assembled.listed, hasMore: assembled.hasMore }
 }
 
 /**

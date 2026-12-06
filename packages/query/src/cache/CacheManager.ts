@@ -64,7 +64,7 @@ export class CacheManager {
    * When each collection read (by refresh-lock key) was last checked, and the ETag it produced.
    * In memory only: the window is for a warm process serving many reads.
    */
-  private collectionChecks = new Map<string, { at: number; etag: string; listed: number }>()
+  private collectionChecks = new Map<string, { at: number; etag: string; listed: number; hasMore: boolean }>()
   /** Pair read answers by key (see pairs.ts). In memory only. */
   private pairAnswers = new Map<string, CachedPairData>()
   private stats: QueryCacheStats = {
@@ -228,10 +228,10 @@ export class CacheManager {
 
   /**
    * Records that the collection read under `key` was checked just now and produced `etag` from
-   * `listed` listed Seeds.
+   * `listed` listed Seeds, with more after them when `hasMore`.
    */
-  markCollectionChecked(key: string, etag: string, listed: number): void {
-    this.collectionChecks.set(key, { at: Date.now(), etag, listed })
+  markCollectionChecked(key: string, etag: string, listed: number, hasMore: boolean): void {
+    this.collectionChecks.set(key, { at: Date.now(), etag, listed, hasMore })
   }
 
   /**
@@ -243,11 +243,11 @@ export class CacheManager {
     schemaName: string,
     optionsKey: string,
     maxAge: number,
-  ): Promise<{ collection: CachedCollectionData; listed: number } | null> {
+  ): Promise<{ collection: CachedCollectionData; listed: number; hasMore: boolean } | null> {
     const check = this.collectionChecks.get(key)
     if (!check || Date.now() - check.at >= maxAge * 1000) return null
     const cached = await this.getCollection(schemaName, optionsKey)
-    return cached?.etag === check.etag ? { collection: cached, listed: check.listed } : null
+    return cached?.etag === check.etag ? { collection: cached, listed: check.listed, hasMore: check.hasMore } : null
   }
 
   /** Every options variant of the schema's collection. The model name can be in any form (`Post`, `post`). */

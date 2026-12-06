@@ -235,7 +235,7 @@ describe('query source local / remote / auto', () => {
     expect(mockGetSeedsBySchemaName).not.toHaveBeenCalled()
 
     await queryBySchema('post', { source: 'auto', uidPrefix: '0xffff' })
-    expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 100, 0, { uidPrefix: '0xffff' })
+    expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 101, 0, { uidPrefix: '0xffff' })
   })
 
   it('source auto falls back to remote on local miss', async () => {

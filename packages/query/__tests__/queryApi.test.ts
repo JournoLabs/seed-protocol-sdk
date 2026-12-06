@@ -570,6 +570,29 @@ describe('queryBySchema / getSeed caching', () => {
       expect(mockGetAttestationChangesSince).toHaveBeenCalledTimes(1)
     })
 
+    it('says whether more follow a page, from the page read and from a checked collection', async () => {
+      mockAssembledPost('0xseed1', '0xver1', 'One', 100)
+      const [seed] = (await mockGetSeedsBySchemaName('post')) as AttestationLike[]
+      const older = { ...seed!, id: '0xseed0', timeCreated: 50 }
+      mockGetSeedsBySchemaName.mockReset()
+      mockGetSeedsBySchemaName.mockImplementation(async (_name: string, limit: number, skip: number) =>
+        [seed, older].slice(skip, skip + limit),
+      )
+
+      const page = { ...uncachedOpts, limit: 1, maxAge: 60 }
+      const first = await queryBySchema('post', page)
+      expect(first).toMatchObject({ listed: 1, hasMore: true })
+      expect(first.items.map((r) => r.seedUid)).toEqual(['0xseed1'])
+      const again = await queryBySchema('post', page)
+      expect(again).toMatchObject({ listed: 1, hasMore: true })
+      expect(mockGetSeedsBySchemaName).toHaveBeenCalledTimes(1)
+
+      const filtered = { ...uncachedOpts, limit: 1, attesters: ['0x' + '1'.repeat(40)] }
+      expect(await queryBySchema('post', filtered)).toMatchObject({ listed: 1, hasMore: true })
+      expect(await queryBySchema('post', { ...filtered, skip: 1 })).toMatchObject({ listed: 1, hasMore: false })
+      expect(await queryBySchema('post', { ...uncachedOpts, limit: 2 })).toMatchObject({ listed: 2, hasMore: false })
+    })
+
     it('checks every read by default', async () => {
       mockAssembledPost('0xseed1', '0xver1', 'One', 100)
       await queryBySchema('post', uncachedOpts)
@@ -778,7 +801,7 @@ describe('queryBySchema / getSeed caching', () => {
 
       expect(result.items.map((r) => r.data.title)).toEqual(['Found'])
       expect(result.etag).toBeUndefined()
-      expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 16, 0, { uidPrefix: '0xfd8c50ca' })
+      expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 17, 0, { uidPrefix: '0xfd8c50ca' })
       expect(await getQueryCacheManager().getCollection('post', optionsKey)).toBeNull()
       expect((await getQueryCacheManager().getItem(SEED, optionsKey))?.record.data.title).toBe('Found')
     })
@@ -821,7 +844,7 @@ describe('queryBySchema / getSeed caching', () => {
 
       expect(result.items.map((r) => r.data.title)).toEqual(['Owned'])
       expect(result.etag).toBeUndefined()
-      expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 16, 32, {
+      expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 17, 32, {
         attesters: [OWNER.toLowerCase()],
       })
       expect(await getQueryCacheManager().getCollection('post', optionsKey)).toBeNull()
@@ -845,7 +868,7 @@ describe('queryBySchema / getSeed caching', () => {
     it('combines with uidPrefix', async () => {
       mockAssembledPost(SEED, '0xver1', 'Both', 100)
       await queryBySchema('post', { ...uncachedOpts, attesters: [OWNER], uidPrefix: 'ABAB' })
-      expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 10, 0, {
+      expect(mockGetSeedsBySchemaName).toHaveBeenCalledWith('post', 11, 0, {
         uidPrefix: '0xabab',
         attesters: [OWNER.toLowerCase()],
       })

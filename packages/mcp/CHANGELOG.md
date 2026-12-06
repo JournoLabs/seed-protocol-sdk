@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- `list_seeds` reads the Seed list once per page. It read it a second time after every full page to decide whether to say "More may follow".
+
 ## 0.8.4 (2026-12-05)
 
 - The on-disk read cache goes to `seed-mcp` in the OS user cache folder when `CACHE_DIR` is unset (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, `%LOCALAPPDATA%` on Windows), not `./cache` in the working directory, which under the Claude Code plugin is the user's project. Set `CACHE_DIR` to keep the old place. This applies to the `seed-mcp` binary, so the plugin too; code that calls `createSeedMcpServer`, `createSeedMcpHttpHandler` or `createSeedMcpHttpServer` follows `@seedprotocol/query`'s `CACHE_DIR`, whose default is still `./cache`.

@@ -163,12 +163,8 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
           ].join('\n')
         })
         // `listed` counts listed Seeds, including ones with no live Version, so it advances the cursor.
-        // A full page needs a one-row probe: query reports no more than the page it listed.
         const next = skip + result.listed
-        const more =
-          result.listed >= limit && (await queryBySchema(schema, { limit: 1, skip: next, attesters, source, relations: 'uids', hydrateStorage: false })).listed > 0
-            ? `\n\nMore may follow: call again with skip: ${next}.`
-            : ''
+        const more = result.hasMore ? `\n\nMore may follow: call again with skip: ${next}.` : ''
         return `${items.length} item(s) of schema "${schema}":\n\n${lines.join('\n')}${more}`
       }),
   )

@@ -170,6 +170,8 @@ export type QueryBySchemaResult = {
    * Fewer than `limit`: the listing has ended. `items` can be shorter than `listed`.
    */
   listed: number
+  /** True when the listing has Seeds after this page. Read with the page, so it costs no extra request. */
+  hasMore: boolean
   /** Present when collection cache was consulted or updated (skip === 0). */
   etag?: string
 }
