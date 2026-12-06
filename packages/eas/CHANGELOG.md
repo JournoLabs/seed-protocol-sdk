@@ -36,6 +36,8 @@ All notable changes to this package are documented in this file.
 
 ## 0.8.3 (2026-11-23)
 
+#### Breaking
+
 - **Breaking:** `getSeedsBySchemaName` sets each seed's `schema.schemaNames` to the model's EAS name (`easName`), as a read by uid does. It attached the name as passed, so `getSeedsBySchemaName('Post')` gave `'Post'`.
 
 ### Commits

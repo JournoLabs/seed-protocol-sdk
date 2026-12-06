@@ -2,19 +2,67 @@
   {
     "package": "publish",
     "version": "0.8.3",
-    "reason": "Lines for work that landed after the tag moved to Unreleased; duplicated multiPublish sentence removed; startPublish (not exported) replaced by the exported names",
-    "sha256": "e72abd80f0c5052f42de23524aa4f17c209ee73c30992ae7f00071542f8e5fb0"
+    "reason": "Lines for work that landed after the tag moved to Unreleased; duplicated multiPublish sentence removed; startPublish (not exported) replaced by the exported names; batch 19 item 30: Breaking group added",
+    "sha256": "55e800018437b5528b3e03ac8cb57005ffae55b98b9ed3d2d81abffb0fcc88e7"
   },
   {
     "package": "sdk",
     "version": "0.8.3",
-    "reason": "Flagged the ValidateItemForPublishResult union and the QueryDataSource EAS name as Breaking (batch 18 item 32)",
-    "sha256": "cba499961e2535744e20b5d7865e8c22eea40209765e19bcbaa6f80f07b8afd7"
+    "reason": "Flagged the ValidateItemForPublishResult union and the QueryDataSource EAS name as Breaking (batch 18 item 32); batch 19 item 30: Breaking group added",
+    "sha256": "37fd9984c0469db78a794a0c603cbfaf99b8a3ff9485d29d5c4cb68253e6c7fb"
   },
   {
     "package": "query",
     "version": "0.8.3",
-    "reason": "Flagged the QueryDataSource EAS name as Breaking (batch 18 item 32)",
-    "sha256": "6aa5f2dfa841ecd56e4471882ae25be3cb2cbec530bb80851bf3fc3787d9cb64"
+    "reason": "Flagged the QueryDataSource EAS name as Breaking (batch 18 item 32); batch 19 item 30: Breaking group added",
+    "sha256": "55cdcd7484676e0b390daf7178a3a5fc2f533939339305d725b04d85a4da0e44"
+  },
+  {
+    "package": "publish",
+    "version": "0.8.4",
+    "reason": "batch 19 item 29: GAS_ESTIMATE_UNAVAILABLE limited to the multiPublish route; unexported resolveAttestationStrategy and resolveThirdwebWalletOptions replaced; the Seed delegate default and EIP7702_DELEGATED_ELSEWHERE marked Breaking; Breaking group added; heldBy re-read on lock changes; takeover commit is ADR 0038",
+    "sha256": "cd771dca2cb8c6c7b9f45507a31731748f7f8f87dfc43ae1a5f31c0d9fba46f0"
+  },
+  {
+    "package": "eas",
+    "version": "0.8.3",
+    "reason": "batch 19 item 30: Breaking group added",
+    "sha256": "c04ac54869f1b0a2d78cf9a88605832daf82a29f5ee6ad26f9c9204cfd672db7"
+  },
+  {
+    "package": "rdf",
+    "version": "0.8.3",
+    "reason": "batch 19 item 30: seed-rdf check exits 1 for stale terms and terms that aren't an IRI or a prefixed name, not \"unreadable\" terms",
+    "sha256": "89b9a3ed076ea448c0a604a245ef7f254f50b395b998f686d29f3890ef8744fb"
+  },
+  {
+    "package": "rdf",
+    "version": "0.8.4",
+    "reason": "batch 19 item 31: SidecarReport.derivedIdsMismatch marked Breaking (types); Breaking group added",
+    "sha256": "4c4ca39a1ed547fd194e5520cd492f19f8bc6129af3699e164be6594b34796f6"
+  },
+  {
+    "package": "feed",
+    "version": "0.8.4",
+    "reason": "batch 19 item 31: loadFeedConfig() ipfsGateway and ResolveMediaRefResult.reason marked Breaking (types); Breaking group added",
+    "sha256": "25bfbd347bd53d5b1c9a7e01dfae9e97345e25a7f514d431a9e5fe1fadfd3c18"
+  },
+  {
+    "package": "arweave",
+    "version": "0.8.4",
+    "reason": "batch 19 item 31: ResolveMediaRefResult.reason union marked Breaking (types); Breaking group added",
+    "sha256": "001cd999ee7557fedd119edc1282e028129c1774eabbc3940ed1e1e329be3df3"
+  },
+  {
+    "package": "sdk",
+    "version": "0.8.4",
+    "reason": "batch 19 items 15 and 31: the 0.8.3 leak claim for private on code-defined models wasn't reproduced at v0.8.3 (D7): only the option-less builders ignored private; ResolveMediaRefResult.reason marked Breaking (types); Breaking group added",
+    "sha256": "ea59614c75a4a527c2e515aeab4b2b7db6d735018651f10f7dcecb9149a9df72"
+  },
+  {
+    "package": "mcp",
+    "version": "0.8.4",
+    "reason": "batch 19 D4: the cache folder default applies to the seed-mcp binary only; the in-code API follows query's CACHE_DIR",
+    "sha256": "3e7a5dd3c4cd23de5fb91229449cf6360b455e689670a6afb1956aeac15a4838"
   }
 ]

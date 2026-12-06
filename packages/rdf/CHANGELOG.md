@@ -10,9 +10,14 @@ All notable changes to this package are documented in this file.
 
 ## 0.8.4 (2026-12-05)
 
+#### Breaking
+
+- **Breaking (types):** `SidecarReport` has `derivedIdsMismatch`, true when the schema's ids were derived and every term in the sidecar is stale. `seed-rdf check` then says the SDK may have stored other ids for the schema and that they belong in the schema file.
+
+#### Other
+
 - `seed-rdf` prints its note that ids are derived only when it derived some. A schema with an `id`, models without ids and no `metadata.name` got the note although nothing could be derived.
 - "The sidecar is for schema X, not Y" says "(derived from metadata.name)" after Y when the schema file has no id and Y was derived from its name. `checkSidecar`, `toShacl`, `compileLens` and the state graph's lens all throw it.
-- `SidecarReport` has `derivedIdsMismatch`, true when the schema's ids were derived and every term in the sidecar is stale. `seed-rdf check` then says the SDK may have stored other ids for the schema and that they belong in the schema file.
 - A storage id that has a scheme (`ipfs://<cid>`) is the `seed:content` IRI as it is, not percent-encoded and without the `ar://` prefix it got (`ar://ipfs%3A%2F%2F<cid>`). `contentUrl` is called for Arweave transaction ids only.
 
 ### Commits
@@ -28,7 +33,7 @@ All notable changes to this package are documented in this file.
 - `jsonLdScript(doc)` wraps a JSON-LD document in a `<script type="application/ld+json">` element for an HTML page, escaping `<`, `>`, `&` and U+2028/U+2029 so no value can end the element.
 - A schema file without ids, such as the `seed.schema.json` the docs' tutorial writes, works with `seed-rdf`, `checkSidecar`, `syncSidecar`, `suggestTerms`, `sidecarContext`, `toShacl` and the state graph's lens. Missing schema, model and property ids are derived from `metadata.name` and the model and property names, as the SDK derives them when it loads the file, and `seed-rdf` notes that on stderr. `seed-rdf check` exited 2 with "has no id". The SDK keeps ids a stored schema already had, so the two differ when a file once carried other ids and then dropped them.
 - The state graph links no seed for the all-zero `bytes32` either. It linked `0x00…00` as a seed.
-- `seed-rdf` exits 3 with a one-line message on an unexpected error, such as `sync --write` to a sidecar it can't write. It printed a stack trace and exited 1, the code `check` uses for stale or unreadable terms.
+- `seed-rdf` exits 3 with a one-line message on an unexpected error, such as `sync --write` to a sidecar it can't write. It printed a stack trace and exited 1, the code `check` uses for stale terms (an id no model or property in the schema has) and for terms that aren't an IRI or a name with a prefix in `@context`.
 
 ### Commits
 
