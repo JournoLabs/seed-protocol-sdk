@@ -135,7 +135,7 @@ new one. The parked run's row is marked `interrupted`, as `stopPublish` does. Th
 parked run's uploads: an upload is reused when its `itemPropertyLocalId` and content hash match an
 upload the new run needs, and the blob store still reports it stored. Anything else uploads again,
 so an edit to a file property after the failure isn't attested with the old file. The new run also
-takes the parked run's `nonceKey`, unless the host passes its own. The parts sent under that key are
+takes the parked run's `nonceKey`, unless the host passes its own, and its `licenseOffer`, unless the new Publish passes one. The parts sent under that key are
 read from the recorded attempts, so its next part sends under the next part's key. A different key, or none, starts at part 1, so
 `findPublishByNonceKey` finds the new key's parts from its first.
 

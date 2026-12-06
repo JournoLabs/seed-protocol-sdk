@@ -46,12 +46,13 @@ import debug from 'debug'
 const logger = debug('seedProtocol:PublishManager:index')
 
 /**
- * What a run replacing a parked one takes from it (ADR 0036): its uploads and its host `nonceKey`.
+ * What a run replacing a parked one takes from it (ADR 0036): its uploads, its host `nonceKey` and its `licenseOffer`.
  * The parts that went out under the key are read from the attempt rows.
  */
 export type ReplaceParked = {
   reuseUploads: Array<import('../../types').PublishUpload & { txId: string }>
   nonceKey?: string
+  licenseOffer?: import('../licenseOffer').LicenseOfferInput
 }
 
 /**
@@ -252,6 +253,7 @@ async function replaceParkedFrom(seedLocalId: string): Promise<ReplaceParked | u
   return {
     reuseUploads,
     ...(context?.nonceKey !== undefined && { nonceKey: context.nonceKey }),
+    ...(context?.licenseOffer !== undefined && { licenseOffer: context.licenseOffer }),
   }
 }
 
