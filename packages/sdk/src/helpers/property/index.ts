@@ -253,12 +253,15 @@ export const Property = {
     storageType?: StorageType,
     localStorageDir?: string,
     filenameSuffix?: string,
+    /** `{ private: true }` encrypts the value on publish; `Model.create` refuses it unless `storageType` is `'ItemStorage'`. */
+    opts?: UploadedPropertyOptions,
   ) => ({
     dataType: ModelPropertyDataTypes.Text,
     storageType,
     localStorageDir,
     filenameSuffix,
     TObject: Type.String(),
+    ...privateOption(opts),
   }),
   Json: (opts?: UploadedPropertyOptions) => ({ dataType: ModelPropertyDataTypes.Json, ...privateOption(opts) }),
   File: (opts?: UploadedPropertyOptions) => ({ dataType: ModelPropertyDataTypes.File, ...privateOption(opts) }),

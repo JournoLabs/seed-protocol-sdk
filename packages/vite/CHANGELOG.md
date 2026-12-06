@@ -1,5 +1,11 @@
 # @seedprotocol/vite
 
+## Unreleased
+
+#### Fixes
+
+- The RDF sidecar check's ids warning appears when any sidecar term is stale and the schema file leaves out ids, and reads "a term is stale". It appeared only when every term was stale.
+
 ## 0.8.4 (2026-12-05)
 
 - The RDF sidecar check warns when the installed `@seedprotocol/rdf` is older than `@seedprotocol/vite`, and names the version to update to. An older rdf printed the "not a schema with no id" warning for a schema file without ids, with nothing pointing at the version.

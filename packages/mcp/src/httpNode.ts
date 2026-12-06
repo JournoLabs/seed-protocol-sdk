@@ -35,7 +35,9 @@ function clientAddress(req: IncomingMessage, trustProxy: boolean): string | unde
   return req.socket.remoteAddress
 }
 
-/** A `node:http` server running {@link createSeedMcpHttpHandler} at `options.path`. Not listening yet. */
+/**
+ * A `node:http` server running {@link createSeedMcpHttpHandler} at `options.path`. Not listening yet. The read cache follows `@seedprotocol/query`'s `CACHE_DIR` (default `./cache` in the working directory); only the `seed-mcp` binary sets it to the user cache folder.
+ */
 export function createSeedMcpHttpServer(options: SeedMcpHttpServerOptions = {}): Server {
   const { path = '/mcp', trustProxy = false, ...handlerOptions } = options
   const handle = createSeedMcpHttpHandler(handlerOptions)

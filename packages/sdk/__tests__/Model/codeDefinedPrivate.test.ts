@@ -113,4 +113,31 @@ testDescribe('private on a code-defined model', () => {
     })
     expect(model.modelName).toBeTruthy()
   })
+
+  it('Property.Text takes a private option beside its storage arguments', () => {
+    expect(Property.Text('ItemStorage', '/stored', '.md', { private: true })).toMatchObject({
+      dataType: 'Text',
+      storageType: 'ItemStorage',
+      private: true,
+    })
+    expect(Property.Text('ItemStorage', '/stored', '.md')).not.toHaveProperty('private')
+  })
+
+  it('accepts a private ItemStorage Text built with the option', async () => {
+    const model = await Model.create(`Built${generateId().slice(0, 6)}`, SCHEMA_NAME, {
+      properties: { body: Property.Text('ItemStorage', '/built', '.md', { private: true }) },
+    })
+    expect(model.modelName).toBeTruthy()
+  })
+
+  it.each([
+    ['without storage', undefined],
+    ['with PropertyStorage', 'PropertyStorage' as const],
+  ])('refuses a private Text built %s', async (_label, storageType) => {
+    await expect(
+      Model.create(`BuiltRefused${generateId().slice(0, 6)}`, SCHEMA_NAME, {
+        properties: { secret: Property.Text(storageType, undefined, undefined, { private: true }) },
+      }),
+    ).rejects.toThrow(/secret: only Html, Json, File, Image and ItemStorage Text properties can be private/)
+  })
 })

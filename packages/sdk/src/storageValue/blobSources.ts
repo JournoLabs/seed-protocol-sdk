@@ -38,7 +38,7 @@ const warnedMissingBlobs = new Set<string>()
 
 const UNSAFE_KEY_RE = /[./\\:]/
 
-type ResolvedBlob = { source: BlobSource; key: string }
+export type ResolvedBlob = { source: BlobSource; key: string }
 
 /**
  * The configured source that reads `storageId`, with its key; undefined for an Arweave id or
