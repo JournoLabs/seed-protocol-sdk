@@ -353,7 +353,7 @@ export {
 } from './helpers/schema'
 
 export { getPropertySchema } from './helpers/property'
-export type { HtmlEmbeddedDataUriPolicy } from './helpers/property'
+export type { HtmlEmbeddedDataUriPolicy, UploadedPropertyOptions } from './helpers/property'
 
 export {
   publishRemovesValue,
@@ -421,7 +421,7 @@ export {
   storedValueKind,
   type StoredValueKind,
 } from './storageValue/resolve'
-export { setBlobSources, resolveBlobSource, fetchBlobBytes, type BlobSource } from './storageValue/blobSources'
+export { setBlobSources, resolveBlobSource, fetchBlobBytes, type BlobSource, type ResolvedBlob } from './storageValue/blobSources'
 export {
   CONTENT_SHA256_TAG,
   CONTENT_TYPE_TAG,
