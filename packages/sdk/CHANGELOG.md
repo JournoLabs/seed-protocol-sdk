@@ -23,7 +23,7 @@ All notable changes to this package are documented in this file.
 #### Breaking
 
 - **Breaking:** `Model.create` refuses `private: true` on a property whose value isn't uploaded (scalars, Relation, List and Text without ItemStorage), with the message a schema file gets. Such a value would be attested as plaintext.
-- **Breaking (types):** `ResolveMediaRefReason` is exported from `@seedprotocol/arweave`'s union through the SDK: `ResolveMediaRefResult.reason` is `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` or `'unknown_ref'`, not `string`.
+- **Breaking (types):** The SDK re-exports `ResolveMediaRefReason` from `@seedprotocol/arweave`; `ResolveMediaRefResult.reason` is `'encrypted'`, `'non_media_url'`, `'seed_local_id_not_portable'`, `'seed_uid_requires_app_db'`, `'seed_uid_no_storage_transaction'` or `'unknown_ref'`, not `string`.
 
 #### Other
 

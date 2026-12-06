@@ -44,8 +44,8 @@
   {
     "package": "feed",
     "version": "0.8.4",
-    "reason": "batch 19 item 31: loadFeedConfig() ipfsGateway and ResolveMediaRefResult.reason marked Breaking (types); Breaking group added",
-    "sha256": "25bfbd347bd53d5b1c9a7e01dfae9e97345e25a7f514d431a9e5fe1fadfd3c18"
+    "reason": "batch 19 item 31: loadFeedConfig() ipfsGateway and ResolveMediaRefResult.reason marked Breaking (types); Breaking group added; the ResolveMediaRefReason re-export is no longer marked Breaking",
+    "sha256": "fa1d7b09c8e3dc797965298d25624f6a0ef3932666d564f1aeb9010135adc962"
   },
   {
     "package": "arweave",
@@ -56,13 +56,25 @@
   {
     "package": "sdk",
     "version": "0.8.4",
-    "reason": "batch 19 items 15 and 31: the 0.8.3 leak claim for private on code-defined models wasn't reproduced at v0.8.3 (D7): only the option-less builders ignored private; ResolveMediaRefResult.reason marked Breaking (types); Breaking group added",
-    "sha256": "aae71cae1e3178bd1aa961d2483f0c6e5eedfcb6d3d474dff4bc3c6e66a9e9e5"
+    "reason": "batch 19 items 15 and 31: the 0.8.3 leak claim for private on code-defined models wasn't reproduced at v0.8.3 (D7): only the option-less builders ignored private; ResolveMediaRefResult.reason marked Breaking (types); Breaking group added; wording: the SDK re-exports ResolveMediaRefReason",
+    "sha256": "1b74c3f7e312dcb6b6b45688e929394bffad3eb5998fee869245725287a8506c"
   },
   {
     "package": "mcp",
     "version": "0.8.4",
     "reason": "batch 19 D4: the cache folder default applies to the seed-mcp binary only; the in-code API follows query's CACHE_DIR",
     "sha256": "3e7a5dd3c4cd23de5fb91229449cf6360b455e689670a6afb1956aeac15a4838"
+  },
+  {
+    "package": "eas",
+    "version": "0.8.4",
+    "reason": "batch 19: Breaking group added",
+    "sha256": "a1b2ec4d729a850447517b72428dfb54520611b948a716aeb587710aec9da714"
+  },
+  {
+    "package": "licensing",
+    "version": "0.8.4",
+    "reason": "batch 19: Breaking group added",
+    "sha256": "1d41bdebaf31c99eb54e15148f84f80d9fec9220c44216b4c8f13b2420ef10ec"
   }
 ]

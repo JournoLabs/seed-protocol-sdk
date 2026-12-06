@@ -14,7 +14,6 @@ All notable changes to this package are documented in this file.
 #### Breaking
 
 - **Breaking (types):** `loadFeedConfig()` returns `ipfsGateway` (`string | undefined`), a new required field in its return type: code that builds or mocks that object must add it.
-- **Breaking (types):** Re-exports `ResolveMediaRefReason` from `@seedprotocol/arweave`; `ResolveMediaRefResult.reason` is that union rather than `string`.
 
 #### Other
 
@@ -22,6 +21,7 @@ All notable changes to this package are documented in this file.
 - `itemMarkdown` lists a single `author` or `Author` Relation under `authors`, as it does an `authors` array.
 - `llmsTxt` percent-encodes spaces and parentheses in link URLs so the Markdown link stays whole.
 - A storage id with a scheme (`ipfs://<cid>`, written by `ipfsBlobStore`) links through an IPFS gateway as `<gateway>/ipfs/<cid>` and is its own `guid`; `FEED_IPFS_GATEWAY` sets the gateway (default `https://ipfs.io`). The item's link was `https://<gateway>/raw/ipfs://<cid>` and its `guid` `ar://ipfs://<cid>`. An id with another scheme keeps the attestation link.
+- `ResolveMediaRefResult.reason` is now the `ResolveMediaRefReason` union, re-exported from `@seedprotocol/arweave`; it was `string`.
 
 ### Commits
 
