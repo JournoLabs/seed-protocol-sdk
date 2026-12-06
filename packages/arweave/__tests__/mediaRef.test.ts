@@ -60,6 +60,10 @@ describe('classifyMediaRef', () => {
     expect(classifyMediaRef(`ar://${TX_43}`)).toEqual({ kind: 'arweaveTxId', txId: TX_43 })
   })
 
+  it('does not classify ar://<tx>/path as a transaction id', () => {
+    expect(classifyMediaRef(`ar://${TX_43}/index.html`).kind).not.toBe('arweaveTxId')
+  })
+
   it('classifies ipfs://<cid> as a storageUri, not unknown', () => {
     const uri = 'ipfs://bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
     expect(classifyMediaRef(uri)).toEqual({ kind: 'storageUri', uri })

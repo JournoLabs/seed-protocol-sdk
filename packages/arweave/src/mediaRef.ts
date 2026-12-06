@@ -1,4 +1,5 @@
 import { BaseArweaveClient } from './ArweaveClient/BaseArweaveClient.js'
+import { arUriTxId } from './gateway/arUri.js'
 import { getArweaveReadBaseUrls } from './gateway/readBaseUrls.js'
 import { isEasAttestationExplorerUrl } from './easAttestationUrl.js'
 import {
@@ -116,9 +117,9 @@ export function classifyMediaRef(
     return { kind: 'url', href: s }
   }
 
-  const arUri = /^ar:\/\/([^/?#]+)$/i.exec(s)
-  if (arUri) {
-    return { kind: 'arweaveTxId', txId: arUri[1]! }
+  const arTx = arUriTxId(s)
+  if (arTx) {
+    return { kind: 'arweaveTxId', txId: arTx }
   }
   if (/^ipfs:\/\/[^/?#]+$/i.test(s)) {
     return { kind: 'storageUri', uri: s }

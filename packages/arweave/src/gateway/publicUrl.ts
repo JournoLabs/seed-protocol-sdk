@@ -1,5 +1,6 @@
 import { BaseArweaveClient } from '../ArweaveClient/BaseArweaveClient.js'
 import { DEFAULT_ARWEAVE_HOST, resolveArweaveHostFromEnv } from '../constants.js'
+import { arUriTxId } from './arUri.js'
 import { getResolvedSeedGatewayEndpoints } from './gatewayState.js'
 
 /**
@@ -40,7 +41,7 @@ export function getPublicArweaveBaseUrl(): string {
  */
 export function getPublicArweaveRawUrl(transactionId: string): string | undefined {
   const id = transactionId.trim()
-  const ar = /^ar:\/\/(.+)$/i.exec(id)
-  if (!ar && /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(id)) return undefined
-  return `${getPublicArweaveBaseUrl()}/raw/${ar ? ar[1] : id}`
+  const tx = arUriTxId(id)
+  if (!tx && /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(id)) return undefined
+  return `${getPublicArweaveBaseUrl()}/raw/${tx ?? id}`
 }

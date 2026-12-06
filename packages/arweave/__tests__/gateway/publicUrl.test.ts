@@ -39,6 +39,11 @@ describe('getPublicArweaveRawUrl with a scheme id', () => {
     expect(getPublicArweaveRawUrl(`ar://${TX}`)).toBe(`https://arweave.net/raw/${TX}`)
   })
 
+  it('builds no Arweave URL for ar://<tx> with a path, query or fragment', () => {
+    expect(getPublicArweaveRawUrl(`ar://${TX}/index.html`)).toBeUndefined()
+    expect(getPublicArweaveRawUrl(`ar://${TX}?x=1`)).toBeUndefined()
+  })
+
   it('builds no Arweave URL for an ipfs:// or other scheme id', () => {
     expect(getPublicArweaveRawUrl('ipfs://bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy')).toBeUndefined()
     expect(getPublicArweaveRawUrl('foo://bar')).toBeUndefined()

@@ -24,6 +24,10 @@ describe('publicStorageUrl', () => {
     expect(publicStorageUrl(`ar://${TX}`)).toMatch(new RegExp(`^https://[^/]+/raw/${TX}$`))
   })
 
+  it('has no URL for ar://<tx>/path', () => {
+    expect(publicStorageUrl(`ar://${TX}/index.html`)).toBeUndefined()
+  })
+
   it('has no URL for an id with another scheme', () => {
     expect(publicStorageUrl('foo://bar')).toBeUndefined()
     expect(publicStorageUrl('ipfs://')).toBeUndefined()

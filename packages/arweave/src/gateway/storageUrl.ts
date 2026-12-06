@@ -1,3 +1,4 @@
+import { arUriTxId } from './arUri.js'
 import { getPublicArweaveRawUrl } from './publicUrl.js'
 
 /**
@@ -29,7 +30,7 @@ export function hasUriScheme(storageId: string): boolean {
  */
 export function publicStorageUrl(storageId: string, options?: PublicStorageUrlOptions): string | undefined {
   const id = storageId.trim()
-  if (!hasUriScheme(id) || /^ar:\/\/[^/?#]+$/i.test(id)) return getPublicArweaveRawUrl(id)
+  if (!hasUriScheme(id) || arUriTxId(id)) return getPublicArweaveRawUrl(id)
   const match = /^ipfs:\/\/([^/?#]+)$/.exec(id)
   if (!match) return undefined
   const gateway = (options?.ipfsGateway?.trim() || DEFAULT_IPFS_GATEWAYS[0]!).replace(/\/+$/, '')
