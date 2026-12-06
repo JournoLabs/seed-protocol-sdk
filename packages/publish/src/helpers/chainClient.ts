@@ -45,17 +45,28 @@ function publishRpcFetchOptions(): { headers: { 'x-secret-key': string } } | und
   }
 }
 
+/**
+ * Options for an `http()` transport to the publish chain's RPC: `PublishConfig.rpcTimeoutMs` as
+ * `timeout` and the Thirdweb secret key as a request header. Every client that reads the publish
+ * RPC takes these, so a read doesn't fall back to viem's 10 s default.
+ */
+export function publishRpcTransportOptions(): { timeout?: number; fetchOptions?: { headers: { 'x-secret-key': string } } } {
+  const fetchOptions = publishRpcFetchOptions()
+  const timeout = publishRpcTimeoutMs()
+  return {
+    ...(fetchOptions && { fetchOptions }),
+    ...(timeout !== undefined && { timeout }),
+  }
+}
+
 function createPublishPublicClient(): PublishPublicClient {
   const chain = getPublishViemChain()
   const rpcUrl = getPublishRpcUrl()
-  const fetchOptions = publishRpcFetchOptions()
-  const timeout = publishRpcTimeoutMs()
   const silence = _silence
   return createPublicClient({
     chain,
     transport: http(rpcUrl, {
-      ...(fetchOptions && { fetchOptions }),
-      ...(timeout !== undefined && { timeout }),
+      ...publishRpcTransportOptions(),
       onFetchRequest: () => {
         silence.unansweredSince ??= performance.now()
       },

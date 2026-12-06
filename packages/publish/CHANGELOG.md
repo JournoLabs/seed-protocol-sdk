@@ -4,18 +4,24 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
-- Claims of stand-in identities: `attestClaimAsk({ wallet, standInUid })` attests an Ask from the stand-in seed's attester and returns its uid and `askKey`, a one-off private key for the link the contributor opens. `attestClaim({ wallet, identityUid, askUid, askKey })` attests the contributor's Claim, signed with that key (`claimKeySignature`); `attestClaim({ wallet, identityUid, standInUid })` lets the stand-in's attester claim it for an identity of their own. `revokeClaimAsk` and `revokeClaim` end a claim from either side. Each refuses before sending when the wallet isn't the right attester, a seed or the Ask isn't live, the Ask isn't by the stand-in seed's attester, or `askKey` isn't the Ask's key. `ensureClaimSchemas` registers and names both schemas; until then the helpers throw `ClaimSchemaNotRegisteredError`. Also `encodeClaimAskData`, `encodeClaimData` and the schema constants from `@seedprotocol/eas`.
-
 #### Breaking
 
+- **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.confirmSelfPay` is set without `payment.whenSponsorDeclines: 'user'`. Only the self-pay fallback calls it, so the callback never ran. `payment.sponsorPaymaster` is still accepted on its own: `getSponsorStatus` and `useSponsorStatus` read it without the fallback.
 - **Breaking:** `estimatePublishCost`'s `evm.gas`, `evm.eth`, `evm.usd` and `totalUsd` now cover every part of a split publish: they include one base transaction cost (`PUBLISH_GAS_HEURISTICS.BASE`) for each part after the first when `expectedPublishTransactions` is above 1. They counted the base once however many parts the publish went out in. The `expectedPublishTransactions` JSDoc said each part costs `evm.gas` of its own; it now says what the figure includes.
 
 #### Features
 
+- Claims of stand-in identities: `attestClaimAsk({ wallet, standInUid })` attests an Ask from the stand-in seed's attester and returns its uid and `askKey`, a one-off private key for the link the contributor opens. `attestClaim({ wallet, identityUid, askUid, askKey })` attests the contributor's Claim, signed with that key (`claimKeySignature`); `attestClaim({ wallet, identityUid, standInUid })` lets the stand-in's attester claim it for an identity of their own. `revokeClaimAsk` and `revokeClaim` end a claim from either side. Each refuses before sending when the wallet isn't the right attester, a seed or the Ask isn't live, the Ask isn't by the stand-in seed's attester, or `askKey` isn't the Ask's key. `ensureClaimSchemas` registers and names both schemas; until then the helpers throw `ClaimSchemaNotRegisteredError`. Also `encodeClaimAskData`, `encodeClaimData` and the schema constants from `@seedprotocol/eas`.
 - `PublishCostEstimate.evm.fallback` is `'user'` when `payment.whenSponsorDeclines` is `'user'` on a sponsored EIP-7702 sender: the user's wallet pays the gas if the sponsor declines. It is absent otherwise, and `repricePublishCostEstimate` keeps it. `evm.userPays` still says who pays if the sponsor accepts.
 
 #### Fixes
 
+- `PublishConfig.rpcTimeoutMs` and `thirdwebSecretKey` reach the public client of the EIP-7702 (`createPermissionlessTxSender`) and ManagedAccount (`createManagedAccountTxSender`) senders. Their reads kept viem's 10 s default and sent no secret key header. Both now build the transport from `publishRpcTransportOptions()`, which `chainClient` also uses for the publish chain client.
+- `PublishConfig.seedDelegateAddress: false` publishes without the Seed delegate on a chain that has one: `getPublishConfig().seedDelegateAddress` is `undefined`, so EOAs delegate to `Simple7702Account` and attest through EAS directly. An empty or blank string now throws from `initPublish`; it used to switch the delegate off without saying so.
+- The "N of M parts are on chain" text in a failed split publish's message counts the parts of every run, as `partsSent` and `expectedParts` do. After a replaced or restarted publish it counted only the failing run's parts and said "1 of 2" when 3 of 4 were on chain.
+- A Publish that replaces a parked run and passes no `licenseOffer` sends the parked run's offer. It used to drop it, so the replacement attested the item with no offer. An offer the new Publish passes still wins.
+- `EIP7702_DELEGATED_ELSEWHERE` (`Eip7702ModularAccountPublishError`) counts as a repeating attestation error, so a host can offer giving up first; a retry fails the same way until the EOA's delegation changes.
+- When the receipt of an earlier part can't be read, `onPublished` still lists a short `attestationUids`, and a `console.warn` now names the part's attempt row id and tx hash and says its uids are missing from `onPublished`.
 - The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) checks one part's gas, including the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate; it left the authorization out.
 - `estimateArchiveAnchorCost` returns `ArchiveAnchorCostEstimate` with `arweave` required, since an anchor is always priced on Arweave. Callers no longer get TS18048 reading `estimate.arweave.usd`.
 

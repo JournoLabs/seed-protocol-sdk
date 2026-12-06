@@ -5,6 +5,7 @@ import {
   decodePropertyAttestation,
   diffPropertyAttestations,
   diffVersionSnapshots,
+  flattenPropertyAttestations,
 } from '../src/changelog.js'
 import { buildAssembleOptionsKey } from '../src/cache/types.js'
 import type { AttestationLike, ChangelogEntry } from '../src/types.js'
@@ -144,6 +145,51 @@ describe('diffVersionSnapshots', () => {
     expect(entries[0]!.changedKeys).toEqual(['date_published'])
     expect(entries[1]!.changedKeys).toEqual(['date_published'])
     expect(entries[1]!.after.datePublished).toBe('2026-02-01')
+  })
+})
+
+describe('diffVersionSnapshots with a real camelCase property beside a snake_case one', () => {
+  const snapshot = (at: number, snake: string, camel: string) =>
+    flattenPropertyAttestations([
+      propAttestation({ id: `a${at}`, refUID: 'v', schemaId: 's1', timeCreated: at, name: 'foo_bar', value: snake }),
+      propAttestation({ id: `b${at}`, refUID: 'v', schemaId: 's2', timeCreated: at, name: 'fooBar', value: camel }),
+    ])
+
+  it('reports both when both changed', () => {
+    const entries = diffVersionSnapshots([
+      { versionUid: 'v1', at: 100, ...snapshot(100, 'a', 'x') },
+      { versionUid: 'v2', at: 200, ...snapshot(200, 'b', 'y') },
+    ])
+    expect(entries[0]!.changedKeys).toEqual(['fooBar', 'foo_bar'])
+    expect(entries[1]!.changedKeys).toEqual(['fooBar', 'foo_bar'])
+    expect(entries[1]!.after).toMatchObject({ foo_bar: 'b', fooBar: 'y' })
+  })
+
+  it('reports only fooBar when only fooBar changed', () => {
+    const entries = diffVersionSnapshots([
+      { versionUid: 'v1', at: 100, ...snapshot(100, 'a', 'x') },
+      { versionUid: 'v2', at: 200, ...snapshot(200, 'a', 'y') },
+    ])
+    expect(entries[1]!.changedKeys).toEqual(['fooBar'])
+  })
+
+  it('reports fooBar when a real fooBar appears after a version with only foo_bar', () => {
+    const only = flattenPropertyAttestations([
+      propAttestation({ id: 'a1', refUID: 'v', schemaId: 's1', timeCreated: 100, name: 'foo_bar', value: 'a' }),
+    ])
+    const entries = diffVersionSnapshots([
+      { versionUid: 'v1', at: 100, ...only },
+      { versionUid: 'v2', at: 200, ...snapshot(200, 'a', 'x') },
+    ])
+    expect(entries[1]!.changedKeys).toEqual(['fooBar'])
+  })
+
+  it('reports both when both changed to the same value', () => {
+    const entries = diffVersionSnapshots([
+      { versionUid: 'v1', at: 100, ...snapshot(100, 'a', 'x') },
+      { versionUid: 'v2', at: 200, ...snapshot(200, 'z', 'z') },
+    ])
+    expect(entries[1]!.changedKeys).toEqual(['fooBar', 'foo_bar'])
   })
 })
 

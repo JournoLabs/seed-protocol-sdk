@@ -257,6 +257,14 @@ export function assertPublishPaymentConfig(config: PaymentInputs): void {
     }
   }
 
+  // Only the fallback path reads confirmSelfPay. (sponsorPaymaster also feeds the sponsor status read, so it
+  // is allowed without the fallback.)
+  if (payment.confirmSelfPay && payment.whenSponsorDeclines !== 'user') {
+    throw new PublishPaymentConfigError(
+      "payment.confirmSelfPay is set but payment.whenSponsorDeclines is not 'user'; nothing would ask it.",
+    )
+  }
+
   if (payment.userStorage && payment.storage !== 'user') {
     throw new PublishPaymentConfigError("payment.userStorage is set but payment.storage is not 'user'.")
   }

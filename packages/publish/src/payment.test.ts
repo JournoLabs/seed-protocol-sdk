@@ -131,6 +131,14 @@ describe('assertPublishPaymentConfig', () => {
   test("userStorage needs storage 'user'", () => {
     rejects({ payment: { userStorage: { provider: 'turbo' } } }, "payment.storage is not 'user'")
   })
+  test("confirmSelfPay needs whenSponsorDeclines 'user': nothing else calls it", () => {
+    rejects({ bundlerUrl: 'https://b', payment: { confirmSelfPay: async () => true } }, "payment.whenSponsorDeclines is not 'user'")
+  })
+  test('sponsorPaymaster alone is fine: the sponsor status read uses it without the fallback', () => {
+    expect(() =>
+      assertPublishPaymentConfig({ bundlerUrl: 'https://b', payment: { sponsorPaymaster: '0x' + '5'.repeat(40) } }),
+    ).not.toThrow()
+  })
   test('rejects a fallback without a separate paymasterUrl', () => {
     rejects({ bundlerUrl: 'https://b', payment: { whenSponsorDeclines: 'user' } }, 'paymasterUrl')
     rejects({ bundlerUrl: 'https://b', paymasterUrl: 'https://b', payment: { whenSponsorDeclines: 'user' } }, 'paymasterUrl')

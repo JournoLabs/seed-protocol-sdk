@@ -93,6 +93,22 @@ describe('publish chain resolution', () => {
     expect(getPublishConfig().seedDelegateAddress).toBe('0x0524B7cf7619224E054A29F334b33D8F3CB37970')
   })
 
+  test('seedDelegateAddress: false turns the delegate off on a chain that has one', () => {
+    setCfg({})
+    expect(getPublishConfig().seedDelegateAddress).toBeDefined()
+    setCfg({ seedDelegateAddress: false })
+    expect(getPublishConfig().chain.id).toBe(11155420)
+    expect(getPublishConfig().seedDelegateAddress).toBeUndefined()
+  })
+
+  test('initPublish refuses an empty or blank seedDelegateAddress and names false', () => {
+    for (const value of ['', '   ']) {
+      expect(() =>
+        initPublish({ uploadApiBaseUrl: 'https://example.com', rpcUrl: 'https://rpc.invalid', seedDelegateAddress: value }),
+      ).toThrow(/seedDelegateAddress is empty; pass false/)
+    }
+  })
+
   test('an explicit seedDelegateAddress wins', () => {
     const explicit = '0x00000000000000000000000000000000000000df'
     delegateTable[baseSepolia.id] = '0x00000000000000000000000000000000000000de'

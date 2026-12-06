@@ -167,6 +167,14 @@ describe('getLicense', () => {
     })
   })
 
+  it('is null once the Seed itself is revoked, and keeps a pin from before the revocation', async () => {
+    fakeEas.seeds = [attestation(SEED, '0x0', 100, { revoked: true, revocationTime: 500 })]
+    fakeEas.offers = [offer('o1', V1, 110, CC_BY)]
+    expect(await getLicense({ seedUid: SEED })).toBeNull()
+    expect((await getLicense({ seedUid: SEED, asOf: 400 }))?.offerUid).toBe('o1')
+    expect(await getLicense({ seedUid: SEED, asOf: 600 })).toBeNull()
+  })
+
   it('refuses a time that is not unix seconds', async () => {
     await expect(getLicense({ seedUid: SEED, asOf: Number.NaN })).rejects.toThrow(RangeError)
   })

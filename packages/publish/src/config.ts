@@ -105,8 +105,10 @@ export interface PublishConfig {
    * Seed EIP-7702 delegate on {@link chain} (ADR 0040). With `accountMode: 'eip7702'`, EOAs delegate
    * to it and publish with `multiPublish` as themselves. Defaults to the known deployment for
    * `chain.id`; without one, EOAs delegate to `Simple7702Account` and attest through EAS directly.
+   * Pass `false` to publish without the Seed delegate even on a chain that has one. An empty or
+   * blank string throws from `initPublish`.
    */
-  seedDelegateAddress?: string
+  seedDelegateAddress?: string | false
   /**
    * JSON-RPC URL for the publish chain. Required when `thirdwebClientId` is unset.
    * Prefer a public chain RPC from Node. A domain-locked client id in the default
@@ -433,6 +435,9 @@ export function assertUploadApiBaseUrl(c: Pick<PublishConfig, 'uploadApiBaseUrl'
  * For React apps, you can alternatively pass config to PublishProvider.
  */
 export function initPublish(c: PublishConfig): void {
+  if (typeof c.seedDelegateAddress === 'string' && c.seedDelegateAddress.trim() === '') {
+    throw new Error('initPublish: seedDelegateAddress is empty; pass false to publish without the Seed delegate.')
+  }
   assertPublishPaymentConfig(c)
   assertUploadApiBaseUrl(c)
   // Fail fast on chains without a known EAS deployment and no address overrides.
@@ -545,7 +550,9 @@ export function getPublishConfig(): ResolvedPublishConfig {
     thirdwebAccountFactoryAddress:
       config.managedAccountFactoryAddress ?? MANAGED_ACCOUNT_FACTORY_ADDRESSES[chain.id],
     seedDelegateAddress:
-      (config.seedDelegateAddress as `0x${string}` | undefined) ?? SEED_DELEGATE_ADDRESSES[chain.id],
+      config.seedDelegateAddress === false
+        ? undefined
+        : ((config.seedDelegateAddress as `0x${string}` | undefined) ?? SEED_DELEGATE_ADDRESSES[chain.id]),
     easContractAddress: easChain.easContractAddress,
     schemaRegistryAddress: easChain.schemaRegistryAddress,
     easChain,

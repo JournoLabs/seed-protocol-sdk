@@ -147,6 +147,15 @@ describe('rdfSidecar dev check', () => {
     expect(logged.join('\n')).toMatch(/may have stored other ids.*schema file/)
   })
 
+  it('says it too when only some terms are stale', async () => {
+    const root = app()
+    writeJson(root, 'seed.schema.json', { metadata: { name: 'Blog' }, models: { Post: { properties: { title: { type: 'Text' } } } } })
+    writeJson(root, 'seed.schema.context.jsonld', { schemaId: '5945b0f13a', terms: { '313a8733b8': 'schema:BlogPosting', 'old-model': 'schema:Thing' } })
+    const { server, logged } = devServer(root)
+    await watchRdfSidecar(server, {})
+    expect(logged.join('\n')).toMatch(/may have stored other ids.*schema file/)
+  })
+
   it('warns when the installed @seedprotocol/rdf is older than this package, naming the version to install', async () => {
     const root = app({ withRdf: false })
     const dir = path.join(root, 'node_modules/@seedprotocol/rdf')

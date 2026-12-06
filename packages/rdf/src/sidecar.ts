@@ -70,8 +70,8 @@ export type SidecarReport = {
   /** `schemaVersion` differs from the schema's `version`. */
   readonly versionOutdated: boolean
   /**
-   * The schema file leaves out ids that were derived from its names, and every term in the sidecar
-   * is stale. The SDK keeps the ids a stored schema had, so it may hold other ids than the derived
+   * The schema file leaves out ids that were derived from its names, and at least one term in the
+   * sidecar is stale. The SDK keeps the ids a stored schema had, so it may hold other ids than the derived
    * ones; the ids belong in the schema file.
    */
   readonly derivedIdsMismatch: boolean
@@ -110,7 +110,7 @@ export function checkSidecar(
     unmapped: all.filter((t) => !t.id || sidecar.terms[t.id] === undefined),
     contextOutdated: canonicalJson(sidecar['@context'] ?? {}) !== canonicalJson(sidecarContext(lens, options)),
     versionOutdated: schema.version !== undefined && sidecar.schemaVersion !== schema.version,
-    derivedIdsMismatch: derivesIds(original) && terms.length > 0 && terms.every(({ id }) => !ids.has(id)),
+    derivedIdsMismatch: derivesIds(original) && terms.some(({ id }) => !ids.has(id)),
   }
 }
 

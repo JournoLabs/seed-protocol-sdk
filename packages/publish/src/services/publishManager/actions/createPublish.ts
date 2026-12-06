@@ -85,6 +85,8 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
     })
   }
   const nonceKey = options?.nonceKey ?? (parked ? replaceParked?.nonceKey : undefined)
+  // A replacing Publish that passes no offer sends the parked run's, which the run had not yet attested.
+  const licenseOffer = options?.licenseOffer ?? (parked ? replaceParked?.licenseOffer : undefined)
 
   enqueue.assign(({ context, spawn }) => {
     const { publishProcesses } = context
@@ -142,7 +144,7 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
         },
         confirmUpload: options?.confirmUpload === true,
         ...(nonceKey !== undefined && { nonceKey }),
-        ...(options?.licenseOffer !== undefined && { licenseOffer: options.licenseOffer }),
+        ...(licenseOffer !== undefined && { licenseOffer }),
         ...(parked && replaceParked && { reusableUploads: replaceParked.reuseUploads }),
       },
     })

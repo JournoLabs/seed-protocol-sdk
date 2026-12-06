@@ -133,7 +133,7 @@ export async function runRdfCli(args: readonly string[], io: CliIo): Promise<num
       io.err('Stale terms (no model or property in the schema has this id):')
       for (const { id, term } of report.stale) io.err(`  ${id}: ${term}`)
       if (report.derivedIdsMismatch) {
-        io.err(`Every term is stale and the ids were derived from the names, so the SDK may have stored other ids for this schema; put them in the schema file.`)
+        io.err(`Some terms are stale and the ids were derived from the names, so the SDK may have stored other ids for this schema; put them in the schema file.`)
       }
     }
     if (report.invalid.length > 0) {

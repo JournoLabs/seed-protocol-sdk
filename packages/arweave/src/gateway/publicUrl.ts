@@ -1,5 +1,6 @@
 import { BaseArweaveClient } from '../ArweaveClient/BaseArweaveClient.js'
 import { DEFAULT_ARWEAVE_HOST, resolveArweaveHostFromEnv } from '../constants.js'
+import { arUriTxId } from './arUri.js'
 import { getResolvedSeedGatewayEndpoints } from './gatewayState.js'
 
 /**
@@ -33,7 +34,14 @@ export function getPublicArweaveBaseUrl(): string {
   return `https://${resolveArweaveHostFromEnv() || DEFAULT_ARWEAVE_HOST}`
 }
 
-/** `{public gateway}/raw/{transactionId}`, for URLs that get uploaded or attested. */
-export function getPublicArweaveRawUrl(transactionId: string): string {
-  return `${getPublicArweaveBaseUrl()}/raw/${transactionId}`
+/**
+ * `{public gateway}/raw/{transactionId}`, for URLs that get uploaded or attested. An `ar://<tx>` id
+ * is read as `<tx>`. Undefined for an id with any other scheme (`ipfs://<cid>`), which isn't an
+ * Arweave transaction; `publicStorageUrl` maps those to their own gateway.
+ */
+export function getPublicArweaveRawUrl(transactionId: string): string | undefined {
+  const id = transactionId.trim()
+  const tx = arUriTxId(id)
+  if (!tx && /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(id)) return undefined
+  return `${getPublicArweaveBaseUrl()}/raw/${tx ?? id}`
 }

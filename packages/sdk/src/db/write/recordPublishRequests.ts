@@ -1,5 +1,5 @@
 import { BaseDb } from '@/db/Db/BaseDb'
-import { updatePublishAttempt } from '@/db/write/publishAttempts'
+import { readyAppDb, updatePublishAttempt } from '@/db/write/publishAttempts'
 import { updateVersionUid, type UpdateVersionUidProps } from '@/db/write/updateVersionUid'
 import { updateSeedUid, type UpdateSeedUidProps } from '@/db/write/updateSeedUid'
 import {
@@ -30,7 +30,7 @@ export async function recordPublishRequests(
 ): Promise<void> {
   const toWrite = records.filter((r) => r.seed || r.version || r.properties?.pairs.length)
   if (toWrite.length === 0 && !attemptId) return
-  if (!BaseDb.getAppDb()) throw new Error('recordPublishRequests: the database is not ready')
+  readyAppDb('recordPublishRequests')
   await BaseDb.transaction(async (tx) => {
     for (const { version, properties } of toWrite) {
       if (version) await updateVersionUid(version, { db: tx })

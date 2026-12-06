@@ -354,7 +354,7 @@ export type AttestationChange = {
  * recipient). Pair halves (Inclusion, Staff) name their seeds only in their data, so a new offer
  * (refUID zero) can't be found by `refUID` or `id`; its attester and recipient can.
  */
-type AttestationChangeHalves = {
+export type AttestationChangeHalves = {
   schemaIds: string[]
   addresses: string[]
 }

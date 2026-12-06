@@ -2,6 +2,22 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `ItemPublishOptions` types `licenseOffer` (`{ termsHash, spdx, legalTxId? }`), which `item.publish({ licenseOffer })` already passed through to `@seedprotocol/publish`. It was reachable only through the options' index signature, as `unknown`.
+- `Property.Text(storageType, localStorageDir, filenameSuffix, { private: true })` marks an ItemStorage Text property private. `Model.create` refuses it when `storageType` is not `'ItemStorage'`, with the message a schema file gets.
+- `findRecordedPublishAttempts(seedLocalIds)` (in `db/write/publishAttempts`): recorded publish attempts covering any of those seeds, from any run and step, oldest first.
+
+#### Fixes
+
+- The publish attempt reads and writes (`findOpenPublishAttempts`, `countRecordedPublishParts`, `findPublishAttemptsByNonceKey`, `findRecordedPublishParts`, `findRecordedPublishAttempts`, `claimPublishAttempt`, `updatePublishAttempt`) and `recordPublishRequests` reject with "<function>: the database is not ready" when called before the SDK is configured. They rejected with "Db not configured. Call BaseDb.configure() during platform init."
+
+#### Other
+
+- `UploadedPropertyOptions` and `ResolvedBlob` are exported as types from the package entry.
+
 ## 0.8.4 (2026-12-05)
 
 - EAS sync no longer stores a property attestation as a seed when the property shares a model's schema UID (an `image` property and an `Image` model under `bytes32 image`), in the main sync or when following a relation. Seeds stored that way by an earlier version stay in the local database until `client.resetLocalData()`.

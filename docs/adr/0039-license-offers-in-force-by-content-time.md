@@ -70,7 +70,8 @@ This covers a run that crashed and was replaced, or settled without a run, after
 An offer with other terms is always sent.
 
 **Reading.** `getLicense({ seedUid, versionUid?, asOf? })` and `getLicenseHistory(seedUid)` in
-`@seedprotocol/query` apply the rule. They read EAS on every call and keep no cache.
+`@seedprotocol/query` apply the rule. They read EAS on every call and keep no cache. A Seed revoked by `asOf` has no license in force, so `getLicense` returns null; a
+pin with an earlier `asOf` keeps its answer.
 
 ## Consequences
 
