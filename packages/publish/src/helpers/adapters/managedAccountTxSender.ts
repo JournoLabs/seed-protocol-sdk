@@ -5,6 +5,7 @@ import { toThirdwebSmartAccount } from 'permissionless/accounts'
 import { requireManagedAccountFactoryAddress } from '../../config'
 import { isManagedAccountPublishError, PublishServiceUnreachableError } from '../../errors'
 import { getPublishRpcUrl, getPublishViemChain } from '../chainConfig'
+import { publishRpcTransportOptions } from '../chainClient'
 import { brandTxSender, type SeedSigner, type SeedTxSender } from '../seedSigner'
 import { seedSignerToLocalAccount } from './permissionlessTxSender'
 import { bundlerFeesPerGas, sendUserOpWithHeadroom, type FeesPerGas } from './userOps'
@@ -50,7 +51,7 @@ export async function createManagedAccountTxSender(
   const { signer, bundlerUrl, sponsored = true } = options
   const chain = getPublishViemChain()
   const rpcUrl = getPublishRpcUrl()
-  const publicClient = createPublicClient({ chain, transport: http(rpcUrl) })
+  const publicClient = createPublicClient({ chain, transport: http(rpcUrl, publishRpcTransportOptions()) })
 
   const account = await toThirdwebSmartAccount({
     client: publicClient,

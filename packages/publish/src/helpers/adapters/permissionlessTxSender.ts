@@ -18,7 +18,7 @@ import {
   PublishGasError,
   PublishServiceUnreachableError,
 } from '../../errors'
-import { delegationTarget } from '../chainClient'
+import { delegationTarget, publishRpcTransportOptions } from '../chainClient'
 import { SIMPLE_7702_ACCOUNT_ADDRESS } from '../constants'
 import type { SelfPayRequest } from '../../payment'
 import { pinnedNonce } from '../pinnedNonce'
@@ -148,7 +148,7 @@ export async function createPermissionlessTxSender(
 
   const publicClient = createPublicClient({
     chain,
-    transport: http(rpcUrl),
+    transport: http(rpcUrl, publishRpcTransportOptions()),
   })
 
   const owner = seedSignerToLocalAccount(signer)
