@@ -9,7 +9,10 @@ import { publishRpcTransportOptions, resetPublishPublicClient } from '../chainCl
 
 // The chain RPC answers every request after DELAY_MS; the bundler answers at once. With rpcTimeoutMs
 // below DELAY_MS, a read through the sender's public client must fail at the timeout, not wait.
-const DELAY_MS = 3_000
+const DELAY_MS = 8_000
+// viem retries a timed-out read, so a send fails after about 1.7 s at rpcTimeoutMs 150. The bound sits
+// well above that and below the 8 s the stub takes, which an unconfigured client would wait out.
+const FAIL_WITHIN_MS = 5_000
 let rpc: ReturnType<typeof Bun.serve>
 let bundler: ReturnType<typeof Bun.serve>
 let rpcHits = 0
@@ -20,7 +23,14 @@ beforeAll(() => {
     async fetch(req) {
       rpcHits++
       const body = (await req.json()) as { id: number }
-      await Bun.sleep(DELAY_MS)
+      // Ends when the client gives up or the server stops, so a pending reply doesn't hold teardown open.
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, DELAY_MS)
+        req.signal.addEventListener('abort', () => {
+          clearTimeout(timer)
+          resolve()
+        })
+      })
       return Response.json({ jsonrpc: '2.0', id: body.id, result: '0x1' })
     },
   })
@@ -86,8 +96,8 @@ describe('rpcTimeoutMs reaches the account senders', () => {
       () => {},
     )
     expect(rpcHits).toBeGreaterThan(0)
-    // Without the setting the first RPC read waits for viem's 10 s default (the stub answers after 3 s).
-    expect(performance.now() - started).toBeLessThan(DELAY_MS - 500)
+    // Without the setting the first RPC read waits for viem's 10 s default (the stub answers after 8 s).
+    expect(performance.now() - started).toBeLessThan(FAIL_WITHIN_MS)
   }
 
   test('ManagedAccount sender: a send times out at rpcTimeoutMs', async () => {
