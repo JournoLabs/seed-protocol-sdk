@@ -91,6 +91,30 @@ describe('list_seeds', () => {
     expect(last.text).not.toContain('More may follow')
   })
 
+  it('reads the page and one more row in a single listing, and shows only the page', async () => {
+    const base = localSource()
+    const reads: Array<{ limit: number; skip: number }> = []
+    registerLocalQuerySource({
+      ...base,
+      listSeedsBySchemaName: async (name, options) => {
+        reads.push({ limit: options.limit, skip: options.skip })
+        return base.listSeedsBySchemaName(name, options)
+      },
+    })
+    const full = await call('list_seeds', { schema: 'post', limit: 2 })
+    expect(reads).toHaveLength(1)
+    expect(full.text).not.toContain('More may follow')
+    expect(full.text).toContain(POST)
+    expect(full.text).toContain(OLDER_POST)
+
+    reads.length = 0
+    const partial = await call('list_seeds', { schema: 'post', limit: 1 })
+    expect(reads).toHaveLength(1)
+    expect(partial.text).toContain(POST)
+    expect(partial.text).not.toContain(OLDER_POST)
+    expect(partial.text).toContain('More may follow: call again with skip: 1.')
+  })
+
   it('needs an attester when the server has no publishers configured', async () => {
     const { text, isError } = await call('list_seeds', { schema: 'post' }, { attesters: [] })
     expect(isError).toBe(true)

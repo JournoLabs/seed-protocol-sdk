@@ -83,7 +83,9 @@ function asOfSeconds(asOf: string | undefined): number | undefined {
   return Math.floor(ms / 1000)
 }
 
-/** An MCP server with read-only tools over published Seed Protocol content. */
+/**
+ * An MCP server with read-only tools over published Seed Protocol content. The read cache follows `@seedprotocol/query`'s `CACHE_DIR` (default `./cache` in the working directory); only the `seed-mcp` binary sets it to the user cache folder.
+ */
 export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServer {
   const publishers = new Set((options.attesters ?? []).map((a) => a.toLowerCase()))
   const source = options.source ?? 'remote'
@@ -143,11 +145,15 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
           )
         }
 
-        const result = await queryBySchema(schema, { limit, skip, attesters, source, relations: 'uids', hydrateStorage: false })
-        if (result.items.length === 0) {
+        // One row past the page tells whether more follows, without a second read.
+        const result = await queryBySchema(schema, { limit: limit + 1, skip, attesters, source, relations: 'uids', hydrateStorage: false })
+        const hasMore = result.listed > limit
+        // The extra row is the last one listed, so it is the last item unless its Seed had no live Version.
+        const items = hasMore ? result.items.slice(0, limit) : result.items
+        if (items.length === 0) {
           return skip > 0 ? `No seeds of schema "${schema}" after the first ${skip}.` : `No seeds of schema "${schema}" from ${attesters.join(', ')}.`
         }
-        const lines = result.items.map((record) => {
+        const lines = items.map((record) => {
           const title = stringField(record.data, ['title', 'Title']) ?? '(untitled)'
           const summary = stringField(record.data, ['summary', 'Summary', 'description', 'Description'])
           return [
@@ -159,12 +165,9 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
             ...(summary ? [`  summary: ${oneLine(summary)}`] : []),
           ].join('\n')
         })
-        const next = skip + result.listed
-        const more =
-          result.listed >= limit && (await queryBySchema(schema, { limit: 1, skip: next, attesters, source, relations: 'uids', hydrateStorage: false })).listed > 0
-            ? `\n\nMore may follow: call again with skip: ${next}.`
-            : ''
-        return `${result.items.length} item(s) of schema "${schema}":\n\n${lines.join('\n')}${more}`
+        const next = skip + Math.min(result.listed, limit)
+        const more = hasMore ? `\n\nMore may follow: call again with skip: ${next}.` : ''
+        return `${items.length} item(s) of schema "${schema}":\n\n${lines.join('\n')}${more}`
       }),
   )
 

@@ -54,6 +54,7 @@ const plain = (status: number, body: string, headers: Record<string, string> = {
  * It is stateless and answers with JSON rather than SSE streams, so any number of instances can
  * serve one URL. Only `POST` carries MCP messages; `GET` and `DELETE` get 405, as the spec allows
  * for a server without sessions. Mount it at the endpoint's path, conventionally `/mcp`.
+ * The read cache follows `@seedprotocol/query`'s `CACHE_DIR` (default `./cache` in the working directory); only the `seed-mcp` binary sets it to the user cache folder.
  */
 export function createSeedMcpHttpHandler(options: SeedMcpHttpOptions = {}): SeedMcpHttpHandler {
   const { allowedOrigins = [], rateLimit = 0, ...serverOptions } = options
