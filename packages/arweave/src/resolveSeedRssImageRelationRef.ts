@@ -92,7 +92,7 @@ function resolveFromString(value: string, options?: ResolveSeedRssImageRelationO
   }
 
   // An id a blob store other than Arweave wrote (`ipfs://<cid>`): map it, or give no URL.
-  if (hasUriScheme(trimmed) && !/^(https?|blob|data):/i.test(trimmed)) {
+  if (hasUriScheme(trimmed) && !/^(https?|blob|data|ar):/i.test(trimmed)) {
     const mediaUrl = tryGatewayUrlForTxId(trimmed, options)
     return { storageTransactionId: trimmed, ...(mediaUrl ? { mediaUrl } : {}) }
   }

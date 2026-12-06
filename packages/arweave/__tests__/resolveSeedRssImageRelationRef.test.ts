@@ -80,6 +80,16 @@ describe('resolveSeedRssImageRelationFromItem', () => {
     })
   })
 
+  describe('with an ar:// storage id', () => {
+    const TX = 'a'.repeat(43)
+
+    it('gives the transaction a /raw/ mediaUrl, as a bare id does', () => {
+      const resolved = resolveSeedRssImageRelationRef(`ar://${TX}`)
+      expect(resolved?.storageTransactionId).toBe(TX)
+      expect(resolved?.mediaUrl).toMatch(new RegExp(`^https://[^/]+/raw/${TX}$`))
+    })
+  })
+
   describe('with an ipfs:// storage id', () => {
     const CID = 'bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy'
 

@@ -64,8 +64,12 @@ describe('the report on a schema with derived ids', () => {
     expect(checkSidecar({ schema: handWritten, sidecar: terms('a', 'b') }).derivedIdsMismatch).toBe(true)
   })
 
-  it('does not when some term matches, when there are no terms, or when the file has its ids', () => {
-    expect(checkSidecar({ schema: handWritten, sidecar: terms('a', '313a8733b8') }).derivedIdsMismatch).toBe(false)
+  it('flags a sidecar where only some terms are stale', () => {
+    expect(checkSidecar({ schema: handWritten, sidecar: terms('a', '313a8733b8') }).derivedIdsMismatch).toBe(true)
+  })
+
+  it('does not when every term matches, when there are no terms, or when the file has its ids', () => {
+    expect(checkSidecar({ schema: handWritten, sidecar: terms('313a8733b8') }).derivedIdsMismatch).toBe(false)
     expect(checkSidecar({ schema: handWritten, sidecar: terms() }).derivedIdsMismatch).toBe(false)
     const withIds = { id: 'schema-1', models: { Post: { id: 'm', properties: {} } } }
     expect(checkSidecar({ schema: withIds, sidecar: { schemaId: 'schema-1', terms: { a: 'schema:x' } } }).derivedIdsMismatch).toBe(false)

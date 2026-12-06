@@ -106,7 +106,7 @@ function sidecarMessages(report: SidecarReport): { warnings: string[]; notes: st
   for (const { id, term } of report.stale) warnings.push(`term "${term}" names ${id}, which is no model or property in the schema`)
   for (const { id, term } of report.invalid) warnings.push(`term "${term}" for ${id} isn't an IRI or a name with a prefix in @context`)
   if (report.derivedIdsMismatch) {
-    warnings.push('every term is stale and the schema file leaves out ids; the SDK may have stored other ids for it, put them in the schema file')
+    warnings.push('a term is stale and the schema file leaves out ids; the SDK may have stored other ids for it, put them in the schema file')
   }
   if (report.contextOutdated || report.versionOutdated) {
     warnings.push('@context is behind the schema; run `seed-rdf sync --write`')
