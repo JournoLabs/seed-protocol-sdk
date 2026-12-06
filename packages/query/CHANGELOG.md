@@ -4,8 +4,13 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking (types):** `QueryBySchemaResult` has a required `hasMore`, true when the listing has Seeds after the page: code that builds or mocks that object must add it. `queryBySchema` reads one Seed past `limit` with the page to find out, so paging needs no extra request. A page can have fewer than `limit` items and still have more after it, so page on while `hasMore` is true.
+
+#### Features
+
 - New `getClaims(standInUids)` and `claimsByIdentity(identityUid)`: who holds a stand-in identity, and which stand-ins an identity holds, by Ask and Claim attestations (`seedprotocol.claimAsk`, `seedprotocol.claim`). A Claim counts when it and its Ask are unrevoked, the Ask is by the stand-in's attester, the Ask's key signed the Claim (`claimKeyDigest`), the Claim's attester attested the named identity, it is the first signed Claim on its Ask, and it is the newest such Claim on the stand-in. The stand-in's attester can claim it for their own identity with no Ask. Both reads check a cached answer against EAS before reusing it. Reading claims needs viem.
-- `QueryBySchemaResult.hasMore`: true when the listing has Seeds after the page. `queryBySchema` reads one Seed past `limit` with the page to find out, so paging needs no extra request. A page can have fewer than `limit` items and still have more after it, so page on while `hasMore` is true.
 
 #### Fixes
 
