@@ -150,17 +150,20 @@ export function diffVersionSnapshots(
 ): VersionChangelogEntry[] {
   const entries: VersionChangelogEntry[] = []
   let before: Record<string, unknown> = {}
-  let beforeAliases: string[] = []
-  let beforeKnown = false
+  let beforeAliases: string[] | undefined
 
   for (const snap of sortedSnapshots) {
     const after = snap.data
     const keySet = new Set([...Object.keys(before), ...Object.keys(after)])
-    const aliases = new Set([...beforeAliases, ...(snap.aliases ?? [])])
+    const afterAliases = snap.aliases
     const changedKeys: string[] = []
     for (const key of keySet) {
       // A snake_case property is also stored under its camelCase alias: report it once, as snake
-      if (snap.aliases || beforeKnown ? aliases.has(key) : isCamelAliasOfAnotherKey(key, keySet)) continue
+      // Skipped only when it's an alias in every snapshot that holds it. Without a list, a key is an
+      // alias when another key in the diff camelizes to it.
+      const aliasIn = (data: Record<string, unknown>, list: string[] | undefined): boolean =>
+        !(key in data) || (list ? list.includes(key) : isCamelAliasOfAnotherKey(key, keySet))
+      if (aliasIn(before, beforeAliases) && aliasIn(after, afterAliases)) continue
       if (!changelogValuesEqual(before[key], after[key])) {
         changedKeys.push(key)
       }
@@ -175,8 +178,7 @@ export function diffVersionSnapshots(
       changedKeys,
     })
     before = after
-    beforeAliases = snap.aliases ?? []
-    beforeKnown = snap.aliases !== undefined
+    beforeAliases = snap.aliases
   }
 
   return entries

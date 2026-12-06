@@ -2,12 +2,6 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
-
-#### Fixes
-
-- `list_seeds` reads `limit + 1` seeds in one query and shows `limit`, instead of making a second read on every full page to decide whether more follows. It says "More may follow" when the extra seed came back.
-
 ## 0.8.4 (2026-12-05)
 
 - The on-disk read cache goes to `seed-mcp` in the OS user cache folder when `CACHE_DIR` is unset (`~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or `~/.cache` on Linux, `%LOCALAPPDATA%` on Windows), not `./cache` in the working directory, which under the Claude Code plugin is the user's project. Set `CACHE_DIR` to keep the old place.

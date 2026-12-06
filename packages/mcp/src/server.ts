@@ -145,11 +145,8 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
           )
         }
 
-        // One row past the page tells whether more follows, without a second read.
-        const result = await queryBySchema(schema, { limit: limit + 1, skip, attesters, source, relations: 'uids', hydrateStorage: false })
-        const hasMore = result.listed > limit
-        // The extra row is the last one listed, so it is the last item unless its Seed had no live Version.
-        const items = hasMore ? result.items.slice(0, limit) : result.items
+        const result = await queryBySchema(schema, { limit, skip, attesters, source, relations: 'uids', hydrateStorage: false })
+        const items = result.items
         if (items.length === 0) {
           return skip > 0 ? `No seeds of schema "${schema}" after the first ${skip}.` : `No seeds of schema "${schema}" from ${attesters.join(', ')}.`
         }
@@ -165,8 +162,13 @@ export function createSeedMcpServer(options: SeedMcpServerOptions = {}): McpServ
             ...(summary ? [`  summary: ${oneLine(summary)}`] : []),
           ].join('\n')
         })
-        const next = skip + Math.min(result.listed, limit)
-        const more = hasMore ? `\n\nMore may follow: call again with skip: ${next}.` : ''
+        // `listed` counts listed Seeds, including ones with no live Version, so it advances the cursor.
+        // A full page needs a one-row probe: query reports no more than the page it listed.
+        const next = skip + result.listed
+        const more =
+          result.listed >= limit && (await queryBySchema(schema, { limit: 1, skip: next, attesters, source, relations: 'uids', hydrateStorage: false })).listed > 0
+            ? `\n\nMore may follow: call again with skip: ${next}.`
+            : ''
         return `${items.length} item(s) of schema "${schema}":\n\n${lines.join('\n')}${more}`
       }),
   )

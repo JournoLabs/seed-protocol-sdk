@@ -10,8 +10,10 @@ import {
   POST,
   POST_V1,
   POST_V2,
+  POSTED_AT,
   PUBLISHER,
   SPAM_POST,
+  chain,
   localSource,
 } from './fixtures'
 
@@ -91,28 +93,28 @@ describe('list_seeds', () => {
     expect(last.text).not.toContain('More may follow')
   })
 
-  it('reads the page and one more row in a single listing, and shows only the page', async () => {
-    const base = localSource()
-    const reads: Array<{ limit: number; skip: number }> = []
-    registerLocalQuerySource({
-      ...base,
-      listSeedsBySchemaName: async (name, options) => {
-        reads.push({ limit: options.limit, skip: options.skip })
-        return base.listSeedsBySchemaName(name, options)
-      },
-    })
-    const full = await call('list_seeds', { schema: 'post', limit: 2 })
-    expect(reads).toHaveLength(1)
-    expect(full.text).not.toContain('More may follow')
-    expect(full.text).toContain(POST)
-    expect(full.text).toContain(OLDER_POST)
-
-    reads.length = 0
-    const partial = await call('list_seeds', { schema: 'post', limit: 1 })
-    expect(reads).toHaveLength(1)
-    expect(partial.text).toContain(POST)
-    expect(partial.text).not.toContain(OLDER_POST)
-    expect(partial.text).toContain('More may follow: call again with skip: 1.')
+  it('shows no Seed on two pages when a Seed with no live Version sits in the page', async () => {
+    const data = chain()
+    const DEAD = '0x' + 'd'.repeat(64)
+    // The newest post by the publisher has no Version, so it lists but doesn't assemble.
+    data.seeds.push({
+      id: DEAD,
+      refUID: '0x0',
+      attester: PUBLISHER,
+      schemaId: '0xseed-post',
+      timeCreated: POSTED_AT + 1_000_000,
+      decodedDataJson: '',
+      schema: { schemaNames: [{ name: 'post' }] },
+    } as (typeof data.seeds)[number])
+    registerLocalQuerySource(localSource(data))
+    const first = await call('list_seeds', { schema: 'post', limit: 2 })
+    expect(first.text).toContain(POST)
+    expect(first.text).not.toContain(OLDER_POST)
+    const skip = /skip: (\d+)/.exec(first.text)
+    expect(skip?.[1]).toBe('2')
+    const second = await call('list_seeds', { schema: 'post', limit: 2, skip: 2 })
+    expect(second.text).toContain(OLDER_POST)
+    expect(second.text).not.toContain(POST)
   })
 
   it('needs an attester when the server has no publishers configured', async () => {

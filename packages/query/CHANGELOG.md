@@ -4,6 +4,8 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+- New `getClaims(standInUids)` and `claimsByIdentity(identityUid)`: who holds a stand-in identity, and which stand-ins an identity holds, by Ask and Claim attestations (`seedprotocol.claimAsk`, `seedprotocol.claim`). A Claim counts when it and its Ask are unrevoked, the Ask is by the stand-in's attester, the Ask's key signed the Claim (`claimKeyDigest`), the Claim's attester attested the named identity, it is the first signed Claim on its Ask, and it is the newest such Claim on the stand-in. The stand-in's attester can claim it for their own identity with no Ask. Both reads check a cached answer against EAS before reusing it. Reading claims needs viem.
+
 #### Fixes
 
 - `getLicense` returns null for a Seed revoked by `asOf` (default now). It returned the license of the revoked Seed. A pin with an `asOf` before the revocation keeps its answer. `getLicenseHistory` is unchanged.
@@ -12,10 +14,6 @@ All notable changes to this package are documented in this file.
 #### Other
 
 - The licensing code loads on the first `getLicense` or `getLicenseHistory` call, not when `@seedprotocol/query` is imported.
-
-#### Features
-
-- New `getClaims(standInUids)` and `claimsByIdentity(identityUid)`: who holds a stand-in identity, and which stand-ins an identity holds, by Ask and Claim attestations (`seedprotocol.claimAsk`, `seedprotocol.claim`). A Claim counts when it and its Ask are unrevoked, the Ask is by the stand-in's attester, the Ask's key signed the Claim (`claimKeyDigest`), the Claim's attester attested the named identity, it is the first signed Claim on its Ask, and it is the newest such Claim on the stand-in. The stand-in's attester can claim it for their own identity with no Ask. Both reads check a cached answer against EAS before reusing it. Reading claims needs viem.
 
 ## 0.8.4 (2026-12-05)
 

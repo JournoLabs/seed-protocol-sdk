@@ -173,6 +173,17 @@ describe('diffVersionSnapshots with a real camelCase property beside a snake_cas
     expect(entries[1]!.changedKeys).toEqual(['fooBar'])
   })
 
+  it('reports fooBar when a real fooBar appears after a version with only foo_bar', () => {
+    const only = flattenPropertyAttestations([
+      propAttestation({ id: 'a1', refUID: 'v', schemaId: 's1', timeCreated: 100, name: 'foo_bar', value: 'a' }),
+    ])
+    const entries = diffVersionSnapshots([
+      { versionUid: 'v1', at: 100, ...only },
+      { versionUid: 'v2', at: 200, ...snapshot(200, 'a', 'x') },
+    ])
+    expect(entries[1]!.changedKeys).toEqual(['fooBar'])
+  })
+
   it('reports both when both changed to the same value', () => {
     const entries = diffVersionSnapshots([
       { versionUid: 'v1', at: 100, ...snapshot(100, 'a', 'x') },

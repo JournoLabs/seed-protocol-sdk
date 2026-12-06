@@ -42,7 +42,6 @@ export type { GetLicenseOptions, License } from './license.js'
 
 export {
   buildFlatSnapshotFromProperties,
-  flattenPropertyAttestations,
   diffVersionSnapshots,
   diffPropertyAttestations,
   applyChangelogFilters,
