@@ -6,14 +6,17 @@ All notable changes to this project will be documented in this file.
 
 - Claims of stand-in identities: `attestClaimAsk({ wallet, standInUid })` attests an Ask from the stand-in seed's attester and returns its uid and `askKey`, a one-off private key for the link the contributor opens. `attestClaim({ wallet, identityUid, askUid, askKey })` attests the contributor's Claim, signed with that key (`claimKeySignature`); `attestClaim({ wallet, identityUid, standInUid })` lets the stand-in's attester claim it for an identity of their own. `revokeClaimAsk` and `revokeClaim` end a claim from either side. Each refuses before sending when the wallet isn't the right attester, a seed or the Ask isn't live, the Ask isn't by the stand-in seed's attester, or `askKey` isn't the Ask's key. `ensureClaimSchemas` registers and names both schemas; until then the helpers throw `ClaimSchemaNotRegisteredError`. Also `encodeClaimAskData`, `encodeClaimData` and the schema constants from `@seedprotocol/eas`.
 
+#### Breaking
+
+- **Breaking:** `estimatePublishCost`'s `evm.gas`, `evm.eth`, `evm.usd` and `totalUsd` now cover every part of a split publish: they include one base transaction cost (`PUBLISH_GAS_HEURISTICS.BASE`) for each part after the first when `expectedPublishTransactions` is above 1. They counted the base once however many parts the publish went out in. The `expectedPublishTransactions` JSDoc said each part costs `evm.gas` of its own; it now says what the figure includes.
+
 #### Features
 
 - `PublishCostEstimate.evm.fallback` is `'user'` when `payment.whenSponsorDeclines` is `'user'` on a sponsored EIP-7702 sender: the user's wallet pays the gas if the sponsor declines. It is absent otherwise, and `repricePublishCostEstimate` keeps it. `evm.userPays` still says who pays if the sponsor accepts.
 
 #### Fixes
 
-- `estimatePublishCost`'s `evm.gas`, `evm.eth`, `evm.usd` and `totalUsd` include one base transaction cost (`PUBLISH_GAS_HEURISTICS.BASE`) for each part after the first when `expectedPublishTransactions` is above 1. They counted the base once however many parts the publish went out in. The `expectedPublishTransactions` JSDoc said each part costs `evm.gas` of its own; it now says what the figure includes.
-- The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) includes the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate, as `estimatePublishCost` does, so `estimatedCostWei` matches the cost estimate.
+- The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) checks one part's gas, including the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate; it left the authorization out.
 - `estimateArchiveAnchorCost` returns `ArchiveAnchorCostEstimate` with `arweave` required, since an anchor is always priced on Arweave. Callers no longer get TS18048 reading `estimate.arweave.usd`.
 
 ## 0.8.4 (2026-12-05)
