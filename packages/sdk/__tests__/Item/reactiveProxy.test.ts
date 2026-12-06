@@ -8,6 +8,7 @@ import { importJsonSchema } from '@/imports/json'
 import { generateId } from '@/helpers'
 import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
+import { randomUid } from '../test-utils/randomUid'
 
 /**
  * Item and Model are wrapped in one reactive proxy each (helpers/reactiveProxy). These cover what
@@ -80,7 +81,7 @@ testDescribe('reactive proxies', () => {
 
   it('persists a seed uid assigned to a new draft', async () => {
     const item = await createPost('seed uid')
-    const seedUid = '0x' + 'ab'.repeat(32)
+    const seedUid = randomUid()
     item.seedUid = seedUid
     expect(item.seedUid).toBe(seedUid)
 

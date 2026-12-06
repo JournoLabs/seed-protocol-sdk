@@ -11,6 +11,7 @@ import { generateId } from '@/helpers'
 import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
+import { randomUid } from '../test-utils/randomUid'
 
 /**
  * Item.find for an item that isn't loaded: by seedLocalId it looks up the local id first, and an id
@@ -62,7 +63,7 @@ testDescribe('Item.find for an item not loaded', () => {
 
   it('finds it when its uid is passed as seedLocalId', async () => {
     const { seedLocalId } = await createNewItem({ modelName: 'FindByIdNote', title: 'By uid' } as never)
-    const uid = `0x${'ab'.repeat(32)}`
+    const uid = randomUid()
     await BaseDb.getAppDb().update(seeds).set({ uid }).where(eq(seeds.localId, seedLocalId))
     const found = (await Item.find({ modelName: 'FindByIdNote', seedLocalId: uid })) as Item<any> | undefined
     try {

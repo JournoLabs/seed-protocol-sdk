@@ -13,6 +13,7 @@ import { batchLatestPublishedVersionBySeedLocalIds } from '@/db/read/batchLatest
 import { updateSeedRevokedAt } from '@/db/write/updateSeedRevokedAt'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { recordSqlParamCounts } from '../test-utils/recordSqlParamCounts'
+import { randomUid } from '../test-utils/randomUid'
 
 /** NodeJS project only (db/** is excluded from the browser project). */
 describe('chunkValues / selectInBatches', () => {
@@ -64,7 +65,7 @@ describe('reads and writes with more than 999 ids', () => {
 
   it('batchLatestPublishedVersionBySeedLocalIds binds at most 999 parameters per statement', async () => {
     const seedLocalIds = ids('sqlp-seed-', 1200)
-    const uid = '0x' + 'ab'.repeat(32)
+    const uid = randomUid()
     await BaseDb.getAppDb()
       .insert(versions)
       .values({ localId: 'sqlp-v-last', seedLocalId: seedLocalIds[1199], uid, createdAt: 1 })
