@@ -1,4 +1,4 @@
-import { SchemaEncoder, NO_EXPIRATION, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
+import { encodeEasData, NO_EXPIRATION, ZERO_BYTES32 } from '@seedprotocol/eas'
 import { EAS_SCHEMA_NAME_ATTESTATION_UID } from './constants'
 import { encodeEasAttest } from './contracts'
 import type { SeedTxRequest } from './seedSigner'
@@ -13,8 +13,7 @@ export type NameSchemaAttestationParams = {
 export function prepareNameSchemaAttestation(
   params: NameSchemaAttestationParams,
 ): SeedTxRequest {
-  const schemaEncoder = new SchemaEncoder('bytes32 schemaId,string name')
-  const encodedData = schemaEncoder.encodeData([
+  const encodedData = encodeEasData('bytes32 schemaId,string name', [
     { name: 'schemaId', value: params.schemaUid as `0x${string}`, type: 'bytes32' },
     { name: 'name', value: params.schemaName, type: 'string' },
   ])

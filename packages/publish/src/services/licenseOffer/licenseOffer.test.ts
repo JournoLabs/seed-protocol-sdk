@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
-import { LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_UID, arweaveTxIdToBytes32 } from '@seedprotocol/eas'
+import { LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_UID, arweaveTxIdToBytes32, decodeEasData } from '@seedprotocol/eas'
 import type { ItemPublishOptions } from '@seedprotocol/sdk'
 import type { CreatePublishOptions } from '../../config'
 import { InvalidLicenseOfferError } from '../../errors'
@@ -44,7 +43,7 @@ describe('parseLicenseOffer', () => {
 
 describe('encodeLicenseOfferData', () => {
   const decoded = (data: `0x${string}`) =>
-    Object.fromEntries(new SchemaEncoder(LICENSE_OFFER_SCHEMA_DEF).decodeData(data).map((f) => [f.name, f.value.value]))
+    Object.fromEntries(decodeEasData(LICENSE_OFFER_SCHEMA_DEF, data).map((f) => [f.name, f.value]))
 
   test('writes the terms, the SPDX id and zero for everything paid offers will use', () => {
     const fields = decoded(encodeLicenseOfferData({ termsHash: TERMS.toLowerCase(), spdx: 'CC-BY-4.0' }))

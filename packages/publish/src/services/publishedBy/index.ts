@@ -2,9 +2,11 @@ import {
   PUBLISHED_BY_SCHEMA_DEF,
   PUBLISHED_BY_SCHEMA_NAME,
   hashPublishedByBatch,
+  encodeEasData,
+  seedSchemaUid,
+  NO_EXPIRATION,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
-import { SchemaEncoder, NO_EXPIRATION, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
 import { prepareEasAttest, prepareEasMultiRevoke, ZERO_ADDRESS } from '~/helpers/easDirect'
 import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
 import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
@@ -93,11 +95,7 @@ async function sendAndWait(txSender: SeedTxSender, tx: Parameters<SeedTxSender['
 
 /** Deterministic on-chain schema UID for {@link PUBLISHED_BY_SCHEMA_DEF}. */
 export function getPublishedBySchemaUid(): `0x${string}` {
-  return SchemaRegistry.getSchemaUID(
-    PUBLISHED_BY_SCHEMA_DEF,
-    RESOLVER_ADDRESS as `0x${string}`,
-    REVOCABLE,
-  ) as `0x${string}`
+  return seedSchemaUid(PUBLISHED_BY_SCHEMA_DEF)
 }
 
 /**
@@ -137,8 +135,7 @@ export function encodePublishedByAttestationData(params: {
   toolName: string
   toolVersion: string
 }): `0x${string}` {
-  const schemaEncoder = new SchemaEncoder(PUBLISHED_BY_SCHEMA_DEF)
-  const encodedData = schemaEncoder.encodeData([
+  const encodedData = encodeEasData(PUBLISHED_BY_SCHEMA_DEF, [
     { name: 'seedUid', value: normalizeBytes32Hex(params.seedUid) as `0x${string}`, type: 'bytes32' },
     {
       name: 'versionUid',

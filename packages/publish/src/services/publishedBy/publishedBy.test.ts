@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
 import {
-  PUBLISHED_BY_SCHEMA_DEF,
   PUBLISHED_BY_SCHEMA_NAME,
   hashPublishedByBatch,
   getPublishedBySchemaUid,
@@ -13,13 +11,9 @@ import { ZERO_BYTES32 } from '../../helpers/easDirect.ts'
 const uid = (n: string) => ('0x' + n.repeat(64).slice(0, 64)) as `0x${string}`
 
 describe('publishedBy encode + collect', () => {
-  it('getPublishedBySchemaUid matches SchemaRegistry', () => {
-    const expected = SchemaRegistry.getSchemaUID(
-      PUBLISHED_BY_SCHEMA_DEF,
-      '0x0000000000000000000000000000000000000000',
-      true,
-    )
-    expect(getPublishedBySchemaUid().toLowerCase()).toBe(String(expected).toLowerCase())
+  it('getPublishedBySchemaUid is the UID registered with the zero resolver, revocable', () => {
+    // SchemaRegistry.getSchemaUID(PUBLISHED_BY_SCHEMA_DEF, zeroAddress, true) from eas-sdk 2.10.0.
+    expect(getPublishedBySchemaUid()).toBe('0x8856401efbc464e86c8c4077ded3c6dc4a9d4f8d398a7c1047c2bde9d8f40818')
     expect(PUBLISHED_BY_SCHEMA_NAME).toBe('seedprotocol.publishedBy')
   })
 

@@ -10,9 +10,10 @@ import {
   hashDomainOwnershipChallenge,
   type DomainOwnershipAssessResult,
   type DomainOwnershipDecoded,
+  encodeEasData,
+  seedSchemaUid,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
-import { SchemaEncoder, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
 import { prepareEasAttest, prepareEasMultiRevoke } from '~/helpers/easDirect'
 import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
 import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
@@ -75,11 +76,7 @@ async function sendAndWait(
 
 /** Deterministic on-chain schema UID for {@link DOMAIN_OWNERSHIP_SCHEMA_DEF}. */
 export function getDomainOwnershipSchemaUid(): `0x${string}` {
-  return SchemaRegistry.getSchemaUID(
-    DOMAIN_OWNERSHIP_SCHEMA_DEF,
-    RESOLVER_ADDRESS as `0x${string}`,
-    REVOCABLE,
-  ) as `0x${string}`
+  return seedSchemaUid(DOMAIN_OWNERSHIP_SCHEMA_DEF)
 }
 
 /**
@@ -122,8 +119,7 @@ export function encodeDomainOwnershipAttestationData(params: {
   registryFingerprint: string
   scope: string
 }): `0x${string}` {
-  const schemaEncoder = new SchemaEncoder(DOMAIN_OWNERSHIP_SCHEMA_DEF)
-  const encodedData = schemaEncoder.encodeData([
+  const encodedData = encodeEasData(DOMAIN_OWNERSHIP_SCHEMA_DEF, [
     { name: 'domain', value: params.domain, type: 'string' },
     { name: 'claimer', value: params.claimer as `0x${string}`, type: 'address' },
     { name: 'method', value: params.method, type: 'string' },

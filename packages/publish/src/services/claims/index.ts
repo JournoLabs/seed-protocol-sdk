@@ -1,4 +1,3 @@
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 import {
   CLAIM_ASK_SCHEMA_DEF,
   CLAIM_ASK_SCHEMA_NAME,
@@ -7,6 +6,7 @@ import {
   CLAIM_SCHEMA_NAME,
   CLAIM_SCHEMA_UID,
   claimKeyDigest,
+  encodeEasData,
 } from '@seedprotocol/eas'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { ClaimSchemaNotRegisteredError } from '~/errors'
@@ -73,11 +73,11 @@ export type RevokeClaimParams = {
 }
 
 export function encodeClaimAskData(key: string): Hex {
-  return new SchemaEncoder(CLAIM_ASK_SCHEMA_DEF).encodeData([{ name: 'key', value: key, type: 'address' }]) as Hex
+  return encodeEasData(CLAIM_ASK_SCHEMA_DEF, [{ name: 'key', value: key, type: 'address' }]) as Hex
 }
 
 export function encodeClaimData(fields: { identityUid: string; keySignature?: Hex }): Hex {
-  return new SchemaEncoder(CLAIM_SCHEMA_DEF).encodeData([
+  return encodeEasData(CLAIM_SCHEMA_DEF, [
     { name: 'identity', value: fields.identityUid, type: 'bytes32' },
     { name: 'key_signature', value: fields.keySignature ?? '0x', type: 'bytes' },
   ]) as Hex

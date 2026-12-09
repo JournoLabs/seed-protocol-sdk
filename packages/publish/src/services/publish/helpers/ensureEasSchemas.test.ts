@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
-import { easName } from '@seedprotocol/eas'
+import { easName, seedSchemaUid } from '@seedprotocol/eas'
 import { brandSigner, brandTxSender, type PublishWallet } from '../../../helpers/seedSigner'
 
 const INTERNAL_DATA_TYPES = {
@@ -30,7 +29,7 @@ const MANAGED = '0x1111111111111111111111111111111111111111' as `0x${string}`
 const SESSION = '0x2222222222222222222222222222222222222222' as `0x${string}`
 
 function schemaUid(schema: string): string {
-  return SchemaRegistry.getSchemaUID(schema, RESOLVER, true).toLowerCase()
+  return seedSchemaUid(schema).toLowerCase()
 }
 
 const NAME_SCHEMA_DEF = 'bytes32 schemaId,string name'

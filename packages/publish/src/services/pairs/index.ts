@@ -1,4 +1,3 @@
-import { SchemaEncoder, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
 import {
   INCLUSION_SCHEMA_DEF,
   INCLUSION_SCHEMA_NAME,
@@ -7,6 +6,8 @@ import {
   STAFF_SCHEMA_NAME,
   STAFF_SCHEMA_UID,
   VERSION_SCHEMA_UID,
+  encodeEasData,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import { PairSchemaNotRegisteredError } from '~/errors'
 import {
@@ -113,7 +114,7 @@ async function readSides(left: { uid: Hex; what: string }, right: { uid: Hex; wh
 }
 
 export function encodeInclusionData(fields: { publicationUid: string; postUid: string; versionUid?: string }): Hex {
-  return new SchemaEncoder(INCLUSION_SCHEMA_DEF).encodeData([
+  return encodeEasData(INCLUSION_SCHEMA_DEF, [
     { name: 'publication', value: fields.publicationUid, type: 'bytes32' },
     { name: 'post', value: fields.postUid, type: 'bytes32' },
     { name: 'version', value: fields.versionUid ?? ZERO_BYTES32, type: 'bytes32' },
@@ -121,7 +122,7 @@ export function encodeInclusionData(fields: { publicationUid: string; postUid: s
 }
 
 export function encodeStaffData(fields: { publicationUid: string; identityUid: string }): Hex {
-  return new SchemaEncoder(STAFF_SCHEMA_DEF).encodeData([
+  return encodeEasData(STAFF_SCHEMA_DEF, [
     { name: 'publication', value: fields.publicationUid, type: 'bytes32' },
     { name: 'identity', value: fields.identityUid, type: 'bytes32' },
   ]) as Hex

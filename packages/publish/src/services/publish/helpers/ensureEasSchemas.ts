@@ -1,3 +1,4 @@
+import { seedSchemaUid } from '@seedprotocol/eas'
 import {
   getPublishGraph,
   getPublishModels,
@@ -17,7 +18,6 @@ import type {
   PublishGraphProperty,
   PublishModel,
 } from '@seedprotocol/sdk'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
 import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
 import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
@@ -139,7 +139,7 @@ function requireSchema(
   if (!entry) {
     entry = {
       definition,
-      uid: SchemaRegistry.getSchemaUID(definition, RESOLVER_ADDRESS as `0x${string}`, REVOCABLE),
+      uid: seedSchemaUid(definition),
       name: fields.name,
       label: fields.label,
       modelNames: [],
@@ -278,11 +278,7 @@ async function assertBaseSchemas(): Promise<void> {
   const chainId = getPublishViemChain().id
   if (chainsWithBaseSchemas.has(chainId)) return
 
-  const versionSchemaUid = SchemaRegistry.getSchemaUID(
-    VERSION_SCHEMA_DEF,
-    RESOLVER_ADDRESS as `0x${string}`,
-    REVOCABLE,
-  )
+  const versionSchemaUid = seedSchemaUid(VERSION_SCHEMA_DEF)
   const required: Array<[def: string, uid: string]> = [
     [NAME_SCHEMA_DEF, EAS_SCHEMA_NAME_ATTESTATION_UID],
     [VERSION_SCHEMA_DEF, versionSchemaUid],

@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
-import { INCLUSION_SCHEMA_DEF, INCLUSION_SCHEMA_UID, STAFF_SCHEMA_DEF, STAFF_SCHEMA_UID, VERSION_SCHEMA_UID, seedSchemaUid } from '@seedprotocol/eas'
+import { INCLUSION_SCHEMA_DEF, INCLUSION_SCHEMA_UID, STAFF_SCHEMA_DEF, STAFF_SCHEMA_UID, VERSION_SCHEMA_UID, seedSchemaUid, decodeEasData } from '@seedprotocol/eas'
 import { JsonRpcProvider, Wallet } from 'ethers'
 import { createPublicClient, http, keccak256, parseAbi, parseEther, toHex, type Address } from 'viem'
 import { optimismSepolia } from 'viem/chains'
@@ -39,7 +38,7 @@ const onChain = (uid: string) =>
   client.readContract({ address: EAS, abi: ATTESTATION_ABI, functionName: 'getAttestation', args: [uid as `0x${string}`] })
 const nonce = (wallet: Wallet_) => client.getTransactionCount({ address: wallet.txSender.address as Address })
 const fields = (definition: string, data: `0x${string}`) =>
-  Object.fromEntries(new SchemaEncoder(definition).decodeData(data).map((f) => [f.name, String(f.value.value).toLowerCase()]))
+  Object.fromEntries(decodeEasData(definition, data).map((f) => [f.name, String(f.value).toLowerCase()]))
 
 /** Attests under `schema` from `wallet` and returns the new uid. */
 async function attestRaw(wallet: Wallet_, schema: `0x${string}`, refUID: string, data: `0x${string}`): Promise<`0x${string}`> {

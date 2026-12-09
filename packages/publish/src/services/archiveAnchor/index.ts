@@ -1,4 +1,3 @@
-import { SchemaEncoder, NO_EXPIRATION, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
 import { PATH_MANIFEST_CONTENT_TYPE, buildPathManifest, readBagInfo, verifyArchive, type Bag } from '@seedprotocol/archive'
 import { exportArchive, type ArchiveSeedRef, type ExportableItem } from '@seedprotocol/archive/seed'
 import {
@@ -8,6 +7,9 @@ import {
   VERSION_SCHEMA_UID,
   arweaveTxIdToBytes32,
   getArchiveAnchorsFromEas,
+  encodeEasData,
+  NO_EXPIRATION,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import {
   buildArweaveContentTags,
@@ -165,7 +167,7 @@ export function encodeArchiveAnchorData(anchor: {
   manifestTx: string
   tagmanifestSha256: string
 }): `0x${string}` {
-  return new SchemaEncoder(ARCHIVE_ANCHOR_SCHEMA_DEF).encodeData([
+  return encodeEasData(ARCHIVE_ANCHOR_SCHEMA_DEF, [
     { name: 'covered_until', value: BigInt(anchor.coveredUntil), type: 'uint64' },
     { name: 'manifest_tx', value: arweaveTxIdToBytes32(anchor.manifestTx), type: 'bytes32' },
     { name: 'tagmanifest_sha256', value: `0x${anchor.tagmanifestSha256}`, type: 'bytes32' },

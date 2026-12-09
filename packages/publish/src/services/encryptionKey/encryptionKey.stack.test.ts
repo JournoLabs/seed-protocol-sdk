@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, mock, setSystemTime, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 import {
   buildKeystoreManifest,
   encryptionIdentityFromSecret,
@@ -9,7 +8,7 @@ import {
   signKeyBinding,
   type EncryptionIdentity,
 } from '@seedprotocol/encryption'
-import { BaseEasClient, ENCRYPTION_KEY_SCHEMA_DEF, ENCRYPTION_KEY_SCHEMA_UID, bytes32ToArweaveTxId } from '@seedprotocol/eas'
+import { BaseEasClient, ENCRYPTION_KEY_SCHEMA_DEF, ENCRYPTION_KEY_SCHEMA_UID, bytes32ToArweaveTxId, decodeEasData } from '@seedprotocol/eas'
 import { JsonRpcProvider, Wallet } from 'ethers'
 import { bytesToHex, createPublicClient, http, keccak256, parseAbi, parseEther, toHex, type Address } from 'viem'
 import { optimismSepolia } from 'viem/chains'
@@ -82,7 +81,7 @@ let chain: ReturnType<typeof chainReads>
 
 async function attestationOnChain(uid: string) {
   const attestation = await chain.attestation(uid)
-  const fields = Object.fromEntries(new SchemaEncoder(ENCRYPTION_KEY_SCHEMA_DEF).decodeData(attestation.data).map((f) => [f.name, f.value.value]))
+  const fields = Object.fromEntries(decodeEasData(ENCRYPTION_KEY_SCHEMA_DEF, attestation.data).map((f) => [f.name, f.value]))
   return { attestation, fields }
 }
 

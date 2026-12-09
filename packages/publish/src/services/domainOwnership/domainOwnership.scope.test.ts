@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, mock } from 'bun:test'
 import { decodeFunctionData } from 'viem'
-import { DOMAIN_OWNERSHIP_SCHEMA_DEF } from '@seedprotocol/eas'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
+import { DOMAIN_OWNERSHIP_SCHEMA_DEF, decodeEasData } from '@seedprotocol/eas'
 import { easAbi } from '~/helpers/abi/eas'
 
 const claimer = '0x1111111111111111111111111111111111111111'
@@ -58,8 +57,8 @@ function capturingSender() {
 function attestedFields(data: `0x${string}`): Record<string, unknown> {
   const { args } = decodeFunctionData({ abi: easAbi, data })
   const request = args![0] as { data: { data: `0x${string}` } }
-  const decoded = new SchemaEncoder(DOMAIN_OWNERSHIP_SCHEMA_DEF).decodeData(request.data.data)
-  return Object.fromEntries(decoded.map((f) => [f.name, f.value.value]))
+  const decoded = decodeEasData(DOMAIN_OWNERSHIP_SCHEMA_DEF, request.data.data)
+  return Object.fromEntries(decoded.map((f) => [f.name, f.value]))
 }
 
 describe('domain ownership scope', () => {
@@ -138,7 +137,13 @@ describe('assessDomainOwnershipLive', () => {
       registryFingerprint: fingerprintFromRegistrySnapshot(registry),
       scope: DOMAIN_OWNERSHIP_SCOPE_REGISTRABLE,
     })
-    const decoded = new SchemaEncoder(DOMAIN_OWNERSHIP_SCHEMA_DEF).decodeData(encoded)
+    // The EAS indexer's decodedDataJson nests each value: { name, type, signature, value: { name, type, value } }.
+    const decoded = decodeEasData(DOMAIN_OWNERSHIP_SCHEMA_DEF, encoded).map((f) => ({
+      name: f.name,
+      type: f.type,
+      signature: `${f.type} ${f.name}`,
+      value: { name: f.name, type: f.type, value: f.value },
+    }))
     return { id: UID, expirationTime, decodedDataJson: JSON.stringify(decoded, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)) }
   }
 

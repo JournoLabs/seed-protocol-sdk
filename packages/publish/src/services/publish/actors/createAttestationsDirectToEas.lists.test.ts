@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
+import { encodeEasData, decodeEasData } from '@seedprotocol/eas'
 import { encodeBytes32String } from 'ethers'
 
 /**
@@ -141,17 +141,17 @@ const dataEntry = (data: string): AttestData => ({
 
 const encode = (def: string, type: string, value: unknown) => {
   const [, name] = def.split(' ')
-  return new SchemaEncoder(def).encodeData([{ name: name!, type, value: value as any }])
+  return encodeEasData(def, [{ name: name!, type, value: value as any }])
 }
 const decodeList = (data: string): string[] | string => {
   try {
-    return (new SchemaEncoder(AUTHORS_DEF).decodeData(data)[0]!.value.value as string[]).map((v) => v.toLowerCase())
+    return (decodeEasData(AUTHORS_DEF, data)[0]!.value as string[]).map((v) => v.toLowerCase())
   } catch {
     return `not a bytes32[]: ${data}`
   }
 }
 const decodeOne = (data: string) =>
-  String(new SchemaEncoder(AUTHOR_DEF).decodeData(data)[0]!.value.value).toLowerCase()
+  String(decodeEasData(AUTHOR_DEF, data)[0]!.value).toLowerCase()
 
 const titleAttestation = () => ({
   schema: SCHEMA_TITLE,

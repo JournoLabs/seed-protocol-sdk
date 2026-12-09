@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
-import { CLAIM_ASK_SCHEMA_DEF, CLAIM_SCHEMA_DEF, claimKeyDigest } from '@seedprotocol/eas'
+import { CLAIM_ASK_SCHEMA_DEF, CLAIM_SCHEMA_DEF, claimKeyDigest, decodeEasData } from '@seedprotocol/eas'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { recoverMessageAddress } from 'viem'
 import { claimKeySignature, encodeClaimAskData, encodeClaimData } from './index'
@@ -9,7 +8,7 @@ const uid = (n: number) => `0x${n.toString(16).padStart(64, '0')}`
 const CONTRIBUTOR = '0x' + '2'.repeat(40)
 
 const decoded = (definition: string, data: `0x${string}`) =>
-  Object.fromEntries(new SchemaEncoder(definition).decodeData(data).map((f) => [f.name, String(f.value.value).toLowerCase()]))
+  Object.fromEntries(decodeEasData(definition, data).map((f) => [f.name, String(f.value).toLowerCase()]))
 
 describe('claimKeySignature', () => {
   test('recovers to the Ask key over the claim digest', async () => {

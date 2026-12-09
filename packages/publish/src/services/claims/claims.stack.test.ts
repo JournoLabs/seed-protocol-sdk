@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, setSystemTime, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
-import { CLAIM_ASK_SCHEMA_DEF, CLAIM_ASK_SCHEMA_UID, CLAIM_SCHEMA_DEF, CLAIM_SCHEMA_UID, claimKeyDigest, seedSchemaUid } from '@seedprotocol/eas'
+import { CLAIM_ASK_SCHEMA_DEF, CLAIM_ASK_SCHEMA_UID, CLAIM_SCHEMA_DEF, CLAIM_SCHEMA_UID, claimKeyDigest, seedSchemaUid, decodeEasData } from '@seedprotocol/eas'
 import { JsonRpcProvider, Wallet } from 'ethers'
 import { createPublicClient, http, keccak256, parseAbi, parseEther, recoverMessageAddress, toHex, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
@@ -45,7 +44,7 @@ const onChain = (uid: string) =>
   client.readContract({ address: EAS, abi: ATTESTATION_ABI, functionName: 'getAttestation', args: [uid as `0x${string}`] })
 const nonce = (wallet: Wallet_) => client.getTransactionCount({ address: wallet.txSender.address as Address })
 const fields = (definition: string, data: `0x${string}`) =>
-  Object.fromEntries(new SchemaEncoder(definition).decodeData(data).map((f) => [f.name, String(f.value.value).toLowerCase()]))
+  Object.fromEntries(decodeEasData(definition, data).map((f) => [f.name, String(f.value).toLowerCase()]))
 
 async function seed(wallet: Wallet_): Promise<`0x${string}`> {
   const { transactionHash } = await wallet.txSender.sendTransaction(
