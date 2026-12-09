@@ -48,7 +48,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@seedprotocol/feed": "workspace:*",
     "@seedprotocol/query": "workspace:*",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

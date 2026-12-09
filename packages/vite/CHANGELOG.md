@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** The `vite` peer range is `>=8.3.3`. It was `>=8.0.0`, which admitted Vite versions with published advisories, among them the high-severity GHSA-587h-7wmj-h5pm, GHSA-v2wj-q39q-566r and GHSA-p9ff-h696-f583. Upgrade Vite to 8.3.3 or later.
+
 #### Fixes
 
 - The RDF sidecar check's ids warning appears when any sidecar term is stale and the schema file leaves out ids, and reads "a term is stale". It appeared only when every term was stale.

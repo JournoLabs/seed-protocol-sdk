@@ -277,7 +277,7 @@
         "@modelcontextprotocol/sdk": "1.32.2",
         "@seedprotocol/feed": "workspace:*",
         "@seedprotocol/query": "workspace:*",
-        "zod": "^4.6.5",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@types/node": "^24.10.1",
@@ -304,7 +304,7 @@
         "vitest": "^4.1.11",
       },
       "peerDependencies": {
-        "next": ">=15.5.0",
+        "next": "^15.5.29 || >=16.4.5",
       },
     },
     "packages/publish": {
@@ -410,7 +410,7 @@
       "dependencies": {
         "debug": "^4.4.1",
         "drizzle-orm": "^0.45.4",
-        "lodash-es": "^4.17.22",
+        "lodash-es": "^4.18.1",
         "pluralize": "^8.0.0",
         "rxjs": "^7.8.1",
         "xstate": "^5.28.0",
@@ -451,8 +451,8 @@
         "drizzle-orm": "^0.45.4",
         "graphql-request": "^7.3.5",
         "immer": "^11.0.1",
-        "lodash-es": "^4.17.22",
-        "nanoid": "^5.1.5",
+        "lodash-es": "^4.18.1",
+        "nanoid": "^5.1.16",
         "nanoid-dictionary": "^5.0.0",
         "parse5": "8.0.1",
         "pluralize": "^8.0.0",
@@ -506,7 +506,7 @@
       "peerDependencies": {
         "@zenfs/core": "^2.7.7",
         "@zenfs/dom": "^1.2.14",
-        "vite": ">=8.0.0",
+        "vite": ">=8.3.3",
       },
       "optionalPeers": [
         "@zenfs/core",
