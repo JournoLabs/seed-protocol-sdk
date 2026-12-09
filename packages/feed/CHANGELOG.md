@@ -6,8 +6,14 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
+- Atom feeds write the feed's `<author>` from `author` in the site config. It was never written.
+- Atom `<content>` carries `type="html"`. Without it, readers showed the item's HTML as text.
 - `itemMarkdown` writes the authors of the first of `authors`, `Authors`, `author`, `Author` that has a name. An empty `authors: []` hid a populated `author`.
 - `llmsTxt` also percent-encodes newlines, other control characters and `<` and `>` in link URLs. They broke the link line.
+
+#### Other
+
+- feedsmith 3.1 (from 2.9). It takes fast-xml-parser 5.12, which clears the fast-xml-parser advisories.
 
 ## 0.8.4 (2026-12-05)
 

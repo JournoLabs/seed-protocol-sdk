@@ -60,8 +60,7 @@ import pluralize from 'pluralize';
 import type { FeedFormat, FeedItem, TransformOptions, FeedConfig, ImageMetadata } from './types';
 
 export type { TransformOptions } from './types';
-import { generateAtomFeed, generateJsonFeed } from 'feedsmith';
-import type { Atom, Json } from 'feedsmith/types';
+import { generateAtomFeed, generateJsonFeed, type AtomFeed, type JsonFeed } from 'feedsmith';
 import { generateRssXml } from './rss/generateRssXml';
 import { CacheManager } from './cache/CacheManager';
 import { loadCacheConfig } from './cache/config';
@@ -531,6 +530,15 @@ function atomDate(value: unknown): Date | undefined {
   return date && Number.isFinite(date.getTime()) ? date : undefined
 }
 
+/** An Atom text construct from a string; feedsmith drops a bare string. A construct passes through. */
+function atomText(value: unknown, type?: 'html'): { value: string; type?: string } | undefined {
+  if (typeof value === 'string') return value ? { value, ...(type && { type }) } : undefined
+  if (value && typeof value === 'object' && typeof (value as { value?: unknown }).value === 'string') {
+    return value as { value: string; type?: string }
+  }
+  return undefined
+}
+
 export const createFeed = (
   items: FeedItem[],
   schemaName: string,
@@ -597,16 +605,16 @@ export const createFeed = (
       }
       const atomFeed = {
         id: feedUrl,
-        title: feedTitle,
+        title: { value: feedTitle },
         updated: now,
         links: atomLinks,
-        subtitle: siteConfig.description,
-        rights: siteConfig.copyright,
-        author: siteConfig.author ? {
+        subtitle: atomText(siteConfig.description),
+        rights: atomText(siteConfig.copyright),
+        authors: siteConfig.author ? [{
           name: siteConfig.author.name,
           email: siteConfig.author.email,
           uri: siteConfig.author.link,
-        } : undefined,
+        }] : undefined,
         entries: transformedItems.map((item) => {
           // Atom entries require: id, title, updated, links
           const entry: Record<string, unknown> = {
@@ -617,9 +625,13 @@ export const createFeed = (
             links: item.links ?? (item.link ? [{ href: item.link }] : []),
             // The same identifier as RSS's guid (D26)
             id: item.guid || item.id || item.link,
+            title: atomText(item.title),
+            rights: atomText(item.rights),
+            // Item content is HTML, as in RSS's content:encoded and JSON Feed's content_html
+            content: atomText(item.content, 'html'),
+            summary: atomText(item.summary),
           }
-          if (item.content) entry.content = item.content
-          if (item.description) entry.summary = item.description
+          if (item.description) entry.summary = atomText(item.description)
           
           // Add image as enclosure link if available
           if (item._imageMetadata && item._hasImage) {
@@ -633,17 +645,15 @@ export const createFeed = (
             })
             
             // Enhance content with image if not already present
-            const entryContent = entry.content as string | { value?: string; includes(url: string): boolean } | undefined
-            if (imageMeta.url && entryContent && !entryContent.includes(imageMeta.url)) {
+            const entryContent = entry.content as { value: string; type?: string } | undefined
+            if (imageMeta.url && entryContent && !entryContent.value.includes(imageMeta.url)) {
               const imageHtml = `<img src="${imageMeta.url}" alt="${item.title || ''}"${imageMeta.width ? ` width="${imageMeta.width}"` : ''}${imageMeta.height ? ` height="${imageMeta.height}"` : ''} />`
-              entry.content = typeof entryContent === 'string'
-                ? `${imageHtml}\n${entryContent}`
-                : { type: 'html', value: `${imageHtml}\n${entryContent.value || entryContent}` }
+              entry.content = { ...entryContent, value: `${imageHtml}\n${entryContent.value}` }
             }
           }
           
           // Dynamic properties pass through unchecked; id, title and updated are always set
-          return entry as unknown as Atom.Entry<Date>
+          return entry as unknown as AtomFeed.Entry<Date>
         }),
       }
       return Promise.resolve(generateAtomFeed(atomFeed) as string)
@@ -699,7 +709,7 @@ export const createFeed = (
           }
           
           // Dynamic properties pass through unchecked; id is always set
-          return jsonItem as unknown as Json.Item<Date>
+          return jsonItem as unknown as JsonFeed.Item<Date>
         }),
       }
       const jsonResult = generateJsonFeed(jsonFeed)
