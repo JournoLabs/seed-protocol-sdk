@@ -59,7 +59,7 @@
     "drizzle-orm": "^0.45.4",
     "ethers": "^6.14.0",
     "permissionless": "^0.5.2",
-    "rdapper": "^0.13.0",
+    "rdapper": "^0.18.0",
     "viem": "^2.46.2",
     "xstate": "^5.28.0"
   },
