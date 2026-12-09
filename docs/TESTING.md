@@ -76,16 +76,18 @@ To fix a blocked request, mock it at the network boundary: stub `fetch`, configu
 
 ### Arweave tests
 
-`ArweaveClient.arlocal.test.ts` and `integration/ArweaveFlows.test.ts` run the real Node Arweave
-client against a local Arweave node ([arlocal](https://github.com/textury/arlocal), started on a
-free port by `__tests__/test-utils/arlocal.ts`), so it makes HTTP requests the way it would against
-a gateway and needs no network. arlocal 1.1.66 has no `/raw/<id>` route, so the fixture puts a small
-server in front of it that answers `/raw/<id>` from `/<id>`.
+`ArweaveClient.local.test.ts` and `integration/ArweaveFlows.test.ts` run the real Node Arweave
+client against an in-process Arweave gateway (`__tests__/test-utils/localArweave.ts`, a `node:http`
+server on a free port), so it makes HTTP requests the way it would against a public gateway and
+needs no network. The gateway verifies signatures on `POST /tx` and serves the routes the client
+reads: data at `/<id>` and `/raw/<id>`, chunks, prices, anchors and GraphQL. The file's header
+lists them. A route the client starts using needs adding there.
 
-Use `startLocalArweave()` from that file in other tests that need an Arweave node, and
+Use `startLocalArweave()` from that file in other tests that need an Arweave gateway, and
 `pinArweaveClientTo(node)` to pin reads to it with `ARWEAVE_READ_GATEWAYS`. `postTransaction` signs,
-posts and mines a transaction so it is readable at once (`{ mine: false }` leaves it unmined), and
-`failRawRead(id, status)` makes `/raw/<id>` answer with a gateway error.
+posts and mines a transaction; it is readable once posted, and mining gives it a block in GraphQL
+(`{ mine: false }` leaves it without one). `failRawRead(id, status)` makes `/raw/<id>` answer with a
+gateway error.
 
 ### Account-abstraction stack tests
 
