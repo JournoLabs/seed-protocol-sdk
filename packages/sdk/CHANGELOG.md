@@ -12,10 +12,12 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
+- A Boolean property whose stored value isn't `true`, `false`, `1` or `0` fails publish validation with the code `publish_invalid_boolean`, naming the property. It attested `true` ([ADR 0041](../../docs/adr/0041-attestation-data-is-encoded-by-seedprotocol-eas.md)).
 - The publish attempt reads and writes (`findOpenPublishAttempts`, `countRecordedPublishParts`, `findPublishAttemptsByNonceKey`, `findRecordedPublishParts`, `findRecordedPublishAttempts`, `claimPublishAttempt`, `updatePublishAttempt`) and `recordPublishRequests` reject with "<function>: the database is not ready" when called before the SDK is configured. They rejected with "Db not configured. Call BaseDb.configure() during platform init."
 
 #### Other
 
+- `getPublishPayload` encodes attestation data with `encodeEasData` from `@seedprotocol/eas` instead of eas-sdk's `SchemaEncoder`. The bytes are the same; encode error messages in publish validation errors are worded differently.
 - `UploadedPropertyOptions` and `ResolvedBlob` are exported as types from the package entry.
 
 ## 0.8.4 (2026-12-05)

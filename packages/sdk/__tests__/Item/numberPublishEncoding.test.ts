@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { and, eq } from 'drizzle-orm'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 import { Item } from '@/Item/Item'
 import { Model } from '@/Model/Model'
 import { importJsonSchema } from '@/imports/json'
@@ -10,7 +9,7 @@ import { createNewItem } from '@/db/write/createNewItem'
 import { metadata } from '@/seedSchema/MetadataSchema'
 import { waitForEntityReady } from '@/helpers/entity/entityLifecycle'
 import { PublishValidationFailedError } from '@/db/read/getPublishPayload'
-import { getEasSchemaUidForSchemaDefinition } from '@seedprotocol/eas'
+import { decodeEasData, getEasSchemaUidForSchemaDefinition } from '@seedprotocol/eas'
 import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import {
@@ -86,8 +85,8 @@ testDescribe('Number publish encoding (ADR 0010)', () => {
 
     const att = await wordCountAttestation(item)
     expect(att).toBeDefined()
-    const [field] = new SchemaEncoder('string word_count').decodeData(att.data[0].data)
-    expect(field!.value.value).toBe(expected)
+    const [field] = decodeEasData('string word_count', att.data[0].data)
+    expect(field!.value).toBe(expected)
   }, 60000)
 
   it('a stored value that is not a number fails with publish_invalid_number', async () => {

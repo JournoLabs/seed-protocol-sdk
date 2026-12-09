@@ -102,7 +102,7 @@ testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
 
   /** What getPublishPayload attests for a local Date, as the indexer would return it. */
   const publishedDateValue = async (): Promise<{ type: 'BigNumber'; hex: string }> => {
-    const { SchemaEncoder } = await import('@ethereum-attestation-service/eas-sdk')
+    const { decodeEasData } = await import('@seedprotocol/eas')
     const { Item } = await import('@/Item/Item')
     const { waitForEntityReady } = await import('@/helpers/entity/entityLifecycle')
     const { WAIT_TIMEOUT_MS } = await import('../../test-utils/timeouts')
@@ -112,8 +112,8 @@ testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
     await helpers.waitForPropertyInstances(created)
     const payload: any[] = await created.getPublishPayload([])
     const att = payload.flatMap((p) => p.listOfAttestations ?? []).find((a: any) => a._propertyName === 'publishedAt')
-    const [field] = new SchemaEncoder('uint256 published_at').decodeData(att.data[0].data)
-    return { type: 'BigNumber', hex: '0x' + (field!.value.value as bigint).toString(16) }
+    const [field] = decodeEasData('uint256 published_at', att.data[0].data)
+    return { type: 'BigNumber', hex: '0x' + (field!.value as bigint).toString(16) }
   }
 
   beforeAll(async () => {

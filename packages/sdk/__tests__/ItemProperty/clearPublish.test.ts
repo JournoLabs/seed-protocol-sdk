@@ -11,7 +11,7 @@ import { getPublishPendingDiff } from '@/db/read/getPublishPendingDiff'
 import { summarizePublishWork } from '@/db/read/summarizePublishWork'
 import { getPendingRetractions } from '@/db/read/getPropertyClear'
 import { PublishValidationFailedError } from '@/db/read/publishErrors'
-import { loadEasSdk } from '@/helpers/easSdk'
+import { decodeEasData } from '@seedprotocol/eas'
 import type { Item as ItemClass } from '@/Item/Item'
 import type { IItemProperty } from '@/interfaces'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
@@ -35,11 +35,10 @@ const propertyOf = (item: ItemClass<any>, name: string) =>
 async function attested(item: ItemClass<any>, publishMode: PublishMode = 'patch') {
   const payloads = await getPublishPayload(item, [], { publishMode })
   const own = payloads.find((p) => p.localId === item.seedLocalId)
-  const { SchemaEncoder } = await loadEasSdk()
   return (own?.listOfAttestations ?? []).map((a: any) => {
     let value: unknown
     try {
-      value = new SchemaEncoder('string value').decodeData(a.data[0].data)[0]?.value?.value
+      value = decodeEasData('string value', a.data[0].data)[0]?.value
     } catch {
       value = undefined
     }
