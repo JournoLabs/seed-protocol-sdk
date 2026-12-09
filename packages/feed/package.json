@@ -47,7 +47,7 @@
     "image-size": "^2.1.0",
     "pluralize": "^8.0.0",
     "rss-parser": "^3.13.0",
-    "turndown": "7.2.0",
+    "turndown": "7.2.5",
     "xmlbuilder2": "^4.0.3"
   },
   "devDependencies": {

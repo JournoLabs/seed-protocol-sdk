@@ -14,6 +14,7 @@ All notable changes to this package are documented in this file.
 #### Other
 
 - feedsmith 3.1 (from 2.9). It takes fast-xml-parser 5.12, which clears the fast-xml-parser advisories.
+- turndown 7.2.5 (from 7.2.0), still pinned exactly. 7.2.1 fixes the indentation of content inside ordered list items in `htmlToMarkdown` output, and 7.2.2 replaces the regular-expression trim.
 
 ## 0.8.4 (2026-12-05)
 
