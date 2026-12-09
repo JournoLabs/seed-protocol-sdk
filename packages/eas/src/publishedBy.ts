@@ -4,7 +4,7 @@ import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
 import { GET_SEEDS } from './queries.js'
 import { PUBLISHED_BY_SCHEMA_DEF, PUBLISHED_BY_SCHEMA_NAME } from './publishedByHelpers.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 import { seedSchemaUid } from './seedSchemaUid.js'
 
 export type GetPublishedByFromEasParams = {

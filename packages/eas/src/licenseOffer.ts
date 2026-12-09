@@ -4,7 +4,7 @@ import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { normalizeBytes32Hex } from './easUid.js'
 import { indexerUid } from './indexerUid.js'
 import { GET_PROPERTIES } from './queries.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 
 /** A license offer as EAS reports it (ADR 0039). Fields for paid offers are not read yet. */
 export type LicenseOffer = {

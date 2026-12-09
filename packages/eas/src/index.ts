@@ -40,4 +40,4 @@ export type {
   Attestation,
   Schema as EASSchema,
   SchemaWhereInput,
-} from './graphql/gql/graphql.js'
+} from './graphql/gql/schema.js'

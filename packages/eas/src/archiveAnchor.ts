@@ -5,7 +5,7 @@ import { decodeEasNumber } from './easValues.js'
 import { GET_PROPERTIES } from './queries.js'
 import { withExcludeRevokedFilter } from './easRevokedFilter.js'
 import { normalizeBytes32Hex } from './easUid.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 
 /** A bag anchor as EAS reports it (ADR 0029). */
 export type ArchiveAnchor = {

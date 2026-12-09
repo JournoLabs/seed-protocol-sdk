@@ -1,4 +1,4 @@
-import type { Attestation } from '../graphql/gql/graphql.js'
+import type { Attestation } from '../graphql/gql/schema.js'
 import type { GraphQLClient } from 'graphql-request'
 import type { IEasClient } from './IEasClient.js'
 import { markEasClientOwner } from '../moduleOwner.js'

@@ -17,6 +17,13 @@ const config: CodegenConfig = {
       config: { useTypeImports: true },
       plugins: [],
     },
+    // The client preset emits only the types its operations use (since client-preset 7). The
+    // package exports schema types (Attestation, Schema, SchemaWhereInput), so they come from the
+    // typescript plugin, configured to match the types client-preset 5 emitted.
+    'src/graphql/gql/schema.ts': {
+      config: { useTypeImports: true, inputMaybeValue: 'T | null | undefined' },
+      plugins: ['typescript'],
+    },
     '../../graphql.schema.json': {
       plugins: ['introspection'],
     },

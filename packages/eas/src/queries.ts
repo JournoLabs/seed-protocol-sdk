@@ -1,6 +1,6 @@
 import { graphql } from './graphql/gql/index.js'
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core'
-import type { Attestation, Schema as EASSchema } from './graphql/gql/graphql.js'
+import type { Attestation, Schema as EASSchema } from './graphql/gql/schema.js'
 
 export const GET_SCHEMAS = graphql(/* GraphQL */ `
   query GetSchemas($where: SchemaWhereInput!) {
