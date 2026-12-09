@@ -35,6 +35,7 @@ const rpcError = (id: number, message: string, code = -32500) =>
 
 const chainAndBundler = Bun.serve({
   port: 0,
+  hostname: '127.0.0.1',
   async fetch(req) {
     const { id, method, params } = (await req.json()) as { id: number; method: string; params: unknown[] }
     const ok = (result: unknown) => Response.json({ jsonrpc: '2.0', id, result })
@@ -89,6 +90,7 @@ const chainAndBundler = Bun.serve({
 
 const paymasterServer = Bun.serve({
   port: 0,
+  hostname: '127.0.0.1',
   async fetch(req) {
     const { id } = (await req.json()) as { id: number }
     paymasterCalls++
@@ -239,7 +241,7 @@ describe('createPermissionlessTxSender when the sponsor declines', () => {
   })
 
   test('unreachable paymaster never falls back', async () => {
-    const down = Bun.serve({ port: 0, fetch: () => new Response('') })
+    const down = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('') })
     const downUrl = `http://127.0.0.1:${down.port}`
     down.stop(true)
     let asked = 0
@@ -256,7 +258,7 @@ describe('createPermissionlessTxSender when the sponsor declines', () => {
   })
 
   test('a paymaster answering 5xx is unreachable, not a decline', async () => {
-    const broken = Bun.serve({ port: 0, fetch: () => new Response('bad gateway', { status: 502 }) })
+    const broken = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('bad gateway', { status: 502 }) })
     try {
       let asked = 0
       const sender = await createPermissionlessTxSender({
@@ -280,6 +282,7 @@ describe('createPermissionlessTxSender when the sponsor declines', () => {
   ])('%s is unreachable, not a decline', async (_name, status, code) => {
     const broken = Bun.serve({
       port: 0,
+      hostname: '127.0.0.1',
       async fetch(req) {
         const { id } = (await req.json()) as { id: number }
         return Response.json({ jsonrpc: '2.0', id, error: { code, message: 'down' } }, { status })

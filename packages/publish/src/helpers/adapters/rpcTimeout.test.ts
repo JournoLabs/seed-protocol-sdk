@@ -20,6 +20,7 @@ let rpcHits = 0
 beforeAll(() => {
   rpc = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       rpcHits++
       const body = (await req.json()) as { id: number }
@@ -36,6 +37,7 @@ beforeAll(() => {
   })
   bundler = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const body = (await req.json()) as { id: number; method: string }
       const result = body.method === 'eth_supportedEntryPoints' ? [entryPoint08Address] : '0x1'

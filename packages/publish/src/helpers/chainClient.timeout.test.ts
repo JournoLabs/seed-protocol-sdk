@@ -9,6 +9,7 @@ let server: ReturnType<typeof Bun.serve>
 beforeAll(() => {
   server = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const body = (await req.json()) as { id: number }
       await Bun.sleep(DELAY_MS)

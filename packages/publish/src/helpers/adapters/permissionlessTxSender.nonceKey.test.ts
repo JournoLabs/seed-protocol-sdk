@@ -47,6 +47,7 @@ const answers: Record<string, (params: unknown[]) => unknown> = {
 
 const server = Bun.serve({
   port: 0,
+  hostname: '127.0.0.1',
   async fetch(req) {
     const body = (await req.json()) as { id: number; method: string; params: unknown[] }
     const answer = answers[body.method]

@@ -33,14 +33,14 @@ const { PublishServiceUnreachableError } = await import('../../errors')
 const { attemptStatusAfterFailedSend } = await import('../../services/publish/actors/sendAttested')
 const { fromThirdwebAccount } = await import('./thirdwebAccount')
 
-const answering = Bun.serve({ port: 0, fetch: () => Response.json({ jsonrpc: '2.0', id: 1, result: '0xaa37dc' }) })
+const answering = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ jsonrpc: '2.0', id: 1, result: '0xaa37dc' }) })
 const answeringUrl = `http://127.0.0.1:${answering.port}`
 afterAll(() => {
   answering.stop(true)
 })
 
 function deadUrl(): string {
-  const server = Bun.serve({ port: 0, fetch: () => new Response('') })
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('') })
   const url = `http://127.0.0.1:${server.port}`
   server.stop(true)
   return url
