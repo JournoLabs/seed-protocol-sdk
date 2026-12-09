@@ -4,6 +4,7 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+- New `encodeEasData(definition, fields)` and `decodeEasData(definition, data)`: ABI encoding of attestation data, byte-for-byte what eas-sdk 2.10.0's `SchemaEncoder` writes, without viem or ethers ([ADR 0041](../../docs/adr/0041-attestation-data-is-encoded-by-seedprotocol-eas.md)). `bool` fields take only `true` or `false`, strings with an unpaired surrogate are refused, and tuples, nested or fixed-size arrays and `ipfsHash` throw `UnsupportedEasTypeError`. Also `parseEasSchema`, `NO_EXPIRATION`, and the `AttestationRequest` and `AttestationRequestData` types.
 - Claims of stand-in identities: `CLAIM_ASK_SCHEMA_DEF`, `CLAIM_ASK_SCHEMA_UID`, `CLAIM_ASK_SCHEMA_NAME` (`seedprotocol.claimAsk`, `address key`) and `CLAIM_SCHEMA_DEF`, `CLAIM_SCHEMA_UID`, `CLAIM_SCHEMA_NAME` (`seedprotocol.claim`, `bytes32 identity,bytes key_signature`). Revocable, zero resolver; the UIDs are the same on every chain. New `decodeClaimAsk` and `decodeClaim`, which return null for data that isn't the schema's.
 - New `claimKeyDigest({ askUid, identityUid, attester })`: keccak256 of the packed Ask uid, identity uid and Claim attester, which the Ask's key signs as an EIP-191 personal message.
 - New `getAttestationsFromEas({ schemaUids, refUIDs?, attesters?, ids? })`: attestations of those schemas matching any of the lists, revoked ones included, newest first.
