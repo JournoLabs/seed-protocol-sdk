@@ -18,6 +18,7 @@ All notable changes to this package are documented in this file.
 
 - `UploadedPropertyOptions` and `ResolvedBlob` are exported as types from the package entry.
 - `lodash-es` is `^4.18.1` and `nanoid` is `^5.1.16`, so installs get the fixes for GHSA-r5fr-rjxr-66jc and GHSA-xxjr-mmjv-4gpg (lodash-es) and GHSA-xwg4-73v4-xw9w, GHSA-28wg-ghj8-5hjv and GHSA-2v37-7h3g-55p8 (nanoid). They were `^4.17.22` and `^5.1.5`.
+- parse5 8.1.1 (from 8.0.1), still pinned exactly. 8.1.1 fixes crashes and quadratic parse times on hostile HTML. Html attribute rewriting splices the original bytes and never re-serializes, so sealed Html stays byte-identical; tags written without whitespace between attributes (`<a href="x"title="y">`) now parse as two attributes, as browsers do.
 
 ## 0.8.4 (2026-12-05)
 
