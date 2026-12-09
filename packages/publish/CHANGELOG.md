@@ -25,6 +25,10 @@ All notable changes to this project will be documented in this file.
 - The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) checks one part's gas, including the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate; it left the authorization out.
 - `estimateArchiveAnchorCost` returns `ArchiveAnchorCostEstimate` with `arweave` required, since an anchor is always priced on Arweave. Callers no longer get TS18048 reading `estimate.arweave.usd`.
 
+#### Other
+
+- permissionless 0.5 (from 0.4) for the EIP-7702 and managed-account senders. It brings its own `ox` 1.x as a dependency instead of an optional peer.
+
 ## 0.8.4 (2026-12-05)
 
 #### Breaking
