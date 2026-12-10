@@ -269,3 +269,26 @@ The `-W` is needed because `pr-tests.yml` also has a job named `test`. act runs 
 own runner image rather than GitHub's, and has no repository secrets. On Apple Silicon it runs
 arm64 unless given `--container-architecture linux/amd64`, which emulates x64 and is much slower
 than the runner. `ci:local --docker` avoids these differences for the test step, so prefer it.
+
+## Dependency advisories
+
+`scripts/check-audit.js` runs `bun audit` and fails on a high or critical advisory that
+`scripts/audit-baseline.json` doesn't list, printing the advisory and the dependency paths that
+bring the package in. It also fails when a baseline entry is no longer reported, so the baseline
+shrinks when an upgrade or removal clears an advisory. Moderate and low advisories aren't checked.
+GitHub's dependency graph doesn't read `bun.lock`, so Dependabot alerts miss nearly everything
+installed here.
+
+`.github/workflows/audit.yml` runs the check on pull requests, on pushes to main that change a
+`package.json` or `bun.lock`, and daily, because an advisory can be published with no change to
+the repo. It isn't part of `bun run test` or the Release workflow: `bun audit` queries the npm
+registry, so a newly published advisory would otherwise fail a landing or hold up a publish that
+didn't touch dependencies. Run it after changing dependencies:
+
+```bash
+node scripts/check-audit.js
+```
+
+`--update` rewrites the baseline to every high and critical advisory reported now, which drops
+stale entries and accepts new ones. Read the check's output first, and give the reason for
+accepting an advisory in the commit message.
