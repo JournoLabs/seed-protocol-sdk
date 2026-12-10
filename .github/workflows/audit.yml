@@ -1,0 +1,45 @@
+# Fails on a high or critical advisory that scripts/audit-baseline.json doesn't accept.
+# GitHub's dependency graph doesn't read bun.lock, so Dependabot alerts miss what this finds.
+# The schedule catches advisories published while the lockfile hasn't changed. Separate from
+# release.yml so an advisory never holds up a publish. See docs/TESTING.md.
+
+name: Audit
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - bun.lock
+      - '**/package.json'
+      - scripts/check-audit.js
+      - scripts/audit-baseline.json
+      - .github/workflows/audit.yml
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: bun audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # Same Bun as release.yml: the lockfile format is tied to the Bun version.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      # bun audit reads bun.lock and needs no install
+      - run: node scripts/check-audit.js

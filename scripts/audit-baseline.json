@@ -1,0 +1,36 @@
+{
+  "@opentelemetry/propagator-jaeger": [
+    "GHSA-45rx-2jwx-cxfr"
+  ],
+  "decode-uri-component": [
+    "GHSA-qr28-fpjm-wq7f"
+  ],
+  "fastify": [
+    "GHSA-667r-xxjv-c9mm",
+    "GHSA-9q9j-q6p8-xq58",
+    "GHSA-hwr6-493r-vm6h",
+    "GHSA-jx2c-rxcm-jvmq",
+    "GHSA-p68q-wchp-6fh7"
+  ],
+  "find-my-way": [
+    "GHSA-c96f-x56v-gq3h"
+  ],
+  "js-yaml": [
+    "GHSA-2883-xcg3-v3hh",
+    "GHSA-52cp-r559-cp3m",
+    "GHSA-5p4m-2wfm-xmqj"
+  ],
+  "toml": [
+    "GHSA-4qx8-w7c3-pj3p",
+    "GHSA-9j65-hcg3-gc64",
+    "GHSA-9qmh-m7c6-f92p",
+    "GHSA-h895-cgqg-jf52"
+  ],
+  "ws": [
+    "GHSA-37g9-w4hg-h9qr",
+    "GHSA-96hv-2xvq-fx4p"
+  ],
+  "zod": [
+    "GHSA-mrhx-c7xc-m3w5"
+  ]
+}
