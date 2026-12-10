@@ -1,4 +1,4 @@
-import { hexToBytes } from '@noble/hashes/utils'
+import { hexToBytes } from '@noble/hashes/utils.js'
 import { checksumAddresses } from './utils.js'
 import { CLAIM_ASK_SCHEMA_UID, CLAIM_SCHEMA_UID } from './constants.js'
 import { keccak256Hex } from './keccak.js'

@@ -23,8 +23,8 @@ vi.mock('@/helpers/FileManager/BaseFileManager', () => ({
 
 import { FileDownloader, FileDownloadWorkerError } from '@/browser/workers/FileDownloader'
 import { getContentSha256 } from '@/helpers/arweaveContentTags'
-import { sha3_256 } from '@noble/hashes/sha3'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha3_256 } from '@noble/hashes/sha3.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 
 /** Stand-in for a dedicated Worker: the test drives its handlers directly. */
 class FakeWorker {

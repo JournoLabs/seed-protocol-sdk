@@ -1,6 +1,6 @@
-import { sha256 } from '@noble/hashes/sha256'
-import { sha3_256 } from '@noble/hashes/sha3'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { sha3_256 } from '@noble/hashes/sha3.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 import type { TransactionTag } from '@seedprotocol/arweave'
 
 /**

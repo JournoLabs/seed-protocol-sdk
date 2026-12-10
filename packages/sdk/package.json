@@ -61,7 +61,7 @@
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
-    "@noble/hashes": "^1.8.0",
+    "@noble/hashes": "^2.5.0",
     "@seedprotocol/arweave": "workspace:*",
     "@seedprotocol/eas": "workspace:*",
     "@seedprotocol/query": "workspace:*",

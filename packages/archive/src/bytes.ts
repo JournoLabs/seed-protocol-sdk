@@ -1,5 +1,5 @@
-import { sha256, sha512 } from '@noble/hashes/sha2'
-import { bytesToHex } from '@noble/hashes/utils'
+import { sha256, sha512 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
 
 /** Checksum algorithms every bag carries a manifest for, in the order the manifests are written. */
 export const BAG_ALGORITHMS = ['sha256', 'sha512'] as const
