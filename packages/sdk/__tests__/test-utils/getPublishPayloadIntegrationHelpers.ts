@@ -14,11 +14,10 @@ import type { Item as ItemClass } from '@/Item/Item'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { eq, and } from 'drizzle-orm'
 import { models as modelsTable, modelUids, metadata, seeds, versions, modelSchemas, schemas as schemasTable } from '@/seedSchema'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
 import { INTERNAL_DATA_TYPES, SEED_PROTOCOL_SCHEMA_NAME } from '@/helpers/constants'
 import { normalizeDataType } from '@/helpers/property'
 import { listRelationEasPropertyName } from '@/helpers/metadataPropertyNames'
-import { easName, setSchemaUidForSchemaDefinition } from '@seedprotocol/eas'
+import { easName, seedSchemaUid, setSchemaUidForSchemaDefinition } from '@seedprotocol/eas'
 import { waitForIdle, type HasService, waitForModelIdle } from './waitForIdle'
 import seedProtocolSchema from '@/seedSchema/SEEDPROTOCOL_Seed_Protocol_v1.json'
 
@@ -164,7 +163,6 @@ export async function ensureModelUidsForGetPublishPayloadTest(
  * would give, so nothing waits on the EAS indexer or depends on what it holds.
  */
 export async function ensurePropertySchemaUidsForGetPublishPayloadTest(schema: SchemaFileFormat): Promise<void> {
-  const zeroAddress = '0x0000000000000000000000000000000000000000' as `0x${string}`
   const texts = new Set<string>()
   const models = [...Object.values(schema.models ?? {}), ...Object.values(seedProtocolSchema.models)]
   for (const model of models) {
@@ -179,7 +177,7 @@ export async function ensurePropertySchemaUidsForGetPublishPayloadTest(schema: S
     }
   }
   for (const text of texts) {
-    setSchemaUidForSchemaDefinition({ text, schemaUid: SchemaRegistry.getSchemaUID(text, zeroAddress, true) })
+    setSchemaUidForSchemaDefinition({ text, schemaUid: seedSchemaUid(text) })
   }
 }
 

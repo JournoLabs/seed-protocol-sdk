@@ -1,9 +1,10 @@
-import { SchemaEncoder, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
 import {
   LICENSE_OFFER_SCHEMA_DEF,
   LICENSE_OFFER_SCHEMA_NAME,
   LICENSE_OFFER_SCHEMA_UID,
   arweaveTxIdToBytes32,
+  encodeEasData,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import { InvalidLicenseOfferError } from '~/errors'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
@@ -70,7 +71,7 @@ export function parseLicenseOffer(offer: unknown): LicenseOfferInput {
 
 /** Encodes a free offer: every field after `legal_tx` is zero. */
 export function encodeLicenseOfferData(offer: LicenseOfferInput): `0x${string}` {
-  return new SchemaEncoder(LICENSE_OFFER_SCHEMA_DEF).encodeData([
+  return encodeEasData(LICENSE_OFFER_SCHEMA_DEF, [
     { name: 'terms_hash', value: offer.termsHash, type: 'bytes32' },
     { name: 'spdx', value: offer.spdx, type: 'string' },
     { name: 'legal_tx', value: offer.legalTxId ? arweaveTxIdToBytes32(offer.legalTxId) : ZERO_BYTES32, type: 'bytes32' },

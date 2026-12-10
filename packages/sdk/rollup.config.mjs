@@ -238,7 +238,6 @@ const config = [
         'react',
         'react-dom',
         'fsevents',
-        'hardhat',
         'mocha',
       ].includes(id) || id.startsWith('drizzle-orm/') || id.startsWith('@zenfs/')
     },

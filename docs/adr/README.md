@@ -50,6 +50,7 @@ Public docs in `docs/` describe how things work for users and contributors.
 | [0038](0038-an-open-tab-takes-over-a-closed-tabs-publish.md) | An open tab takes over a closed tab's publish | Accepted |
 | [0039](0039-license-offers-in-force-by-content-time.md) | A license offer is an attestation on a Version, in force by content time | Accepted |
 | [0040](0040-eoas-publish-through-a-seed-eip7702-delegate.md) | EOAs publish with multiPublish through a Seed EIP-7702 delegate | Accepted |
+| [0041](0041-attestation-data-is-encoded-by-seedprotocol-eas.md) | Attestation data is encoded by @seedprotocol/eas | Proposed |
 
 ## Writing one
 

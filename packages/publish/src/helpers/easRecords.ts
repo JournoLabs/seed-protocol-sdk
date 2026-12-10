@@ -1,4 +1,4 @@
-import { SchemaEncoder, NO_EXPIRATION, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
+import { decodeEasData, NO_EXPIRATION, ZERO_BYTES32 } from '@seedprotocol/eas'
 import { getPublishConfig } from '~/config'
 import { easAbi } from '~/helpers/abi/eas'
 import { getPublishPublicClient, waitForPublishReceipt } from '~/helpers/chainClient'
@@ -56,7 +56,7 @@ export async function readLive(uid: Hex, what: string): Promise<OnChainAttestati
 /** Decoded fields by name, values as lowercase strings. */
 export function decodeFields(definition: string, data: Hex): Record<string, string> {
   return Object.fromEntries(
-    new SchemaEncoder(definition).decodeData(data).map((f) => [f.name, String(f.value.value).toLowerCase()]),
+    decodeEasData(definition, data).map((f) => [f.name, String(f.value).toLowerCase()]),
   )
 }
 

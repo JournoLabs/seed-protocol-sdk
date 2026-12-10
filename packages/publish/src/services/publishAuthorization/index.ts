@@ -8,9 +8,10 @@ import {
   getPublishAuthorizationFromEas,
   type PublishAuthorizationAssessResult,
   type PublishAuthorizationDecoded,
+  encodeEasData,
+  seedSchemaUid,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
-import { SchemaEncoder, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
 import { prepareEasAttest, prepareEasMultiRevoke } from '~/helpers/easDirect'
 import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
 import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
@@ -66,11 +67,7 @@ function assertAddress(label: string, addr: string): `0x${string}` {
 
 /** Deterministic on-chain schema UID for {@link PUBLISH_AUTHORIZATION_SCHEMA_DEF}. */
 export function getPublishAuthorizationSchemaUid(): `0x${string}` {
-  return SchemaRegistry.getSchemaUID(
-    PUBLISH_AUTHORIZATION_SCHEMA_DEF,
-    RESOLVER_ADDRESS as `0x${string}`,
-    REVOCABLE,
-  ) as `0x${string}`
+  return seedSchemaUid(PUBLISH_AUTHORIZATION_SCHEMA_DEF)
 }
 
 /**
@@ -111,8 +108,7 @@ export function encodePublishAuthorizationAttestationData(params: {
   expiresAt: number
   permissionsHash: string
 }): `0x${string}` {
-  const schemaEncoder = new SchemaEncoder(PUBLISH_AUTHORIZATION_SCHEMA_DEF)
-  const encodedData = schemaEncoder.encodeData([
+  const encodedData = encodeEasData(PUBLISH_AUTHORIZATION_SCHEMA_DEF, [
     { name: 'identity', value: params.identity as `0x${string}`, type: 'address' },
     { name: 'sessionKey', value: params.sessionKey as `0x${string}`, type: 'address' },
     { name: 'app', value: params.app as `0x${string}`, type: 'address' },

@@ -1,6 +1,6 @@
+import { ZERO_ADDRESS } from '@seedprotocol/eas'
 import { fromPromise } from 'xstate'
 import type { PublishMachineContext } from '../../../types'
-import { ZERO_ADDRESS } from '@ethereum-attestation-service/eas-sdk'
 import {
   resolvePublishPayloadValues,
   type IItem,

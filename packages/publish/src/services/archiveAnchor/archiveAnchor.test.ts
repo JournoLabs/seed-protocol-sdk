@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
 import { createBag, parsePathManifest, verifyArchive, type Bag } from '@seedprotocol/archive'
 import * as verifyEntry from '@seedprotocol/archive/verify'
-import { ARCHIVE_ANCHOR_SCHEMA_DEF, ARCHIVE_ANCHOR_SCHEMA_UID, VERSION_SCHEMA_UID, arweaveTxIdToBytes32 } from '@seedprotocol/eas'
+import { ARCHIVE_ANCHOR_SCHEMA_DEF, ARCHIVE_ANCHOR_SCHEMA_UID, VERSION_SCHEMA_UID, arweaveTxIdToBytes32, decodeEasData } from '@seedprotocol/eas'
 
 const ATTESTER = '0x00000000000000000000000000000000000000aa'
 const uid = (byte: string) => `0x${byte.repeat(32)}`
@@ -142,7 +141,7 @@ const REF = { seedUid: SEED, modelName: 'Post' }
 const options = { signDataItems } as never
 const tagValue = (u: (typeof uploads)[number], name: string) => u.tags.find((t) => t.name === name)?.value
 const decode = (data: string) =>
-  Object.fromEntries(new SchemaEncoder(ARCHIVE_ANCHOR_SCHEMA_DEF).decodeData(data).map((f) => [f.name, f.value.value]))
+  Object.fromEntries(decodeEasData(ARCHIVE_ANCHOR_SCHEMA_DEF, data).map((f) => [f.name, f.value]))
 
 beforeEach(() => {
   Object.assign(state, { exportError: undefined, asOf: AS_OF, anchors: [], schema: true, strategy: 'multiPublish', attester: ATTESTER, unreadable: new Set(), sendError: undefined, failSign: undefined })

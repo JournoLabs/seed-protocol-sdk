@@ -1,8 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { encodeAbiParameters, encodeEventTopics, zeroAddress } from 'viem'
 import { easAbi } from '../../../helpers/abi/eas'
-import { LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_UID } from '@seedprotocol/eas'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
+import { LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_UID, decodeEasData } from '@seedprotocol/eas'
 
 /**
  * createAttestations with a license offer (ADR 0039): the offer goes in the root request of the
@@ -250,9 +249,9 @@ describe('createAttestations: a license offer', () => {
     expect(post.listOfAttestations.map((a: any) => a.schema)).toEqual([SCHEMA_POST_TITLE, LICENSE_OFFER_SCHEMA_UID])
     const offer = post.listOfAttestations[1].data[0]
     expect(offer.refUID).toBe(ZERO)
-    const fields = new SchemaEncoder(LICENSE_OFFER_SCHEMA_DEF).decodeData(offer.data)
-    expect(fields.find((f) => f.name === 'terms_hash')?.value.value).toBe(TERMS)
-    expect(fields.find((f) => f.name === 'spdx')?.value.value).toBe('CC-BY-4.0')
+    const fields = decodeEasData(LICENSE_OFFER_SCHEMA_DEF, offer.data)
+    expect(fields.find((f) => f.name === 'terms_hash')?.value).toBe(TERMS)
+    expect(fields.find((f) => f.name === 'spdx')?.value).toBe('CC-BY-4.0')
 
     const postPairs = applyPropertyAttestationUidsFromPublish.mock.calls
       .map(([a]) => a as any)

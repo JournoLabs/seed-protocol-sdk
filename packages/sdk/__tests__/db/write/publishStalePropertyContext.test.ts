@@ -5,7 +5,7 @@
  * (`_metadataLocalId`), and recording updates that row.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { SchemaEncoder } from '@ethereum-attestation-service/eas-sdk'
+import { decodeEasData } from '@seedprotocol/eas'
 import { and, eq } from 'drizzle-orm'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { metadata } from '@/seedSchema'
@@ -32,7 +32,7 @@ const publishTitle = async (item: any) => {
   const payload = await getPublishPayload(item, [])
   const att = payload[0]!.listOfAttestations.find((a: any) => a._propertyName === 'title') as any
   expect(att).toBeDefined()
-  const [field] = new SchemaEncoder('string title').decodeData(att.data[0].data)
+  const [field] = decodeEasData('string title', att.data[0].data)
   await applyPropertyAttestationUidsFromPublish({
     seedLocalId: item.seedLocalId,
     attestationCreatedAtMs: Date.now(),
@@ -46,7 +46,7 @@ const publishTitle = async (item: any) => {
     ],
   })
   const holder = (await titleRows(item.seedLocalId)).find((r) => r.uid === NEW_UID)
-  return { attested: field!.value.value, att, holder }
+  return { attested: field!.value, att, holder }
 }
 
 describe.sequential('publish records the uid on the row it attested', () => {

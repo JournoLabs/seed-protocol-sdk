@@ -3,6 +3,9 @@ export const ZERO_BYTES = '0x'
 export const ZERO_BYTES32 =
   '0x0000000000000000000000000000000000000000000000000000000000000000'
 
+/** `expirationTime` of an attestation that never expires. */
+export const NO_EXPIRATION = 0n
+
 /**
  * @deprecated Evaluated once at import and ignores SDK / publish chain config. Use `getEasEndpoint()`.
  */

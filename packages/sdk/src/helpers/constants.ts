@@ -1,5 +1,5 @@
-import type { AttestationRequestData } from '@ethereum-attestation-service/eas-sdk'
-import { VERSION_SCHEMA_DEF, VERSION_SCHEMA_UID } from '@seedprotocol/eas'
+import { VERSION_SCHEMA_DEF, VERSION_SCHEMA_UID, ZERO_ADDRESS, ZERO_BYTES, ZERO_BYTES32 } from '@seedprotocol/eas'
+import type { AttestationRequestData } from '@seedprotocol/eas'
 
 // Top-level re-export (not mid-file import + export): Rollup with
 // external `@seedprotocol/arweave` otherwise emits a side-effect-only import
@@ -17,10 +17,7 @@ export {
   isKnownArweaveGatewayHostname,
 } from '@seedprotocol/arweave'
 
-// Define zero constants ourselves since they're not exported from eas-sdk in newer versions
-export const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
-export const ZERO_BYTES = '0x'
-export const ZERO_BYTES32 = '0x0000000000000000000000000000000000000000000000000000000000000000'
+export { ZERO_ADDRESS, ZERO_BYTES, ZERO_BYTES32 }
 
 
 export const INTERNAL_DATA_TYPES = {

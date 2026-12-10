@@ -29,6 +29,8 @@ Each concept has one home. Use it; don't add a parallel one.
   the Arweave content read transform and the download worker. "Draft" means local and unattested.
 - **License terms, catalog and deeds:** `@seedprotocol/licensing` (`packages/licensing`, ADR 0034),
   which never imports the SDK. Licensing adds no `license` property to models.
+- **Attestation data:** `encodeEasData`, `decodeEasData` and `seedSchemaUid` in `@seedprotocol/eas`
+  (`packages/eas/src/easData.ts`, ADR 0041). Don't add eas-sdk back: it installs hardhat at runtime.
 - **Archive bags:** `exportArchive` (`packages/archive/src/seed/exportArchive.ts`, ADR 0031). Archive
   builds on the SDK, never the reverse; `@seedprotocol/archive/verify` stays free of the SDK.
 

@@ -1,6 +1,7 @@
 import {
   decodeEasNumber,
   easName,
+  encodeEasData,
   getEasSchemaUidForSchemaDefinition,
   getSchemaUidForSchemaDefinitionFromCache,
 } from '@seedprotocol/eas'
@@ -11,11 +12,7 @@ import {
   VERSION_SCHEMA_UID,
   ZERO_BYTES32,
 } from '@/helpers/constants'
-import type {
-  AttestationRequest,
-  AttestationRequestData,
-} from '@ethereum-attestation-service/eas-sdk'
-import { loadEasSdk } from '@/helpers/easSdk'
+import type { AttestationRequest, AttestationRequestData } from '@seedprotocol/eas'
 import { getEasSchemaUidForModel } from './getSchemaUidForModel'
 import { emptyEasValue, getPropertyClear } from '@/db/read/getPropertyClear'
 import { isStorageSeedRef } from '@/helpers/relationSeedRef'
@@ -228,8 +225,8 @@ function checkRequiredRef(node: PublishGraphNode, property: PublishGraphProperty
 }
 
 /** A Boolean row value as stored ("true"/"false", "1"/"0"). */
-const booleanFromRow = (value: string): boolean | string =>
-  value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : value
+const booleanFromRow = (value: string): boolean | undefined =>
+  value === 'true' || value === '1' ? true : value === 'false' || value === '0' ? false : undefined
 
 /**
  * Whether publishing `property` of `node` with an empty value attests a removal. 0 and false are
@@ -353,7 +350,19 @@ async function attestProperty(
       addValidationError(ctx, `Invalid value for property: ${key}. Expected an array of bytes32, got ${value}.`, key)
       return undefined
     }
-    if (easDataType === 'bool' && typeof value === 'string') value = booleanFromRow(value.trim())
+    if (easDataType === 'bool' && typeof value === 'string') {
+      const bool = booleanFromRow(value.trim())
+      if (typeof bool !== 'boolean') {
+        addValidationError(
+          ctx,
+          `Invalid value for property: ${key}. Expected true or false, got ${JSON.stringify(value)}.`,
+          key,
+          'publish_invalid_boolean',
+        )
+        return undefined
+      }
+      value = bool
+    }
 
     // Validate against property validation rules (enum, pattern, minLength, maxLength) before encoding
     if (definition.validation) {
@@ -409,10 +418,7 @@ async function attestProperty(
 
   let encodedData: string
   try {
-    const { SchemaEncoder } = await loadEasSdk()
-    encodedData = new SchemaEncoder(schemaDef).encodeData([
-      { name: propertyNameForSchema, type: easDataType, value: value as any },
-    ]) as string
+    encodedData = encodeEasData(schemaDef, [{ name: propertyNameForSchema, type: easDataType, value }])
   } catch (encodeErr) {
     addValidationError(
       ctx,
@@ -713,7 +719,7 @@ function orderPayloadByDependencies(payload: MultiPublishPayload): MultiPublishP
   return result
 }
 
-/** Normalize attestation UID to 32-byte hex for SchemaEncoder bytes32 fields. */
+/** Normalize attestation UID to 32-byte hex for bytes32 fields. */
 function padUidForBytes32Schema(uid: string): string {
   const t = uid.trim()
   if (!t.startsWith('0x')) return uid
@@ -735,7 +741,6 @@ export const resolvePublishPayloadValues = async (
     return multiPayload
   }
 
-  const { SchemaEncoder } = await loadEasSdk()
   const result: MultiPublishPayload = []
 
   for (const payload of multiPayload) {
@@ -778,8 +783,7 @@ export const resolvePublishPayloadValues = async (
           })
           continue
         }
-        const dataEncoder = new SchemaEncoder(entry._schemaDef)
-        const encodedData = dataEncoder.encodeData([
+        const encodedData = encodeEasData(entry._schemaDef, [
           {
             name: fieldName,
             type: 'bytes32[]',
@@ -808,8 +812,7 @@ export const resolvePublishPayloadValues = async (
           entry._propertyNameForSchema ?? easName(entry._propertyName as string)
         const valueForEncode =
           easType === 'bytes32' ? padUidForBytes32Schema(resolvedUid) : resolvedUid
-        const dataEncoder = new SchemaEncoder(entry._schemaDef)
-        const encodedData = dataEncoder.encodeData([
+        const encodedData = encodeEasData(entry._schemaDef, [
           {
             name: fieldName,
             type: easType,

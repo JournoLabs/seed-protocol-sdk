@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { SchemaRegistry } from '@ethereum-attestation-service/eas-sdk'
-import { BaseEasClient, easName } from '@seedprotocol/eas'
+import { BaseEasClient, easName, seedSchemaUid } from '@seedprotocol/eas'
 import { Item, generateId, importJsonSchema } from '@seedprotocol/sdk'
 import {
   setupTestEnvironment,
@@ -21,7 +20,7 @@ import { setConfigRef, type PublishConfig } from '~/config'
 const RESOLVER = '0x0000000000000000000000000000000000000000' as const
 const MANAGED = '0x1111111111111111111111111111111111111111' as const
 const SESSION = '0x2222222222222222222222222222222222222222' as const
-const schemaUidOf = (definition: string) => SchemaRegistry.getSchemaUID(definition, RESOLVER, true).toLowerCase()
+const schemaUidOf = (definition: string) => seedSchemaUid(definition).toLowerCase()
 
 const onChain = new Set([schemaUidOf('bytes32 schemaId,string name'), schemaUidOf('bytes32 version')])
 const sent: unknown[] = []

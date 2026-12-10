@@ -27,9 +27,7 @@
     "node": "^20.19.0 || >=22.12.0 <=24"
   },
   "files": [
-    "dist",
-    "src/node/easLodashRegister.js",
-    "src/node/easLodashHook.js"
+    "dist"
   ],
   "scripts": {
     "build": "bun run build:dev",
@@ -62,7 +60,6 @@
     }
   },
   "dependencies": {
-    "@ethereum-attestation-service/eas-sdk": "^2.9.0",
     "@libsql/client": "^0.15.15",
     "@noble/hashes": "^1.8.0",
     "@seedprotocol/arweave": "workspace:*",
@@ -141,7 +138,6 @@
         "default": "./dist/vite.cjs"
       }
     },
-    "./node-eas-lodash": "./src/node/easLodashRegister.js",
     "./package.json": "./package.json"
   },
   "imports": {

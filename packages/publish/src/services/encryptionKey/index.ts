@@ -1,4 +1,3 @@
-import { SchemaEncoder, NO_EXPIRATION, ZERO_BYTES32 } from '@ethereum-attestation-service/eas-sdk'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import {
   ENCRYPTION_KEY_SCHEMA_DEF,
@@ -7,6 +6,9 @@ import {
   arweaveTxIdToBytes32,
   getEncryptionKeysFromEas,
   type EncryptionKeyRegistration,
+  encodeEasData,
+  NO_EXPIRATION,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import { buildArweaveContentTags, getContentSha256, type PublishUploadData } from '@seedprotocol/sdk'
 import { bytesToHex, concatBytes, hexToBytes, numberToHex, sha256 } from 'viem'
@@ -149,7 +151,7 @@ export function encodeEncryptionKeyData(
     keystoreTx: string
   },
 ): `0x${string}` {
-  return new SchemaEncoder(ENCRYPTION_KEY_SCHEMA_DEF).encodeData([
+  return encodeEasData(ENCRYPTION_KEY_SCHEMA_DEF, [
     { name: 'key_id', value: input.keyId, type: 'bytes32' },
     { name: 'suite', value: SUITE, type: 'string' },
     { name: 'recipient_key', value: bytesToHex(input.recipientKey), type: 'bytes' },
