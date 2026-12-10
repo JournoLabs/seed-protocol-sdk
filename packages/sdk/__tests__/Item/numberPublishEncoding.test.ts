@@ -40,7 +40,7 @@ const schema = {
   migrations: [],
 } as SchemaFileFormat
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('Number publish encoding (ADR 0010)', () => {
   beforeAll(async () => {

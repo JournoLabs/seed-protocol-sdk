@@ -6,7 +6,7 @@ import {
   createItemWithBasicPropertiesOnly,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 /**
  * Item.create and Item.find hand every caller the same cached instance. unload used to stop it for

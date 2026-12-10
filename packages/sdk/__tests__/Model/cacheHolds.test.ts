@@ -14,7 +14,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * The models here are created at runtime, so no schema holds them.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Model Cache Holds'
 
 function schemaFile(): SchemaFileFormat {

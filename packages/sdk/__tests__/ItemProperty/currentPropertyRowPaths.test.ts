@@ -19,7 +19,7 @@ import {
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 /**
  * Every reader of "the row that holds this property's value" goes through currentPropertyRow

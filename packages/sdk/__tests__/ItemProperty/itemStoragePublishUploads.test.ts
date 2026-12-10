@@ -20,7 +20,7 @@ import { decodeCompositeUpload } from '@/helpers/compositeUpload'
  * metadata live query, and in the browser a publish can run before it fires.
  * Runs in both the NodeJS and browser projects.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema itemStoragePublishUploads'
 

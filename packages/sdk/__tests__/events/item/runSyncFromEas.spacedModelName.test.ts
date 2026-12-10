@@ -60,7 +60,7 @@ const MODEL_NAME = 'Spaced Sync Post'
 const MODEL_TYPE = 'spaced_sync_post'
 const STORAGE_SCHEMA_UID = uid('8c')
 
-describe.sequential('runSyncFromEas: model names with spaces', () => {
+describe('runSyncFromEas: model names with spaces', () => {
   const seed = uid('81')
   const version = uid('82')
   const txId = uid('83')

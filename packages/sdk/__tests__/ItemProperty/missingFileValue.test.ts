@@ -15,7 +15,7 @@ import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegra
  * `valueStatus: 'missing'`, and resolves once the file is saved.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 const SCHEMA_NAME = 'Test Schema Missing File Value'
 
 const schemaFile = () => ({

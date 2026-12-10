@@ -29,7 +29,7 @@ import { waitForIdle } from '../../test-utils/waitForIdle'
  * - contract (multiPublish receipt): every request's property uids, then the related seed uids;
  * - direct-to-EAS: each request's property uids as it is sent, the related seed uids at the end.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema publishRecordsResolvedRefs'
 const PUBLISHER = '0x' + '5c'.repeat(20)

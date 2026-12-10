@@ -20,7 +20,7 @@ import { cleanupTestSchemaData } from '../test-utils/cleanupTestDb'
  * the evicted schema back in the caches, built from rows about to be deleted; a re-created model then
  * wrote itself again and failed (or re-inserted its row) once the rows were gone.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema Eviction In Flight'
 

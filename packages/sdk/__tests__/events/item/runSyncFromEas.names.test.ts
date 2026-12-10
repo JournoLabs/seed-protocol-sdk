@@ -75,7 +75,7 @@ const oldPage = uid('4d')
 const oldPageVersion = uid('4e')
 const oldAuthor = uid('4f')
 
-describe.sequential('runSyncFromEas: names (ADR 0008)', () => {
+describe('runSyncFromEas: names (ADR 0008)', () => {
   const attestation = (
     id: string,
     refUID: string,

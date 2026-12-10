@@ -6,7 +6,7 @@ import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Regression: a ModelProperty looked up its schema name with this.modelId, which is never assigned, so
 // it always fell back to reading and parsing every schema file in the working dir. Importing a schema

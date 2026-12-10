@@ -14,7 +14,7 @@ import {
   SETUP_HOOK_TIMEOUT_MS,
 } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? describe.sequential : describe
+const testDescribe = describe
 
 const OWNED = '0xabc0000000000000000000000000000000000001'
 const OWNED_CHECKSUM = '0xAbC0000000000000000000000000000000000001'

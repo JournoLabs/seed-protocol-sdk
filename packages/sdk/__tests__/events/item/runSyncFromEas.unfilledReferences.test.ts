@@ -62,7 +62,7 @@ const author = uid('7d')
 const tags = uid('7e')
 const person = uid('7f')
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('runSyncFromEas: unfilled references', () => {
   const attestation = (

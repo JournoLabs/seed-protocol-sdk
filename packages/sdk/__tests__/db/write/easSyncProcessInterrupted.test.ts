@@ -10,7 +10,7 @@ import {
 } from '@/db/write/easSyncProcess'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('failInterruptedEasSyncProcessRows', () => {
   beforeAll(async () => {

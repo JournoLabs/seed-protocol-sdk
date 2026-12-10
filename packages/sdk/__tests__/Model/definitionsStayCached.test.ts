@@ -15,7 +15,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * had a hold stays cached anyway, so these tests set their own.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_A = 'Def Cached Schema A'
 const SCHEMA_B = 'Def Cached Schema B'
 const GRACE_MS = 50

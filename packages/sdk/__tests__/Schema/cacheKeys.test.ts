@@ -10,7 +10,7 @@ import { waitUntilOrThrow } from '../test-utils/waitUntil'
  * instance created again after an eviction never got its id key, so lookups by id missed it.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('Schema cache keys', () => {
   beforeAll(async () => {

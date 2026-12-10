@@ -5,7 +5,7 @@ import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { cleanupTestSchemaData } from '../test-utils/cleanupTestDb'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // ModelProperty.getById looks ids up in an index instead of scanning the instance cache. The index
 // has to follow ids that change and instances that leave the cache.

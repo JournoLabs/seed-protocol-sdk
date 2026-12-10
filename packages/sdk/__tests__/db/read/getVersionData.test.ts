@@ -5,7 +5,7 @@ import { getVersionData } from '@/db/read/getVersionData'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../test-utils/client-init'
 
 /** `seedLocalId` selects versions by the seed they belong to (versions.seed_local_id). */
-describe.sequential('getVersionData seedLocalId filter', () => {
+describe('getVersionData seedLocalId filter', () => {
   beforeAll(async () => {
     await setupTestEnvironment({
       testFileUrl: import.meta.url,

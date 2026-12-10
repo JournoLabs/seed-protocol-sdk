@@ -56,7 +56,7 @@ function publicationSchema(): SchemaFileFormat {
 }
 
 const testDescribe =
-  typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+  typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('List-of-relation EAS name', () => {
   let staffUid: string

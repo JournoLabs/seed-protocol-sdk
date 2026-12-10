@@ -21,7 +21,7 @@ const OWNER_NEW = uid('a1')
 const OTHER_SEED = uid('b1')
 const OWNER_OLD_NO_RAW = uid('c1')
 
-describe.sequential('local query source attesters filter', () => {
+describe('local query source attesters filter', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     const db = BaseDb.getAppDb()

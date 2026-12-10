@@ -59,7 +59,7 @@ const AUTHOR = `author${suffix}`
 const NAME = `name${suffix}`
 const BIO = `bio${suffix}`
 
-describe.sequential('ensureEasSchemasForItem with an automation session key', () => {
+describe('ensureEasSchemasForItem with an automation session key', () => {
   const restore: Array<() => void> = []
 
   beforeAll(async () => {

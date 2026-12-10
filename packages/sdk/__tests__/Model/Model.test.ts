@@ -49,10 +49,7 @@ async function findImportedModel(modelName: string, schemaName: string): Promise
 }
 
 // This test should run in both browser and Node.js environments
-// Use sequential execution to avoid database locking issues in Node.js
-const testDescribe = typeof window === 'undefined' 
-  ? (describe.sequential || describe)
-  : describe
+const testDescribe = describe
 
 testDescribe('Model Integration Tests', () => {
   beforeAll(async () => {

@@ -14,10 +14,7 @@ let pathModule: any
 let __dirname: string
 
 // This test should only run in Node.js environment (file system operations)
-// Use sequential execution to avoid database locking issues
-const testDescribe = typeof window === 'undefined' 
-  ? (describe.sequential || describe)
-  : describe
+const testDescribe = describe
 
 testDescribe('Schema ID Generation Integration Tests', () => {
   const isNodeEnv = typeof window === 'undefined'

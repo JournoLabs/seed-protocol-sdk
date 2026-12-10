@@ -17,7 +17,7 @@ import { recordPublishRequests } from '@/db/write/recordPublishRequests'
 import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const attempt = (seedLocalIds: string[], publishRunId = 'run'): NewPublishAttempt => ({
   id: generateId(),

@@ -15,7 +15,7 @@ const ZERO_UPPER = '0X' + '0'.repeat(64)
  * legacy 'NULL' sentinel and blank uids through, metadata let an upper-case or padded zero uid through.
  * They now use `isPlaceholderUid` from @seedprotocol/eas.
  */
-describe.sequential('revoke target uids skip every placeholder form', () => {
+describe('revoke target uids skip every placeholder form', () => {
   beforeAll(async () => {
     await setupTestEnvironment({
       testFileUrl: import.meta.url,

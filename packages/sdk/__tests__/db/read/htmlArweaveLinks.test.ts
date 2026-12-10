@@ -14,7 +14,7 @@ import { waitForIdle } from '../../test-utils/waitForIdle'
  * ADR 0025: an Html value shows its Arweave links on this reader's gateways, the stored file keeps
  * them as written, and publish uploads them on the public gateway.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema htmlArweaveLinks'
 const TX = 'linkTx'.padEnd(43, 'q')

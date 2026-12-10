@@ -20,7 +20,7 @@ import { waitForIdle } from '../test-utils/waitForIdle'
  * conflict is recorded (ADR 0019).
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Outbox Conflicts'
 const MODEL = 'ConflictPost'
 

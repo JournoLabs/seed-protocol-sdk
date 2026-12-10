@@ -21,7 +21,7 @@ import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegra
  * applied yet, for plain values in item lists and for Html and ItemStorage values after a reload.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Outbox Pending Overlay'
 const MODEL = 'OverlayPost'
 

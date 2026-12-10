@@ -11,7 +11,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * files can bring each version under its own id. The row's schemaFileId must stay the id of the
  * version it holds: it used to keep v1's id after taking v2's version and data.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const add = (name: string, version: number, schemaFileId: string) => {
   const now = Date.now()

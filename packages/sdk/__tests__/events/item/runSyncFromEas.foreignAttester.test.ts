@@ -61,7 +61,7 @@ const otherAttester = '0x9999999999999999999999999999999999999999'
 const uid = (byte: string) => '0x' + byte.repeat(32)
 const PROPERTY_SCHEMA_UID = uid('5c')
 
-describe.sequential("runSyncFromEas: another account's attestations", () => {
+describe("runSyncFromEas: another account's attestations", () => {
   let modelName = ''
 
   const attestation = (

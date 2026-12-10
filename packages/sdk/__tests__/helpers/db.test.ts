@@ -5,7 +5,7 @@ import { eq } from 'drizzle-orm'
 import { getOwnedAddressesFromDb } from '@/helpers/db'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('getOwnedAddressesFromDb', () => {
   beforeAll(async () => {

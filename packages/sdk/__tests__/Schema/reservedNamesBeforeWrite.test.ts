@@ -20,7 +20,7 @@ import { waitForSchemaIdle, waitForModelPropertyIdle } from '../test-utils/waitF
  * either shape.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 function schemaFile(name: string): SchemaFileFormat {
   const now = new Date().toISOString()

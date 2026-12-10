@@ -16,7 +16,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * take a hold: one it never releases keeps the item running after its real holders unload it.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Item Cache Holds'
 const PUBLISHER = '0x' + 'a'.repeat(40)
 

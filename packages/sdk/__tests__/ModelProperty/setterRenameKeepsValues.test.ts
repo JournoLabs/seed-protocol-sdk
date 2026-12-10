@@ -7,7 +7,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 import { waitForItemIdle, waitForModelPropertyIdle, waitForModelSettled } from '../test-utils/waitForIdle'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 const SCHEMA_ID = 'setter-rename-schema'
 const SCHEMA_NAME = 'Setter Rename Keeps Values'

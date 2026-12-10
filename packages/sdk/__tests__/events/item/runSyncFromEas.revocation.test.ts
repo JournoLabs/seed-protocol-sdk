@@ -139,7 +139,7 @@ const EDITOR_SCHEMA_UID = uid('5e')
  */
 let OTHER_MODEL_SCHEMA_UID = ''
 
-describe.sequential('runSyncFromEas: revocations', () => {
+describe('runSyncFromEas: revocations', () => {
   let modelName = ''
 
   const attestation = (
@@ -282,7 +282,7 @@ describe.sequential('runSyncFromEas: revocations', () => {
     expect((await seedRow(seed))?.revokedAt).toBe(1_700_000_907)
   })
 
-  describe.sequential('seeds.attestation_raw', () => {
+  describe('seeds.attestation_raw', () => {
     const quotedSeed = (id: string, decodedDataJson: string): FakeAttestation => ({
       ...attestation(id, uid('00'), fakeEas.modelSchema!.id, 1_500),
       decodedDataJson,
@@ -593,7 +593,7 @@ describe.sequential('runSyncFromEas: revocations', () => {
 
   // ADR 0021: the newest row wins, revoked or not. On a live seed a revoked newest row is a
   // retraction (no value), and an earlier version's value doesn't show through it.
-  describe.sequential('readers take the newest row, revoked or not', () => {
+  describe('readers take the newest row, revoked or not', () => {
     const seed = uid('71')
     const oldVersion = uid('72')
     const newVersion = uid('73')
@@ -681,7 +681,7 @@ describe.sequential('runSyncFromEas: revocations', () => {
     })
   })
 
-  describe.sequential('property revocations reach stored metadata', () => {
+  describe('property revocations reach stored metadata', () => {
     const seed = uid('91')
     const version = uid('92')
     const olderTitle = uid('93')

@@ -23,7 +23,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * Later writes are shorter than earlier ones, so a write that left the old tail in place (as
  * @zenfs/dom's WebAccessFS.write did in the browser) would show in the file's content.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema itemStorageWriteLock'
 const MODEL = 'LockPost'

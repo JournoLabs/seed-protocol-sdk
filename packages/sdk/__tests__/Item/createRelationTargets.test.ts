@@ -11,7 +11,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * Item.create checks its initial Relation values like an assignment does (batch 12): a local seed id
  * that doesn't exist is refused instead of stored.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Create Relation Targets'
 
 function schemaFile(): SchemaFileFormat {

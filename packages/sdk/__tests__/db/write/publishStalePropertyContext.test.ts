@@ -49,7 +49,7 @@ const publishTitle = async (item: any) => {
   return { attested: field!.value, att, holder }
 }
 
-describe.sequential('publish records the uid on the row it attested', () => {
+describe('publish records the uid on the row it attested', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     await createGetPublishPayloadTestSchema()

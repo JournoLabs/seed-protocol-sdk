@@ -10,7 +10,7 @@ import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Regression: Schema.destroy (and cleanupTestSchemaData) evicted the schema's models, which stops their
 // actors but can't cancel a writeModelToDb that's already running, then deleted the rows under it. The write

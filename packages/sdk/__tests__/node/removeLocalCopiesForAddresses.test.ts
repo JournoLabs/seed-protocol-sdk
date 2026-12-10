@@ -21,7 +21,7 @@ import {
 const ADDR_A = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const ADDR_B = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 
-describe.sequential('removeLocalCopiesForAddresses', () => {
+describe('removeLocalCopiesForAddresses', () => {
   let emitSpy: ReturnType<typeof vi.spyOn>
 
   beforeAll(async () => {

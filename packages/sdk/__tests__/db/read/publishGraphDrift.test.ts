@@ -25,7 +25,7 @@ import { embeddedImageBytes, embeddedImageDataUri } from '../../test-utils/embed
  * Drift between the publish passes that each walked the draft graph by their own rules (audit
  * G18-2, G18-3, G18-6). They all read one row-based graph now (db/read/publishGraph.ts).
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema publishGraphDrift'
 

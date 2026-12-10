@@ -10,7 +10,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * Drizzle queries on the `tx` it gets, and they commit together or not at all.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const KEY_PREFIX = 'tx-test-'
 
 testDescribe('BaseDb.transaction', () => {

@@ -77,7 +77,7 @@ const prop = {
   tagFuzzy: uid('8e'),
 }
 
-describe.sequential('runSyncFromEas: nameMatch levels (ADR 0009)', () => {
+describe('runSyncFromEas: nameMatch levels (ADR 0009)', () => {
   const attestation = (
     id: string,
     refUID: string,

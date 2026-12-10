@@ -7,7 +7,7 @@ import { Schema } from '@/Schema/Schema'
 import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Regression: Model/ModelProperty start async work when they're created (schema-name and
 // isEdited DB lookups, write retry timers, a delayed refreshProperties). Evicting them with their

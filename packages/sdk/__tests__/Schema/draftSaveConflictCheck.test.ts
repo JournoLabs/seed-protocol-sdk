@@ -7,7 +7,7 @@ import { schemas as schemasTable } from '@/seedSchema/SchemaSchema'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 const SCHEMA_FILE_ID = 'draft-save-conflict-schema'
 const SCHEMA_NAME = 'Draft Save Conflict Schema'

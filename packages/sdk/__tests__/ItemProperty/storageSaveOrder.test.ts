@@ -16,7 +16,7 @@ import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegra
  * whichever save finishes its work first (ADR 0019: assignment-order tickets, then the outbox).
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Storage Save Order'
 const ROUNDS = 5
 

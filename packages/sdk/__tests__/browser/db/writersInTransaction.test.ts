@@ -17,7 +17,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * transaction, so a missed one shows here as a timeout.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Writers In Transaction'
 const MODEL = 'TxPost'
 const IN_TRANSACTION_TIMEOUT_MS = 5000

@@ -16,7 +16,7 @@ import { waitForItemIdle } from '../test-utils/waitForIdle'
  * so these deletes used to fail there; destroy() swallowed the error and resolved.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Destroy With Values'
 
 function schemaFile(): SchemaFileFormat {

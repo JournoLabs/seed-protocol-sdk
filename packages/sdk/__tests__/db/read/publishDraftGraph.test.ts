@@ -30,7 +30,7 @@ import { WAIT_TIMEOUT_MS } from '../../test-utils/timeouts'
 /** Model drafts of the graph, in the order the walk finishes them. */
 const draftsOf = (graph: PublishGraph) => graph.nodes.filter((n) => n.kind === 'draft').map((n) => n.seedLocalId)
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema publishDraftGraph'
 

@@ -14,7 +14,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * `private: true` on a model defined in code (ADR 0033). It used to be dropped when the model
  * created its properties, so the value published in the clear.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Code Defined Private'
 
 const PDF = new TextEncoder().encode('%PDF-1.4\n1 0 obj << >> endobj\n')

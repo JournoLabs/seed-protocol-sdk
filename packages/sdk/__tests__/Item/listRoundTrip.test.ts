@@ -6,7 +6,7 @@ import { waitForItemIdle } from '../test-utils/waitForIdle'
 
 /** A List of Relation reads back as an array, on the created item and after a reload. */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('List of Relation round trip', () => {
   beforeAll(async () => {

@@ -11,7 +11,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * The first items of a process had no ItemProperty instances yet (Item's lazy Model import hadn't
  * resolved), so the assignment became a plain field on the item and was lost once they loaded.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Assign Before Load'
 
 function schemaFile(): SchemaFileFormat {

@@ -21,7 +21,7 @@ import {
 // Sync inserts a batch of versions with one created_at, so every head-version reader must break
 // the tie the same way: COALESCE(attestation_created_at, created_at) DESC, local_id DESC.
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema getPublishPayload'
 const uid = (prefix: string, n: number) => '0x' + (prefix + n.toString(16)).padEnd(64, 'e')

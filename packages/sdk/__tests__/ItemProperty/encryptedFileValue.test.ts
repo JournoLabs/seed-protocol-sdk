@@ -14,7 +14,7 @@ import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegra
  * keeps it in encrypted/<txId>. Without a key the property reads as `valueStatus: 'encrypted'`, not
  * missing; once the app registers a decryptor and opens kept envelopes, it reads the plaintext.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 const SCHEMA_NAME = 'Test Schema Encrypted File Value'
 const TX = 'EncryptedHtmlTx' + 'x'.repeat(27) + 'A'
 

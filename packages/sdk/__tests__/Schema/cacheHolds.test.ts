@@ -15,7 +15,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * no one else holds stops with it.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('Schema cache holds', () => {
   beforeAll(async () => {

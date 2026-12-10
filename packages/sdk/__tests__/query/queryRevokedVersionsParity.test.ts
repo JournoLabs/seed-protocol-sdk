@@ -174,7 +174,7 @@ const getOne = async (ds: QueryDataSource, seedUid: string) => {
   return seed ? summarize(ds, [seed]) : []
 }
 
-describe.sequential('local and remote query sources: seeds with revoked versions', () => {
+describe('local and remote query sources: seeds with revoked versions', () => {
   const local = createLocalQueryDataSource()
   const remote = createRemoteQueryDataSource()
   let previousEasImpl: unknown

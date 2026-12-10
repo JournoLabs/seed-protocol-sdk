@@ -21,7 +21,7 @@ import { ClientManagerState } from '@/client/constants'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
 const testDescribe = typeof window === 'undefined'
-  ? (describe.sequential || describe)
+  ? describe
   : describe.skip
 
 const SCHEMA_NAME = 'SchemaFileInitTest'

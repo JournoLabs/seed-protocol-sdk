@@ -11,7 +11,7 @@ import { waitForItemIdle } from '../test-utils/waitForIdle'
  * be dropped when the Model created its ModelProperty instances.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Code Defined Validation'
 
 testDescribe('validation on code-defined properties', () => {

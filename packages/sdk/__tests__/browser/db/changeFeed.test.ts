@@ -57,7 +57,7 @@ const insertSeed = async (uid?: string) => {
 const touchSeed = (localId: string) =>
   db().update(seeds).set({ updatedAt: Date.now() }).where(eq(seeds.localId, localId))
 
-describe.skipIf(typeof window === 'undefined').sequential('change feed', () => {
+describe.skipIf(typeof window === 'undefined')('change feed', () => {
   let restoreEasClient: (() => void) | undefined
   const unwatch: Array<() => void> = []
 

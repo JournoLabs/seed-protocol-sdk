@@ -57,10 +57,7 @@ function createTestSchema(name: string, models: Record<string, any> = {}): Schem
 }
 
 // This test should run in both browser and Node.js environments
-// Use sequential execution to avoid database locking issues in Node.js
-const testDescribe = typeof window === 'undefined' 
-  ? (describe.sequential || describe)
-  : describe
+const testDescribe = describe
 
 testDescribe('ModelProperty Integration Tests', () => {
   beforeAll(async () => {

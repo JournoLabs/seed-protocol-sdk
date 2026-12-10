@@ -14,7 +14,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * load and the change feed's first read each looked every property up: about three lookups (and
  * metadata reads) per property per load.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const schemaName = 'Property Builds Per Load'
 const testSchema: SchemaFileFormat = {

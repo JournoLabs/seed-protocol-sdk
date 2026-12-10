@@ -11,7 +11,7 @@ import {
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 import { waitForIdle, type HasService } from '../test-utils/waitForIdle'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const VALID_V1 = '0x' + '1'.repeat(64)
 

@@ -17,7 +17,7 @@ import {
  * A server publishing on someone's behalf only holds the uids of their other seeds (no local rows).
  * The upload walk must treat those relations as already published instead of throwing.
  */
-describe.sequential('getPublishUploadData with relations to published uids', () => {
+describe('getPublishUploadData with relations to published uids', () => {
   beforeAll(async () => {
     await setupTestEnvironment({
       testFileUrl: import.meta.url,

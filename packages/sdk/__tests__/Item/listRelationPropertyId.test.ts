@@ -39,7 +39,7 @@ function schema(): SchemaFileFormat {
   } as SchemaFileFormat
 }
 
-describe.sequential('List-of-Relation property_id', () => {
+describe('List-of-Relation property_id', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     const s = schema()

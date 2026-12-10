@@ -19,7 +19,7 @@ import { waitForSchemaIdle } from '../test-utils/waitForIdle'
  * Relation values whose schema sets a refValueType.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Save Path'
 const MINE = '0x' + '7'.repeat(40)
 const OTHER = '0x' + '8'.repeat(40)

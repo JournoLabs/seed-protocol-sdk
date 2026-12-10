@@ -18,7 +18,7 @@ import { embeddedImageDataUri } from '../test-utils/embeddedImage'
  * a duplicate. Now a rejected create leaves nothing.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Create Rollback'
 const MINE = '0x' + '5'.repeat(40)
 const OTHER = '0x' + '6'.repeat(40)

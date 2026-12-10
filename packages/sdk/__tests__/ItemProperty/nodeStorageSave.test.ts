@@ -21,7 +21,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 // Html saves in Node: saveHtml used to throw from NodeFileManager.getContentUrlFromPath, and
 // ItemProperty.save() resolved anyway, so raw HTML reached publish encoding.
 const testDescribe =
-  typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+  typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('Html property saves in Node', () => {
   beforeAll(async () => {

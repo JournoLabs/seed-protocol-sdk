@@ -10,7 +10,7 @@ import {
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
 
 /** Every write path of updateItemPropertyValue stores a value with quotes exactly as given. */
-describe.sequential('updateItemPropertyValue stores quotes as given', () => {
+describe('updateItemPropertyValue stores quotes as given', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     await createGetPublishPayloadTestSchema()

@@ -23,7 +23,7 @@ import { embeddedImageDataUri } from '../test-utils/embeddedImage'
  * from there by every lookup: a schema file's htmlEmbeddedDataUriPolicy reaches publish, and
  * validation defined in a file or in code survives a reload.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const FILE_SCHEMA = 'Test Schema Property Definition File'
 const CODE_SCHEMA = 'Test Schema Property Definition Code'

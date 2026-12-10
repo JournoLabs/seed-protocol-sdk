@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm'
  * Schema files and `Model.create` refuse `private: true` on a scalar (ADR 0033). A row that has it
  * anyway (written by other code) would attest the value as plaintext, so the payload refuses it.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Private Scalar'
 
 testDescribe('a private scalar from a code-defined model', () => {

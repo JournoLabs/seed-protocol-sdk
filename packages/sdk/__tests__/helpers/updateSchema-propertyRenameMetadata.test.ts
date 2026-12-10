@@ -32,7 +32,7 @@ function createTestSchema(name: string, models: Record<string, any>): SchemaFile
   }
 }
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('Property Rename Metadata Migration', () => {
   const schemaName = 'Property Rename Test Schema'

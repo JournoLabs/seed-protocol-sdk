@@ -5,7 +5,7 @@ import { generateId } from '@/helpers'
 import { listCompleteSchemaFiles } from '@/helpers/schema'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Schema.destroy deletes the schema's files, since loadAllSchemasFromDb imports any schema file
 // without a DB row. Versions imported from complete schema files can each have their own id, so

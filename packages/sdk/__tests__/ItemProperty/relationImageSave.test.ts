@@ -18,7 +18,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * file. With no `refValueType` on the property's row the setter wrote it as a plain Relation value,
  * and the outbox failed the op with "Relation target not found".
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema relationImageSave'
 

@@ -24,7 +24,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * an op whose tab closed before staging its value still settles.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Overlay Writes'
 const MODEL = 'OverlayWritePost'
 

@@ -17,7 +17,7 @@ import { waitForIdle } from '../test-utils/waitForIdle'
  * outbox (ADR 0019): an assignment appends a `set` op that the leader applies.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Outbox Item Values'
 
 function schemaFile(): SchemaFileFormat {

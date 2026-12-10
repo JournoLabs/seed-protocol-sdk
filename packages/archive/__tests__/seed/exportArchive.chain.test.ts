@@ -171,7 +171,7 @@ const itemJson = (bag: Bag) => JSON.parse(text(bag, 'data/item.json'))
 const exported = async (asOf?: number) => (await exportArchive(REF, { reproducible: true, asOf })).bag
 
 // Runs under Node only: nothing here is browser-specific, and the fake gateway replaces fetch.
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('exportArchive from the chain', () => {
   beforeAll(async () => {

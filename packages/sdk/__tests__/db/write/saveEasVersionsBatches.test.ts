@@ -53,7 +53,7 @@ const SQLITE_DEFAULT_MAX_VARIABLE_NUMBER = 999
 const attester = '0x1234567890123456789012345678901234567890'
 const hex = (n: number) => '0x' + n.toString(16).padStart(64, '0')
 
-describe.sequential('saveEasVersionsToDb batching', () => {
+describe('saveEasVersionsToDb batching', () => {
   let modelName = ''
 
   const attestation = (id: string, refUID: string, schemaId: string, timeCreated: number): FakeAttestation => ({

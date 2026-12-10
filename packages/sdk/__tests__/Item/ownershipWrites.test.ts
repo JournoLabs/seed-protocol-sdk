@@ -16,7 +16,7 @@ import {
   UNPUBLISH_TEST_PUBLISHER,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const OTHER_PUBLISHER = '0x' + 'f'.repeat(40)
 // vi.waitFor's 1 s default is shorter than Item.create and a save take on a slow CI runner.
 const WAIT = { timeout: 10_000 }

@@ -18,7 +18,7 @@ import {
  * These tests register stand-in executors; the publish package's own executor is tested there.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 async function createOwnedDraft(title: string) {
   // Owned drafts need a publisher stamped at creation, as the publish package does.

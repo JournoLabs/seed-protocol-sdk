@@ -16,7 +16,7 @@ import { generateId } from '@/helpers'
 import { savePropertyToDb, writePropertyToDb } from '@/helpers/db'
 import { setupTestEnvironment, teardownTestEnvironment } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Regression: importing a second schema that also defines "Post" (with its own model id) adopted the
 // first schema's Post row and overwrote its schemaFileId. The first schema's cached Model kept the old

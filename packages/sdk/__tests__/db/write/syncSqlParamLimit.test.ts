@@ -65,7 +65,7 @@ const hex = (n: number) => '0x' + n.toString(16).padStart(64, '0')
 const COUNT = 1100
 const PROPERTY_SCHEMA_UID = hex(0x5a1e0001)
 
-describe.sequential('EAS sync with more than 999 items', () => {
+describe('EAS sync with more than 999 items', () => {
   let modelName = ''
 
   const attestation = (

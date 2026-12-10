@@ -20,7 +20,7 @@ import {
   UNPUBLISH_TEST_PUBLISHER,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const propertyOf = (item: ItemClass<any>, name: string) =>
   item.properties.find((p) => p.propertyName === name) as IItemProperty<any>

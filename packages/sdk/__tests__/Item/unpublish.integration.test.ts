@@ -11,7 +11,7 @@ import {
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 import { createTestRevokeExecutor } from '../test-utils/testRevokeExecutor'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('Item.unpublish integration', () => {
   beforeAll(async () => {

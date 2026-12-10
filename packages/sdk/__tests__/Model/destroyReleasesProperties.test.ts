@@ -12,7 +12,7 @@ import { waitUntilOrThrow } from '../test-utils/waitUntil'
  * ModelProperty.getById kept returning a destroyed model's properties, bound to deleted rows.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Model Destroy Releases Properties'
 
 function schemaFile(): SchemaFileFormat {

@@ -24,7 +24,7 @@ import {
   OPTIONAL_AUTHOR_POST_MODEL_NAME,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('getPublishPayload integration', () => {
   beforeAll(async () => {

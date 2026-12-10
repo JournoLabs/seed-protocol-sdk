@@ -26,7 +26,7 @@ const postModelId = generateId()
 const schemaName = (att: { schema?: { schemaNames?: { name: string }[] } } | null | undefined) =>
   att?.schema?.schemaNames?.[0]?.name
 
-describe.sequential('local query source schema name', () => {
+describe('local query source schema name', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     await importJsonSchema({

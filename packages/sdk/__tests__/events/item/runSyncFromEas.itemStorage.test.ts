@@ -66,7 +66,7 @@ const STORAGE_SCHEMA_UID = uid('4c')
 
 // Runs in both projects: sync reads storage settings from the `properties` table, so it doesn't
 // depend on whether the model's property instances have loaded (it used to, and was skipped).
-describe.sequential(
+describe(
   'runSyncFromEas: rows derived from storage_transaction_id',
   () => {
     const seed = uid('41')

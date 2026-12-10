@@ -11,7 +11,7 @@ const uid = (byte: string) => '0x' + byte.repeat(32)
  * not yet attested (Item.getEditedProperties), `false` = published. ItemStorage rows sync derived
  * from a storage_transaction_id attestation count as published, as in getPublishPendingDiff.
  */
-describe.sequential('getItemProperties edited filter', () => {
+describe('getItemProperties edited filter', () => {
   const seedLocalId = 'gip-edited-seed'
   const versionLocalId = 'gip-edited-version'
 

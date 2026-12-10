@@ -16,7 +16,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import { waitForIdle, type HasService } from '../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 /** The UID Seed registers `string title` under (ADR 0035). */
 const TITLE_SCHEMA_UID = seedSchemaUid('string title')

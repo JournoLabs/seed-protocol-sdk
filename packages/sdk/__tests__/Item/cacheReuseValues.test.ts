@@ -18,7 +18,7 @@ import { waitForItemPropertyIdle } from '../test-utils/waitForIdle'
 /** Item.create from the item's stored data. */
 const loadFromRows = async (seedLocalId: string) => Item.create((await getItemData({ seedLocalId }))! as any)
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Item Cache Reuse Values'
 
 function schemaFile(): SchemaFileFormat {

@@ -17,7 +17,7 @@ import { randomUid } from '../test-utils/randomUid'
  * Item.find for an item that isn't loaded: by seedLocalId it looks up the local id first, and an id
  * passed as seedLocalId that is really a uid is still found.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const schemaName = 'Find Uncached By Id'
 const testSchema: SchemaFileFormat = {

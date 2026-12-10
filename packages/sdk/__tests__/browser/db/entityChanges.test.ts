@@ -72,7 +72,7 @@ const changesOf = async (write: () => Promise<unknown>): Promise<Change[]> => {
 const tables = (changes: Change[]) => changes.map((c) => c.tbl)
 const uid = () => `0x${Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`
 
-describe.sequential('entity_changes triggers', () => {
+describe('entity_changes triggers', () => {
   let restoreEasClient: (() => void) | undefined
 
   beforeAll(async () => {

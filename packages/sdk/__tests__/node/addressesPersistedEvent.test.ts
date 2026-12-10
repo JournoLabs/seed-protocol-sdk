@@ -11,7 +11,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 const ownedAddr = '0x1234567890123456789012345678901234567890'
 const watchedAddr = '0x0987654321098765432109876543210987654321'
 
-describe.sequential('ADDRESSES_PERSISTED_EVENT', () => {
+describe('ADDRESSES_PERSISTED_EVENT', () => {
   let emitSpy: ReturnType<typeof vi.spyOn>
 
   beforeAll(async () => {

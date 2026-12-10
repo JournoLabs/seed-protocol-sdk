@@ -32,7 +32,7 @@ import { EMBEDDED_IMAGE_BYTE_LENGTH, embeddedImageBytes, embeddedImageDataUri } 
  * the published item's own: materialized as Image items, uploaded before the Html (which is then
  * rewritten to point at them), attested with the related item, and checked for revoked seeds.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema relatedDraftHtmlEmbed'
 const DATA_URI = embeddedImageDataUri()

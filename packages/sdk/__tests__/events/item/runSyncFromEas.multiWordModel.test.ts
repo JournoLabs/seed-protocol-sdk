@@ -64,7 +64,7 @@ const MODEL_NAME = 'SyncStoragePost'
 const MODEL_TYPE = 'sync_storage_post'
 const STORAGE_SCHEMA_UID = uid('5c')
 
-describe.sequential('runSyncFromEas: multi-word model names', () => {
+describe('runSyncFromEas: multi-word model names', () => {
   const seed = uid('51')
   const version = uid('52')
   const txId = uid('53')

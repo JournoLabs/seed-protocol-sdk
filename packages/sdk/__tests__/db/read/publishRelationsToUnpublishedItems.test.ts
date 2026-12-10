@@ -62,7 +62,7 @@ const encodedFor = (payload: any[], localId: string, propertyName: string) =>
     ?.listOfAttestations.find((a: any) => a._propertyName === propertyName)
     ?.data[0]?.data?.toLowerCase() as string | undefined
 
-describe.sequential('publish with relations to unpublished items', () => {
+describe('publish with relations to unpublished items', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     await createGetPublishPayloadTestSchema()

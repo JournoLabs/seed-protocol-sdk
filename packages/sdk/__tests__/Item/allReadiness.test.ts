@@ -12,7 +12,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * true, so Item.all creates them with waitForReady false and does its own wait.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Item All Readiness'
 const MODEL_NAME = 'ReadinessPost'
 const ITEM_COUNT = 3

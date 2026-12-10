@@ -16,7 +16,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * name has spaces ("Spaced Lookup Model", type `spaced_lookup_model`) must resolve too; it used to be
  * looked up as upperFirst(camelCase(type)) = "SpacedLookupModel", which matches no model.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Unique per file: browser test files in one worker share a DB.
 const MODEL_NAME = 'Spaced Lookup Model'

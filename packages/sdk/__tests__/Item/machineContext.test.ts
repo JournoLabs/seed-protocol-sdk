@@ -7,7 +7,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 
 /** Item machine context updates: what updateContext keeps, and when updateProperties stamps. */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Item Machine Context'
 
 function schemaFile(): SchemaFileFormat {

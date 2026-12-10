@@ -95,7 +95,7 @@ async function expectImageDisplayValue(
   expect(await BaseFileManager.pathExists(BaseFileManager.getFilesPath('images', savedFileName!))).toBe(true)
 }
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('Image property persistence integration tests', () => {
   const schemaName = 'Test Schema Image Persistence'

@@ -26,7 +26,7 @@ import { waitUntilOrThrow } from '../test-utils/waitUntil'
  * attestation (new seedUid) and a new version; it never attaches to the revoked seed.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const ZERO = '0x' + '0'.repeat(64)
 
 let uidCounter = 0

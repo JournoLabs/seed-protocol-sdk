@@ -26,7 +26,7 @@ import {
  * revoked (`versions.revoked_at`). See docs/ATTESTATION_REVOCATION.md.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 let uidCounter = 0
 /** Distinct valid bytes32 uids per call; the prefix keeps them apart from other files' uids. */

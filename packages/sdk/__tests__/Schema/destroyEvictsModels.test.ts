@@ -10,7 +10,7 @@ import { Schema } from '@/Schema/Schema'
 import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 // Regression: Schema.destroy() deleted model/property rows but left Model and ModelProperty
 // instances cached, so after re-importing the schema Model.all returned the old instance with a

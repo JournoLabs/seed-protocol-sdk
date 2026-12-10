@@ -10,7 +10,7 @@ import {
   createItemWithBasicPropertiesOnly,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const SCHEMA_TITLE = '0x' + '1'.repeat(64)
 const SCHEMA_COUNT = '0x' + '2'.repeat(64)

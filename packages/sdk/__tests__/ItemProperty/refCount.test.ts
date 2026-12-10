@@ -18,7 +18,7 @@ import { waitUntilOrThrow } from '../test-utils/waitUntil'
  * The holds the Item's change-feed reads used to take only happen in the browser; the rest runs in both.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const isBrowser = typeof window !== 'undefined'
 const SCHEMA_NAME = 'Test Schema ItemProperty RefCount'
 

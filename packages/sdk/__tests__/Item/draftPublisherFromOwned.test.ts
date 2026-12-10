@@ -14,7 +14,7 @@ import { importJsonSchema } from '@/imports/json'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const OWNER = '0x' + '3'.repeat(40)
 const SMART = '0x' + '4'.repeat(40)

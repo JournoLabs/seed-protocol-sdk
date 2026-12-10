@@ -16,7 +16,7 @@ const SCHEMA_NAME = 'storage-settings-from-db-test'
 /** Unique: browser test files in one worker share a DB. */
 const MODEL_NAME = 'Storsetpage'
 
-describe.sequential('ModelProperty storage settings from the DB', () => {
+describe('ModelProperty storage settings from the DB', () => {
   beforeAll(async () => {
     await setupTestEnvironment({
       testFileUrl: import.meta.url,

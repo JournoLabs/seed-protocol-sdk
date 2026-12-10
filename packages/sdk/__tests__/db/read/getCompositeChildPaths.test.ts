@@ -9,7 +9,7 @@ import { getCompositeChildPaths } from '@/db/read/getCompositeChildPaths'
  * The download worker saves each composite child where hydration reads that ItemStorage property:
  * `<localStorageDir>/<refResolvedValue>` of the row sync derived from the storage transaction.
  */
-describe.sequential('getCompositeChildPaths', () => {
+describe('getCompositeChildPaths', () => {
   const tx = (c: string) => c.repeat(43)
   const TX_A = tx('a')
   const TX_B = tx('b')

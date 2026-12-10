@@ -6,7 +6,7 @@ import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
 /** `storagePropertyName` is the name new rows are stored under (late triage E7, batch 12). */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Storage Property Name'
 
 function schemaFile(): SchemaFileFormat {

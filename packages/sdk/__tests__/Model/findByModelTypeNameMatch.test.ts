@@ -10,7 +10,7 @@ import { clearNameMatchLevels } from '@/db/read/nameMatchLevels'
 import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? describe.sequential : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 const schema = {
   $schema: 'https://seedprotocol.io/schemas/data-model/v1',

@@ -27,7 +27,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * per op through `behavior`.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const KEY_PREFIX = 'outbox-test:'
 
 type Behavior = { failTimes?: number; reject?: boolean; writeThenReject?: boolean }

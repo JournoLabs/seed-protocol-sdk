@@ -59,7 +59,7 @@ const attester = '0x1234567890123456789012345678901234567890'
 const uid = (byte: string) => '0x' + byte.repeat(32)
 const PROPERTY_SCHEMA_UID = uid('5c')
 
-describe.sequential('runSyncFromEas: existing seeds', () => {
+describe('runSyncFromEas: existing seeds', () => {
   let modelName = ''
 
   const attestation = (

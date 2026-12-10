@@ -66,7 +66,7 @@ const publishedAt = uid('6b')
 const delta = uid('6c')
 const PUBLISHED_AT = '2026-10-15T08:30:00.000Z'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
   const attestation = (

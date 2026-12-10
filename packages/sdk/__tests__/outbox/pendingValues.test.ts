@@ -8,7 +8,7 @@ import { outboxIdleForTests, pauseOutboxDrainForTests } from '@/outbox/outbox'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
 /** getPendingSetValue: an item's properties loading together share one read of its pending ops. */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 testDescribe('getPendingSetValue', () => {
   const seeds: string[] = []

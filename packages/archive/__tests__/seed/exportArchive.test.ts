@@ -30,7 +30,7 @@ import {
 import { waitForIdle } from '../../../sdk/__tests__/test-utils/waitForIdle'
 import { bagitPyRequired, findBagitPy, runBagitPy } from '../bagitPy'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema exportArchive'
 const TINY_PNG_B64 =

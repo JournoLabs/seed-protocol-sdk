@@ -14,7 +14,7 @@ import {
  * belong to a Post item and are relabelled; updateItemPropertyValue only reads them by seed and
  * property.
  */
-describe.sequential('updateItemPropertyValue model types and unchanged values', () => {
+describe('updateItemPropertyValue model types and unchanged values', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     await createGetPublishPayloadTestSchema()

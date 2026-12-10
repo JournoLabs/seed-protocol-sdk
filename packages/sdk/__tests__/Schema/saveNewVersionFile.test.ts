@@ -21,7 +21,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * reload too) succeed.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 async function readSaved(filePath: string): Promise<SchemaFileFormat> {
   return JSON.parse(await BaseFileManager.readFileAsString(filePath)) as SchemaFileFormat

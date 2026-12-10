@@ -71,7 +71,7 @@ const revokedNote = uid('dc')
 const revokedNoteVersion = uid('dd')
 const revokedNoteSummary = uid('de')
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('runSyncFromEas: removed and retracted properties (ADR 0021)', () => {
   const attestation = (

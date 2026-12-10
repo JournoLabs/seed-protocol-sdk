@@ -18,7 +18,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * previous session's dead blob: URL.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema File Value'
 
 function schemaFile(): SchemaFileFormat {

@@ -58,7 +58,7 @@ const uid = (byte: string) => '0x' + byte.repeat(32)
 const schemaUid = uid('0b')
 const seedUid = uid('0c')
 
-describe.sequential('runSyncFromEas: model types after the grace period', () => {
+describe('runSyncFromEas: model types after the grace period', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
     const { importJsonSchema } = await import('@/imports/json')

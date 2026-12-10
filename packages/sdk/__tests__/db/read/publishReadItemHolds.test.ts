@@ -16,7 +16,7 @@ import {
   createItemWithRelation,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const refCount = (id: string) => {
   const item = Item.cache.peek(id)

@@ -49,7 +49,7 @@ const BYTES32_DEK_UID = '0x' + 'cd'.repeat(32)
 const BYTES32_KICKER_UID = '0x' + 'ce'.repeat(32)
 const STRING_WRITER_UID = '0x' + 'cf'.repeat(32)
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('publish uses the schema for the exact definition', () => {
   beforeAll(async () => {

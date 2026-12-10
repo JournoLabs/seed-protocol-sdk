@@ -27,7 +27,7 @@ const setRow = async (seedLocalId: string, names: string[], fields: Record<strin
   await db.update(metadata).set(fields).where(eq(metadata.localId, row!.localId!))
 }
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 testDescribe('estimateDataUriByteLength', () => {
   it('returns decoded size for a base64 data URI', () => {

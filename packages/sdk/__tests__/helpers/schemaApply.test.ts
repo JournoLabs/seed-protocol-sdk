@@ -21,7 +21,7 @@ import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
  * applySchemaFile, resolveSchemaRow and writeNextSchemaVersion (helpers/schemaApply.ts): the one
  * path between schema files and rows.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 const schemaRow = async (where: { id?: string; name?: string }) => {
   const db = BaseDb.getAppDb()!

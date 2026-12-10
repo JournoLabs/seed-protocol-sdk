@@ -25,7 +25,7 @@ import { decodeCompositeUpload } from '@/helpers/compositeUpload'
  * before that fix (content stored verbatim in property_value, no file) are written out on publish.
  * Runs in both the NodeJS and browser projects.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema itemStorageCreateValues'
 

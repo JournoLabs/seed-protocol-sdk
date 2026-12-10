@@ -103,7 +103,7 @@ const easReturnsRepublishedSeed = ({
   fakeEas.properties = []
 }
 
-describe.sequential('runSyncFromEas after a republish', () => {
+describe('runSyncFromEas after a republish', () => {
   beforeAll(async () => {
     const { UNPUBLISH_TEST_PUBLISHER, createGetPublishPayloadTestSchema } = await import(
       '../../test-utils/getPublishPayloadIntegrationHelpers'

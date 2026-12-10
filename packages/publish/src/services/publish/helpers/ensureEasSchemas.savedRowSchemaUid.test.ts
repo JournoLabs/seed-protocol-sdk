@@ -93,7 +93,7 @@ async function recordPublish(item: Awaited<ReturnType<typeof Item.create>>) {
   item.getService().send({ type: 'updateContext', seedUid, latestVersionUid: versionUid })
 }
 
-describe.sequential('a property saved after publish registered its schema', () => {
+describe('a property saved after publish registered its schema', () => {
   const restoreEas: Array<() => void> = []
 
   beforeAll(async () => {

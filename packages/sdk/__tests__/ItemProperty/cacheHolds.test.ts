@@ -11,7 +11,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
  * its item's local id and seed uid is cached under both, as one entry with one hold count.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema ItemProperty Cache Holds'
 
 function schemaFile(): SchemaFileFormat {

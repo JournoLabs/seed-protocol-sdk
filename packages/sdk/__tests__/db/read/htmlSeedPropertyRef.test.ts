@@ -33,7 +33,7 @@ import { waitForIdle } from '../../test-utils/waitForIdle'
  * property: the Html is held back from phase 1, the property is uploaded there, and the placeholder
  * is rewritten to its gateway URL before the Html is uploaded in phase 2.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema htmlSeedPropertyRef'
 const TINY_PNG_B64 =

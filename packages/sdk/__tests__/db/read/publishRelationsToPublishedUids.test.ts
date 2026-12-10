@@ -18,7 +18,7 @@ import {
 const AUTHOR_UID = '0x' + 'a'.repeat(64)
 const TAG_UID = '0x' + 'b'.repeat(64)
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 describe('isPublishedSeedRef', () => {
   it('is true only for 0x uids', () => {

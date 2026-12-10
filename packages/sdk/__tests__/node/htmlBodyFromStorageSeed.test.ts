@@ -35,7 +35,7 @@ function stubGateways(raw: (url: string) => Response): string[] {
 const rawBaseUrls = (urls: string[]) => urls.filter((u) => u.includes('/raw/')).map((u) => u.slice(0, u.indexOf('/raw/')))
 
 // Node only (__tests__/node): the browser runs Html body downloads through the OPFS worker.
-const testDescribe = describe.sequential || describe
+const testDescribe = describe
 
 // The Html body lookup for a missing local file (sdk-audit G10-10): the storage seed's transaction id
 // comes from its current storageTransactionId row.

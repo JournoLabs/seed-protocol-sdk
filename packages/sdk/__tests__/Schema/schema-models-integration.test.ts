@@ -21,7 +21,7 @@ const internalModelNames = Object.keys((internalSchema as SchemaFileFormat).mode
 
 // This test should only run in Node.js environment
 const testDescribe = typeof window === 'undefined' 
-  ? (describe.sequential || describe)
+  ? describe
   : describe.skip
 
 testDescribe('Schema Models Integration Tests', () => {

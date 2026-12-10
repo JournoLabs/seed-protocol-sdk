@@ -101,6 +101,18 @@ const browserProvider = () =>
         },
   )
 
+// Vitest 5 adds its vitest:normalize-url plugin to browser projects. It rewrites
+// `new URL('…', import.meta.url)` to resolve against `self.location`, which in the blob worker that
+// starts SQLite (src/browser/db/createSqlocalDrizzle.ts) is a blob: URL, so sqlite-wasm can't build
+// its wasm URL. A real browser already has an http import.meta.url, so these projects drop the plugin.
+const keepImportMetaUrl = () => ({
+  name: 'seed:keep-import-meta-url',
+  configResolved(config) {
+    const index = config.plugins.findIndex((plugin) => plugin.name === 'vitest:normalize-url')
+    if (index !== -1) config.plugins.splice(index, 1)
+  },
+})
+
 // Vite's object alias form as an array, so it can be combined with workspaceSourceAliases.
 const aliasEntries = (aliases) =>
   Object.entries(aliases).map(([find, replacement]) => ({ find, replacement }))
@@ -117,10 +129,14 @@ export default defineConfig({
   },
   test: {
     api: true, // Explicitly enable API server
+    // Each project sets extends: false. Vitest 5 defaults inline projects to extends: true, which would
+    // add the root Inspect plugin and options to every project.
     projects: [
       {
+        extends: false,
         plugins: [
           react(),
+          keepImportMetaUrl(),
           tsConfigPaths({ projects: ['./packages/sdk/tsconfig.json'] }),
           ...seedVitePlugin(),
         ],
@@ -216,8 +232,10 @@ export default defineConfig({
         },
       },
       {
+        extends: false,
         plugins: [
           react(),
+          keepImportMetaUrl(),
           tsConfigPaths({ projects: ['./packages/react/tsconfig.json', './packages/sdk/tsconfig.json'] }),
           ...seedVitePlugin(),
         ],
@@ -286,6 +304,7 @@ export default defineConfig({
         },
       },
       {
+        extends: false,
         plugins: [
           tsConfigPaths({
             projects: [

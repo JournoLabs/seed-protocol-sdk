@@ -28,7 +28,7 @@ import {
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
 
 const testDescribe =
-  typeof window === 'undefined' ? describe.sequential || describe : describe
+  describe
 
 const propertyOf = (item: ItemClass<any>, name: string) =>
   item.properties.find(

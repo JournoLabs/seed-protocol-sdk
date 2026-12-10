@@ -24,7 +24,7 @@ import type { PublishMachineContext } from '../../../types'
  */
 const SCHEMA_NAME = 'Test Schema privatePublishUploads'
 
-describe.sequential('private uploads in a publish', () => {
+describe('private uploads in a publish', () => {
   const uploaded: { name: string; contentType?: string; tags: { name: string; value: string }[]; bytes: Uint8Array }[] = []
   const signDataItems = async (list: any[]) =>
     Promise.all(

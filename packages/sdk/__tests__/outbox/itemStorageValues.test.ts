@@ -20,7 +20,7 @@ import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegra
  * its version and the property row. A value that never applies never gets a file.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Outbox Storage Values'
 
 function schemaFile(): SchemaFileFormat {

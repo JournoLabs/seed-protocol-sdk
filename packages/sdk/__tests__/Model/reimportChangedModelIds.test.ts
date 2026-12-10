@@ -10,7 +10,7 @@ import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { waitForModelIdle } from '../test-utils/waitForIdle'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const MODEL_NAME = 'ReimportIdPost'
 

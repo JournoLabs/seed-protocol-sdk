@@ -16,7 +16,7 @@ import { randomUid } from '../test-utils/randomUid'
  * read-only names, and Model's `name` alias.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Reactive Proxy'
 
 function schemaFile(): SchemaFileFormat {

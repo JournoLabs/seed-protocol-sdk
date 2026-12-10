@@ -20,7 +20,7 @@ import { WAIT_TIMEOUT_MS } from '../../test-utils/timeouts'
  * from the file name when it has a known extension, else from the bytes' signature. Composites of
  * ItemStorage files: see ItemProperty/itemStoragePublishUploads.test.ts.
  */
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 
 const SCHEMA_NAME = 'Test Schema publishUploadContentTypes'
 

@@ -29,7 +29,7 @@ describe('plaintextDownloadFiles', () => {
   })
 })
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('openEncryptedDownloads', () => {
   beforeAll(async () => {

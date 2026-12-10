@@ -18,7 +18,7 @@
     "@types/react": "^19.0.2",
     "@types/react-dom": "^19.0.2",
     "@vitejs/plugin-react": "^6.0.0",
-    "@vitest/browser-playwright": "^4.0.16",
+    "@vitest/browser-playwright": "^5.1.2",
     "drizzle-kit": "^0.31.8",
     "eslint": "9.39.2",
     "eslint-config-prettier": "^10.1.8",
@@ -37,7 +37,7 @@
     "vite": "^8.0.0",
     "vite-plugin-inspect": "^11.3.3",
     "vite-tsconfig-paths": "^6.0.3",
-    "vitest": "^4.0.16"
+    "vitest": "^5.1.2"
   },
   "description": "Seed Protocol SDK monorepo",
   "engines": {

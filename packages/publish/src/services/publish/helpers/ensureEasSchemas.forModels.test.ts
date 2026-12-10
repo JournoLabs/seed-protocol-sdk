@@ -83,7 +83,7 @@ const CONTRIBUTOR = ['bytes32 contributor', 'string name', 'bytes32 home']
 const PLACE = ['bytes32 place', 'string label']
 const IMAGE = ['bytes32 image', 'string alt', 'string storage_transaction_id']
 
-describe.sequential('ensureEasSchemasForModels', () => {
+describe('ensureEasSchemasForModels', () => {
   const restore: Array<() => void> = []
   let ensureEasSchemasForModels: typeof import('./ensureEasSchemas').ensureEasSchemasForModels
 

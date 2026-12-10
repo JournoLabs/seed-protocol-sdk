@@ -25,7 +25,7 @@ const schemaFile = (schemaName: string, models: Record<string, { id: string; pro
   migrations: [],
 })
 
-describe.sequential('identity resolvers', () => {
+describe('identity resolvers', () => {
   const suffix = generateId()
   const blogPostId = generateId()
   const titleId = generateId()

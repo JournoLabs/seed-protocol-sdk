@@ -31,7 +31,7 @@ const text = (bytes: ArrayBuffer) => new TextDecoder().decode(bytes)
 
 // Image, File and Html saves share one pipeline (storageValue/save.ts); these cover where the three
 // copies it replaced had drifted apart (sdk-audit G10-1, G10-2).
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.skip
+const testDescribe = typeof window === 'undefined' ? describe : describe.skip
 
 testDescribe('storage value saves', () => {
   beforeAll(async () => {

@@ -20,7 +20,7 @@ import { getPublishGraph } from '@/db/read/publishGraph'
  * pending ops: publish waits for them, a purge removes them, a property rename moves them.
  */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe.sequential
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Outbox Create Delete'
 const MODEL = 'LifecyclePost'
 

@@ -3,7 +3,7 @@ import { Item } from '@/Item/Item'
 import { waitForEntityReady } from '@/helpers/entity/entityLifecycle'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 /**
  * Publish reads allProperties.storageTransactionId of the Image items it materializes from Html

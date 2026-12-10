@@ -24,7 +24,7 @@ import {
   UNPUBLISH_TEST_PUBLISHER,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 
 const ZERO_BYTES32 = `0x${'0'.repeat(64)}`
 

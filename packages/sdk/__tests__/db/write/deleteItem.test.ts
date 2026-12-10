@@ -8,7 +8,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 
 const uid = (c: string) => '0x' + c.repeat(64)
 
-describe.sequential('deleteItem', () => {
+describe('deleteItem', () => {
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
   }, SETUP_HOOK_TIMEOUT_MS)

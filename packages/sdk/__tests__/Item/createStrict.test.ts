@@ -11,7 +11,7 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 
 /** Item.create rejects unknown models, unknown keys and invalid values, and writes nothing. */
 
-const testDescribe = typeof window === 'undefined' ? (describe.sequential || describe) : describe
+const testDescribe = describe
 const SCHEMA_NAME = 'Test Schema Strict Create'
 
 function schemaFile(): SchemaFileFormat {
