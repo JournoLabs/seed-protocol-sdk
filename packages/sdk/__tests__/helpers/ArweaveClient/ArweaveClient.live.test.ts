@@ -1,7 +1,7 @@
 /**
  * Smoke test of BaseArweaveClient against public gateways: arweave.net, zigza.xyz and
  * vilenarios.com. Skipped unless SEED_LIVE_NETWORK_TESTS=1, and Node only. The client's behaviour
- * is covered without the network by ArweaveClient.arlocal.test.ts (a local node) and
+ * is covered without the network by ArweaveClient.local.test.ts (a local gateway) and
  * ArweaveClient.test.ts (a mocked client); this file checks that real gateways still serve what
  * the client asks for.
  *

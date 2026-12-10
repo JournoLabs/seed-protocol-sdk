@@ -4,7 +4,7 @@ import { PublishServiceUnreachableError } from '../errors'
 import { arweaveBlobStore } from './arweave'
 
 function deadUrl(path = ''): string {
-  const server = Bun.serve({ port: 0, fetch: () => new Response('') })
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('') })
   const url = `http://127.0.0.1:${server.port}${path}`
   server.stop(true)
   return url
@@ -26,7 +26,7 @@ describe('an upload when the upload API gives no response', () => {
   })
 
   test('an answer with an error status stays a plain error', async () => {
-    const server = Bun.serve({ port: 0, fetch: () => new Response('bad gateway', { status: 502 }) })
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('bad gateway', { status: 502 }) })
     try {
       initPublish({ uploadApiBaseUrl: `http://127.0.0.1:${server.port}` })
       const err = await arweaveBlobStore.send([{ raw: new Uint8Array([1]) }], {}).catch((e: unknown) => e)

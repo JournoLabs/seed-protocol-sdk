@@ -1,5 +1,5 @@
 /**
- * BaseArweaveClient with the real Node client against a local Arweave node (arlocal), so every
+ * BaseArweaveClient with the real Node client against a local Arweave gateway (test-utils/localArweave), so every
  * request goes over HTTP the way it does against a gateway, with no public gateway involved.
  * Reads are pinned to the local node (ARWEAVE_READ_GATEWAYS), so the public fallbacks are never
  * asked. ArweaveClient.test.ts covers the facade against MockArweaveClient, and
@@ -9,7 +9,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { BaseArweaveClient } from '@seedprotocol/arweave'
 import '@seedprotocol/arweave/node'
-import { pinArweaveClientTo, startLocalArweave, type LocalArweave } from '../../test-utils/arlocal'
+import { pinArweaveClientTo, startLocalArweave, type LocalArweave } from '../../test-utils/localArweave'
 
 const isNodeEnv = typeof window === 'undefined'
 const MISSING_TX_ID = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'

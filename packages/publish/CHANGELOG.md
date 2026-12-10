@@ -28,6 +28,8 @@ All notable changes to this project will be documented in this file.
 #### Other
 
 - Attestation data is encoded with `encodeEasData` and `decodeEasData` from `@seedprotocol/eas` instead of eas-sdk's `SchemaEncoder`, and schema UIDs come from `seedSchemaUid` (ADR 0041). The encoded bytes and UIDs are the same; encode errors are worded differently.
+- permissionless 0.5 (from 0.4) for the EIP-7702 and managed-account senders. It brings its own `ox` 1.x as a dependency instead of an optional peer.
+- rdapper 0.18 (from 0.13) for domain ownership lookups. `normalizeRegistrableDomain` treats a CentralNic sub-registry name as registrable: `foo.uk.com` gives `foo.uk.com`, where it gave `uk.com`. `lookupDomainRegistry` reads WHOIS dates more strictly and prefers the registry's dates over a referral's, so for some ccTLDs its `creationDate`, and the fingerprint `fingerprintFromRegistrySnapshot` builds from it, can differ from what 0.13 returned for the same domain.
 
 ## 0.8.4 (2026-12-05)
 

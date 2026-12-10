@@ -69,7 +69,7 @@
     "@seedprotocol/arweave": "workspace:*",
     "@seedprotocol/eas": "workspace:*",
     "@seedprotocol/licensing": "workspace:*",
-    "multiformats": "^13.4.2",
+    "multiformats": "^14.0.8",
     "pluralize": "^8.0.0"
   },
   "peerDependencies": {

@@ -8,7 +8,7 @@ import {
   DOMAIN_OWNERSHIP_SCHEMA_NAME,
   decodeDomainOwnershipData,
 } from './domainOwnershipHelpers.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 import { seedSchemaUid } from './seedSchemaUid.js'
 
 export type GetDomainOwnershipFromEasParams = {

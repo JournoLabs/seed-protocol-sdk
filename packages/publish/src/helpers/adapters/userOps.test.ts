@@ -8,6 +8,7 @@ let failNextWith: number | undefined
 const methods: string[] = []
 const bundler = Bun.serve({
   port: 0,
+  hostname: '127.0.0.1',
   fetch: async (req) => {
     const { id, method } = (await req.json()) as { id: number; method: string }
     methods.push(method)

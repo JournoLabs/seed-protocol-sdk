@@ -1,7 +1,7 @@
 /**
  * The Arweave flows the SDK's consumers depend on, with the real Node client against a local
- * Arweave node (arlocal). ArweaveClient.arlocal.test.ts covers each client method; these tests
- * cover what consumers do with the results.
+ * Arweave gateway (test-utils/localArweave). ArweaveClient.local.test.ts covers each client method;
+ * these tests cover what consumers do with the results.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest'
@@ -9,7 +9,7 @@ import { BaseArweaveClient, invalidateReadGatewayCache } from '@seedprotocol/arw
 import '@seedprotocol/arweave/node'
 import { DEFAULT_ARWEAVE_HOST } from '@/helpers/constants'
 import { buildArweaveContentTags } from '@/helpers/arweaveContentTags'
-import { pinArweaveClientTo, startLocalArweave, type LocalArweave } from '../test-utils/arlocal'
+import { pinArweaveClientTo, startLocalArweave, type LocalArweave } from '../test-utils/localArweave'
 
 const isNodeEnv = typeof window === 'undefined'
 const MISSING_TX_ID = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'

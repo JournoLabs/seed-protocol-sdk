@@ -5,6 +5,7 @@ All notable changes to this package are documented in this file.
 ## Unreleased
 
 - `list_seeds` reads the Seed list once per page. It read it a second time after every full page to decide whether to say "More may follow".
+- `zod` is `^4.6.7`, so installs get the fix for GHSA-mrhx-c7xc-m3w5 (memory exhaustion validating oversized constrained collections). It was `^4.6.5`.
 
 ## 0.8.4 (2026-12-05)
 

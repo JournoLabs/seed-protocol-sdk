@@ -14,7 +14,7 @@ npm install @seedprotocol/sdk @seedprotocol/react
 npm install -D @seedprotocol/next
 ```
 
-`next` 15.5 or later is a peer dependency. ZenFS is needed only with `fsModules`: then also install `@zenfs/core@2.7.7` (and `@zenfs/dom@1.2.14` if your code uses it), the versions the SDK declares, so only one copy is installed.
+`next` 15.5.29 or later on 15, or 16.4.5 or later, is a peer dependency. ZenFS is needed only with `fsModules`: then also install `@zenfs/core@2.7.7` (and `@zenfs/dom@1.2.14` if your code uses it), the versions the SDK declares, so only one copy is installed.
 
 ## Usage
 

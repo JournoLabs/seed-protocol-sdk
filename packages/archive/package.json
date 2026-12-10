@@ -83,7 +83,7 @@
     "@seedprotocol/arweave": "workspace:*",
     "@seedprotocol/eas": "workspace:*",
     "@seedprotocol/query": "workspace:*",
-    "parse5": "8.0.1"
+    "parse5": "8.1.1"
   },
   "devDependencies": {
     "@seedprotocol/sdk": "workspace:*",

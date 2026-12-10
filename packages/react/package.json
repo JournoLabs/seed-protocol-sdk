@@ -49,7 +49,7 @@
   "dependencies": {
     "debug": "^4.4.1",
     "drizzle-orm": "^0.45.4",
-    "lodash-es": "^4.17.22",
+    "lodash-es": "^4.18.1",
     "pluralize": "^8.0.0",
     "rxjs": "^7.8.1",
     "xstate": "^5.28.0"

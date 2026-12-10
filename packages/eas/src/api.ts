@@ -18,11 +18,11 @@ import {
   GET_SEEDS_LEAN,
   GET_VERSIONS,
 } from './queries.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 import { modelSchemaDefinition } from './modelSchemas.js'
 import { seedSchemaModelName, seedSchemaUid } from './seedSchemaUid.js'
 
-export type { Attestation, Schema as EASSchema } from './graphql/gql/graphql.js'
+export type { Attestation, Schema as EASSchema } from './graphql/gql/schema.js'
 
 /**
  * Version attestations of the given seeds, newest first. Filters on {@link VERSION_SCHEMA_UID}:

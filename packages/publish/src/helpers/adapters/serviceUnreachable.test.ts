@@ -22,6 +22,7 @@ const ok = (id: number, result: unknown) => Response.json({ jsonrpc: '2.0', id, 
 
 const rpc = Bun.serve({
   port: 0,
+  hostname: '127.0.0.1',
   async fetch(req) {
     const { id, method, params } = (await req.json()) as { id: number; method: string; params: unknown[] }
     switch (method) {
@@ -53,6 +54,7 @@ function bundler(silentAt?: string) {
   const sent: Op[] = []
   const server = Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const { id, method, params } = (await req.json()) as { id: number; method: string; params: unknown[] }
       if (method === silentAt) {
@@ -78,7 +80,7 @@ function bundler(silentAt?: string) {
 
 /** A URL nothing listens on. */
 function deadUrl(path = ''): string {
-  const server = Bun.serve({ port: 0, fetch: () => new Response('') })
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('') })
   const url = `http://127.0.0.1:${server.port}${path}`
   server.stop(true)
   return url

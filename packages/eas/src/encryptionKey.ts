@@ -5,7 +5,7 @@ import { withExcludeRevokedFilter } from './easRevokedFilter.js'
 import { normalizeBytes32Hex } from './easUid.js'
 import { GET_PROPERTIES } from './queries.js'
 import { checksumAddresses } from './utils.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 
 /** An account's encryption key registration as EAS reports it (ADR 0033). */
 export type EncryptionKeyRegistration = {

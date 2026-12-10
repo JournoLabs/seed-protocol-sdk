@@ -26,7 +26,7 @@
     "js-yaml": "^4.1.1",
     "jsdom": "^27.1.0",
     "knip": "^6.43.0",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "playwright": "^1.57.0",
     "prettier": "^3.7.3",
     "react": "^19.0.0",
@@ -64,5 +64,8 @@
   "type": "module",
   "workspaces": [
     "packages/*"
-  ]
+  ],
+  "overrides": {
+    "cross-spawn": "^7.1.2"
+  }
 }

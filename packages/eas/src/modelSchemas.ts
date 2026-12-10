@@ -2,7 +2,7 @@ import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
 import { GET_SCHEMAS } from './queries.js'
 import { timedFetchQuery } from './easTiming.js'
-import type { Schema as EASSchema } from './graphql/gql/graphql.js'
+import type { Schema as EASSchema } from './graphql/gql/schema.js'
 import { seedSchemaUid } from './seedSchemaUid.js'
 import {
   compareNameMatchTiers,

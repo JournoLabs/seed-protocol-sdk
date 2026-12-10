@@ -2,9 +2,11 @@ import type { CodegenConfig } from '@graphql-codegen/cli'
 
 const config: CodegenConfig = {
   overwrite: true,
+  // permagate.io is retired (see RETIRED_ARWEAVE_GATEWAYS). arweave.net, zigza.xyz and
+  // ar.seedprotocol.io don't serve a schema codegen can load (2026-12-09).
   schema: [
     {
-      'https://permagate.io/graphql': {
+      'https://turbo-gateway.com/graphql': {
         headers: {},
       },
     },

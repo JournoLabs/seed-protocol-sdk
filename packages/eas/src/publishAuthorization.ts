@@ -8,7 +8,7 @@ import {
   PUBLISH_AUTHORIZATION_SCHEMA_NAME,
   decodePublishAuthorizationData,
 } from './publishAuthorizationHelpers.js'
-import type { Attestation } from './graphql/gql/graphql.js'
+import type { Attestation } from './graphql/gql/schema.js'
 import { seedSchemaUid } from './seedSchemaUid.js'
 
 export type GetPublishAuthorizationFromEasParams = {

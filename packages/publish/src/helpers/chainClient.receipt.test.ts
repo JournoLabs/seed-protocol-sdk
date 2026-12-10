@@ -41,6 +41,7 @@ function rpcServer(receipt: () => unknown) {
   }
   return Bun.serve({
     port: 0,
+    hostname: '127.0.0.1',
     async fetch(req) {
       const { id, method } = (await req.json()) as { id: number; method: string }
       return Response.json({ jsonrpc: '2.0', id, result: results[method]?.() ?? null })
@@ -98,7 +99,7 @@ const MINED = {
 
 describe('waitForPublishReceipt: an RPC with no response', () => {
   test('fails with RPC_UNREACHABLE once the RPC has not answered for three request timeouts', async () => {
-    const server = Bun.serve({ port: 0, fetch: () => new Response('') })
+    const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('') })
     const port = server.port
     const rpcUrl = `http://127.0.0.1:${port}/rpc/${'k'.repeat(24)}`
     server.stop(true)

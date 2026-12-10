@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Other
+
+- `lodash-es` is `^4.18.1`, so installs get the fixes for GHSA-r5fr-rjxr-66jc and GHSA-xxjr-mmjv-4gpg. It was `^4.17.22`.
+
 ## 0.8.4 (2026-12-05)
 
 ### Commits

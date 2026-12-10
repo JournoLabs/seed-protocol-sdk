@@ -12,6 +12,7 @@ import { isEip7702ModularAccountPublishError } from '../../errors'
 let entryPoints: unknown = []
 const server = Bun.serve({
   port: 0,
+  hostname: '127.0.0.1',
   fetch: () => Response.json({ jsonrpc: '2.0', id: 1, result: entryPoints }),
 })
 const url = `http://127.0.0.1:${server.port}`

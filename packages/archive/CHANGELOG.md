@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Other
+
+- parse5 8.1.1 (from 8.0.1), still pinned exactly. 8.1.1 fixes crashes and quadratic parse times on hostile HTML. `html.ts` reads hEntry markup through `parseFragment` only, and tags written without whitespace between attributes (`<a href="x"title="y">`) now parse as two attributes, as browsers do.
+
 ## 0.8.4 (2026-12-05)
 
 - `exportArchive` includes a file stored under an `ipfs://<cid>` id (or another id a configured blob source reads), from the downloaded file or, for a bag built from the chain, through the source. `data/item.json` gives such an id as `storageId` (not `arweaveTransactionId`), PREMIS `originalName` is the id as written (it was `ar://ipfs://<cid>`), and the returned `arweaveTransactions` leave it out, since an anchor's path manifest names Arweave transactions. With no source for the id the property is listed in `omitted`, and the reason says so; a reproducible bag refuses it.
