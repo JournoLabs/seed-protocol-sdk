@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import yaml from 'js-yaml'
+import { load } from 'js-yaml'
 import { jobSteps, parseArgs } from '../ci-local.js'
 
-const workflow = yaml.load(fs.readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8'))
+const workflow = load(fs.readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8'))
 
 describe('jobSteps', () => {
   it('reads the Lint and test job in workflow order', () => {
