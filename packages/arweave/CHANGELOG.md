@@ -8,6 +8,7 @@ All notable changes to this package are documented in this file.
 
 - `getPublicArweaveRawUrl` returns `string | undefined`: undefined for an id with a scheme other than `ar://` (`ipfs://<cid>` gave `https://arweave.net/raw/ipfs://<cid>`). `MediaRefClassification` has a new member, `{ kind: 'storageUri'; uri }`, which `classifyMediaRef` returns for `ipfs://<cid>` (it returned `unknown`).
 - **Breaking:** Node 20 is no longer supported; the build targets Node 22. Node 20 reached end of life in April 2026.
+- **Breaking:** arweave-js 3 (from 1.15). `createTransaction` returns an arweave-js 3 `Transaction`: `getSignatureData()` and the crypto results of the arweave-js you sign it with are `Uint8Array`, not `Buffer`, so `.toString('hex')` on them gives comma-separated numbers. Format 1 transactions can no longer be created or signed.
 
 #### Fixes
 
