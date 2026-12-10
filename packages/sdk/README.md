@@ -19,7 +19,7 @@ Built and used by [PermaPress](https://permapress.xyz), the first client for See
 
 ## Requirements
 
-- **Node.js** `>= 20` and `<= 24`
+- **Node.js** `>= 22.12` and `<= 24`
 - **Browser:** Chrome or Edge 102, Firefox 114, Safari 26 or later ([supported browsers](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/GETTING_STARTED.md#supported-browsers))
 
 ## Installation

@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.18.1`. Node 20 reached end of life in April 2026.
+
 - `list_seeds` reads the Seed list once per page. It read it a second time after every full page to decide whether to say "More may follow".
 - `zod` is `^4.6.7`, so installs get the fix for GHSA-mrhx-c7xc-m3w5 (memory exhaustion validating oversized constrained collections). It was `^4.6.5`.
 

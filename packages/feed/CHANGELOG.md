@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.18.1`. Node 20 reached end of life in April 2026.
+
 #### Fixes
 
 - Atom feeds write the feed's `<author>` from `author` in the site config. It was never written.

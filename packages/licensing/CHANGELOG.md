@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.12.0`. Node 20 reached end of life in April 2026.
+
 #### Fixes
 
 - `summarySentence` no longer says "with no conditions" next to "Other conditions apply." Terms with an uncovered duty, prohibition or end-of-term block end with "Other conditions apply." and never say "with no conditions". Terms with only an uncovered permission end with "The license text grants other rights too."; only uncovered creator promises, "The license text has other terms."

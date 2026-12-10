@@ -41,7 +41,7 @@
   },
   "description": "Seed Protocol SDK monorepo",
   "engines": {
-    "node": ">= 20 <= 24"
+    "node": ">=22.12.0 <=24"
   },
   "license": "MIT",
   "private": true,

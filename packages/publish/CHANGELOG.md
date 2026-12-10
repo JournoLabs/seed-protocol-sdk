@@ -8,6 +8,7 @@ All notable changes to this project will be documented in this file.
 
 - **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.confirmSelfPay` is set without `payment.whenSponsorDeclines: 'user'`. Only the self-pay fallback calls it, so the callback never ran. `payment.sponsorPaymaster` is still accepted on its own: `getSponsorStatus` and `useSponsorStatus` read it without the fallback.
 - **Breaking:** `estimatePublishCost`'s `evm.gas`, `evm.eth`, `evm.usd` and `totalUsd` now cover every part of a split publish: they include one base transaction cost (`PUBLISH_GAS_HEURISTICS.BASE`) for each part after the first when `expectedPublishTransactions` is above 1. They counted the base once however many parts the publish went out in. The `expectedPublishTransactions` JSDoc said each part costs `evm.gas` of its own; it now says what the figure includes.
+- **Breaking:** Node 20 is no longer supported; the build targets Node 22. Node 20 reached end of life in April 2026.
 
 #### Features
 

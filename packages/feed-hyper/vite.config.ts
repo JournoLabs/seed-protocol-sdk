@@ -8,7 +8,7 @@ export default defineConfig({
       formats: ['es'],
       fileName: (_format, entryName) => `${entryName}.js`,
     },
-    target: 'node20',
+    target: 'node22',
     rollupOptions: {
       external: (id) =>
         id === '@seedprotocol/sdk' ||

@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.12.0`. Node 20 reached end of life in April 2026.
+
 ## 0.8.4 (2026-12-05)
 
 - `ipfsMirror` takes `required` (default `true`) and `onPinResult` (new types `IpfsMirrorOptions` and `PinResult`). With `required: false`, a failed pin upload or a CID not confirmed within `storedTimeoutMs` no longer fails the publish; the wrapped store's failures still do. `onPinResult({ id, cid, ok, error })` is called once per upload with the attested id and its CID: from `send` when the pin upload fails, else from `assertStored`. With `required: false`, the uploads after a failed one are still pinned; with `true`, `send` still stops at the first failure.

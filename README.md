@@ -27,7 +27,7 @@ For setup, schema definition, models, items, files, and React integration, see:
 
 ## Requirements
 
-- **Node.js** `>= 20` and `<= 24`
+- **Node.js** `>= 22.12` and `<= 24`
 - **Browser:** Chrome or Edge 102, Firefox 114, Safari 26 or later ([supported browsers](docs/GETTING_STARTED.md#supported-browsers))
 
 ## Installation
@@ -72,7 +72,7 @@ For full guides on schema, models, properties, items, files, and the CLI, see **
 ## Module support
 
 - **ESM** (recommended): `import { Schema, Model, Item } from '@seedprotocol/sdk'`
-- **CommonJS**: `const { Schema, Model, Item } = require('@seedprotocol/sdk')`. The package is ESM-only; `require()` loads the same ESM build through Node's `require(esm)`, so it needs Node 20.19+ or 22.12+.
+- **CommonJS**: `const { Schema, Model, Item } = require('@seedprotocol/sdk')`. The package is ESM-only; `require()` loads the same ESM build through Node's `require(esm)`, so it needs Node 22.12+.
 
 ## Packages
 

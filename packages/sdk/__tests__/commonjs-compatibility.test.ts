@@ -1,7 +1,7 @@
 /**
  * Checks that package.json's entry points (main/module/exports) point at files the rollup build actually
  * emits. The SDK ships no CommonJS build of its own entries: `require` conditions point at the same ESM
- * file as their `import` twin, which Node 20.19+ / 22.12+ loads via require(esm). A `require` condition
+ * file as their `import` twin, which Node 22.12+ loads via require(esm). A `require` condition
  * may also point at a CommonJS output (vite.cjs), whose chunks then need the .cjs extension.
  * scripts/check-dist-cjs-entries.js checks the built files really load under require().
  *

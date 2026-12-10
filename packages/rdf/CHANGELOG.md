@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.18.1`. Node 20 reached end of life in April 2026.
+
 #### Fixes
 
 - `SidecarReport.derivedIdsMismatch` is true when the ids were derived and any term in the sidecar is stale. It was true only when every term was, so a sidecar with one stale term and one current one got no warning. `seed-rdf check` says "Some terms are stale" instead of "Every term is stale". A sidecar with no terms is not a mismatch.

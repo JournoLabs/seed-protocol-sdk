@@ -17,7 +17,7 @@ See [docs/GATEWAY_HYPER.md](https://github.com/JournoLabs/seed-protocol-sdk/blob
 npm install @seedprotocol/gateway-hyper
 ```
 
-Requires Node 20+ and Holepunch native addons. Prefer Node over Bun. Installs the `seed-gateway` CLI.
+Requires Node 22.12+ and Holepunch native addons. Prefer Node over Bun. Installs the `seed-gateway` CLI.
 
 ## CLI
 

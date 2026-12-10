@@ -1,5 +1,11 @@
 # Changelog — @seedprotocol/feed-hyper
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.18.1`. Node 20 reached end of life in April 2026.
+
 ## 0.8.4 (2026-12-05)
 
 ### Commits

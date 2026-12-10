@@ -198,7 +198,7 @@ const config = [
   },
   // CommonJS build of the Vite plugin only, for CommonJS vite configs.
   // The SDK entries have no CJS build: package.json's "require" conditions
-  // point at the ESM files, which Node 20.19+ / 22.12+ loads via require(esm).
+  // point at the ESM files, which Node 22.12+ loads via require(esm).
   // One module graph means no second copy of the SDK's singletons.
   {
     input: {

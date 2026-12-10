@@ -7,6 +7,7 @@ All notable changes to this package are documented in this file.
 #### Breaking
 
 - `getPublicArweaveRawUrl` returns `string | undefined`: undefined for an id with a scheme other than `ar://` (`ipfs://<cid>` gave `https://arweave.net/raw/ipfs://<cid>`). `MediaRefClassification` has a new member, `{ kind: 'storageUri'; uri }`, which `classifyMediaRef` returns for `ipfs://<cid>` (it returned `unknown`).
+- **Breaking:** Node 20 is no longer supported; the build targets Node 22. Node 20 reached end of life in April 2026.
 
 #### Fixes
 

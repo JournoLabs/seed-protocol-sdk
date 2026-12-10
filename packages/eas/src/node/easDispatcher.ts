@@ -20,7 +20,7 @@ export type EasNodeDispatcherOptions = {
   keepAliveTimeoutMs?: number
 }
 
-/** Where undici keeps fetch's global dispatcher: `.2` from undici 7.x, `.1` in Node 20/22's undici 6. */
+/** Where undici keeps fetch's global dispatcher: `.2` from undici 7.x, `.1` in Node 22's undici 6. */
 const GLOBAL_DISPATCHER_KEYS = [Symbol.for('undici.globalDispatcher.2'), Symbol.for('undici.globalDispatcher.1')]
 
 /**

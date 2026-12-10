@@ -6,7 +6,7 @@ Publish Seed Protocol RSS/Atom/JSON feeds into a **Hyperdrive**, announce them o
 
 `seed-feed serve` accepts both drive paths (`/posts/rss.xml`) and historical HTTP paths (`/posts/rss`).
 
-Generation stays in [`@seedprotocol/feed`](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/packages/feed/README.md). This package is transport only (Node 20+). It pulls in Holepunch native modules (`sodium-native`, etc.). Part of [Seed Protocol](https://seedprotocol.io); see also [`@seedprotocol/sdk`](https://www.npmjs.com/package/@seedprotocol/sdk).
+Generation stays in [`@seedprotocol/feed`](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/packages/feed/README.md). This package is transport only (Node 22.12+). It pulls in Holepunch native modules (`sodium-native`, etc.). Part of [Seed Protocol](https://seedprotocol.io); see also [`@seedprotocol/sdk`](https://www.npmjs.com/package/@seedprotocol/sdk).
 
 ## Trust model
 
@@ -33,7 +33,7 @@ Generation stays in [`@seedprotocol/feed`](https://github.com/JournoLabs/seed-pr
 npm install @seedprotocol/feed-hyper
 ```
 
-Requires Node 20+ and a toolchain that can build Holepunch native addons. Installs the `seed-feed` CLI.
+Requires Node 22.12+ and a toolchain that can build Holepunch native addons. Installs the `seed-feed` CLI.
 
 ## Library API
 

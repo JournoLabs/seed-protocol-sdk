@@ -7,6 +7,7 @@ All notable changes to this package are documented in this file.
 #### Breaking
 
 - **Breaking:** The `@seedprotocol/sdk/node-eas-lodash` export is removed. Neither the SDK nor `@seedprotocol/publish` depends on eas-sdk any more, so Node needs no loader hook. A process started with `--import @seedprotocol/sdk/node-eas-lodash` fails at startup until the flag is dropped.
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0 <=24`; it was `^20.19.0 || >=22.12.0 <=24`. Node 20 reached end of life in April 2026.
 
 #### Features
 

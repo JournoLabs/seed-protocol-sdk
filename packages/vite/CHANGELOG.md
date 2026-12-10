@@ -5,6 +5,7 @@
 #### Breaking
 
 - **Breaking:** The `vite` peer range is `>=8.3.3`. It was `>=8.0.0`, which admitted Vite versions with published advisories, among them the high-severity GHSA-587h-7wmj-h5pm, GHSA-v2wj-q39q-566r and GHSA-p9ff-h696-f583. Upgrade Vite to 8.3.3 or later.
+- **Breaking:** Node 20 is no longer supported; the build targets Node 22. Node 20 reached end of life in April 2026.
 
 #### Fixes
 

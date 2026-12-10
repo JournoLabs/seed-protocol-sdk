@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.12.0`. Node 20 reached end of life in April 2026.
+
 ## 0.8.4 (2026-12-05)
 
 - `createEnvelopeDecryptor`'s decryptor returns null for bytes that aren't an envelope, as its type says. It threw `EnvelopeError('NOT_ENVELOPE')`. A damaged envelope still throws.

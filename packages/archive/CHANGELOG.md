@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** Requires Node 22.12 or later. `engines.node` is `>=22.12.0`; it was `>=20.18.1`. Node 20 reached end of life in April 2026.
+
 #### Other
 
 - parse5 8.1.1 (from 8.0.1), still pinned exactly. 8.1.1 fixes crashes and quadratic parse times on hostile HTML. `html.ts` reads hEntry markup through `parseFragment` only, and tags written without whitespace between attributes (`<a href="x"title="y">`) now parse as two attributes, as browsers do.
