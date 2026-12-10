@@ -15,6 +15,10 @@ All notable changes to this package are documented in this file.
 
 - `AttestationChangeHalves`, the type of `getAttestationChangesSince`'s `halves` option, is exported.
 
+#### Other
+
+- @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
+
 ## 0.8.4 (2026-12-05)
 
 #### Breaking

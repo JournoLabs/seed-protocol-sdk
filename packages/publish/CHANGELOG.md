@@ -9,6 +9,7 @@ All notable changes to this project will be documented in this file.
 - **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.confirmSelfPay` is set without `payment.whenSponsorDeclines: 'user'`. Only the self-pay fallback calls it, so the callback never ran. `payment.sponsorPaymaster` is still accepted on its own: `getSponsorStatus` and `useSponsorStatus` read it without the fallback.
 - **Breaking:** `estimatePublishCost`'s `evm.gas`, `evm.eth`, `evm.usd` and `totalUsd` now cover every part of a split publish: they include one base transaction cost (`PUBLISH_GAS_HEURISTICS.BASE`) for each part after the first when `expectedPublishTransactions` is above 1. They counted the base once however many parts the publish went out in. The `expectedPublishTransactions` JSDoc said each part costs `evm.gas` of its own; it now says what the figure includes.
 - **Breaking:** Node 20 is no longer supported; the build targets Node 22. Node 20 reached end of life in April 2026.
+- **Breaking:** `getArweave()` returns an arweave-js 3 instance (from 1.15). In Node its crypto results (`crypto.sign`, `crypto.hash`, `getSignatureData()`, `deepHash`) are `Uint8Array`, not `Buffer`; `wallets.getBalance()`, `wallets.getLastTransactionID()`, `network.getInfo()` and `network.getPeers()` throw on an HTTP error instead of returning the error body; requests time out after `timeout` (20 s by default) without response headers; malformed base64 throws. See the arweave-js 2.0.1 and 3.0.0 release notes.
 
 #### Features
 

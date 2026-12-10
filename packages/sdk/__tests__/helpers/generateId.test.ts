@@ -11,3 +11,12 @@ describe('generateId', () => {
     expect(generateId()).toBe('aB3dE5gH7j')
   })
 })
+
+describe('the nanoid alphabet', () => {
+  it('draws 10-character alphanumeric ids', async () => {
+    const { customAlphabet } = await vi.importActual<typeof import('nanoid')>('nanoid')
+    const { alphanumeric } = await import('nanoid-dictionary')
+    const randomId = customAlphabet(alphanumeric, 10)
+    for (let i = 0; i < 1000; i++) expect(randomId()).toMatch(/^[0-9A-Za-z]{10}$/)
+  })
+})

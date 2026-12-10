@@ -112,4 +112,14 @@ describe('generateRssXml', () => {
     expect(xml).toContain('<xml>')
     expect(xml).toContain('<xml2:name>Reserved</xml2:name>')
   })
+
+  it('keeps a value containing ]]> intact', () => {
+    const xml = generateRssXml({
+      title: 'T',
+      description: 'D',
+      items: [{ title: 'Post', description: '<p>a ]]> b</p>' }],
+    })
+
+    expect(xml).toContain('<description><![CDATA[<p>a ]]>]]&gt;<![CDATA[ b</p>]]></description>')
+  })
 })

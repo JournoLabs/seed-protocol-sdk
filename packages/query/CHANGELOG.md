@@ -23,6 +23,7 @@ All notable changes to this package are documented in this file.
 
 - The licensing code loads on the first `getLicense` or `getLicenseHistory` call, not when `@seedprotocol/query` is imported.
 - multiformats 14 (from 13) for ENS contenthash decoding. It rejects some malformed CIDs and multibase strings that 13 accepted, such as a non-minimal varint codec; `decodeContenthash` throws its `TypeError` on those.
+- @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
 
 ## 0.8.4 (2026-12-05)
 

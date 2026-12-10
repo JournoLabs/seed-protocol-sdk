@@ -12,6 +12,10 @@ All notable changes to this package are documented in this file.
 
 - `SidecarReport.derivedIdsMismatch` is true when the ids were derived and any term in the sidecar is stale. It was true only when every term was, so a sidecar with one stale term and one current one got no warning. `seed-rdf check` says "Some terms are stale" instead of "Every term is stale". A sidecar with no terms is not a mismatch.
 
+#### Other
+
+- @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
+
 ## 0.8.4 (2026-12-05)
 
 #### Breaking

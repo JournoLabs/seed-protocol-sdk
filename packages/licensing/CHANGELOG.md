@@ -13,6 +13,10 @@ All notable changes to this package are documented in this file.
 - `summarySentence` no longer says "with no conditions" next to "Other conditions apply." Terms with an uncovered duty, prohibition or end-of-term block end with "Other conditions apply." and never say "with no conditions". Terms with only an uncovered permission end with "The license text grants other rights too."; only uncovered creator promises, "The license text has other terms."
 - `validateTerms` tells you to write `AND`, `OR` and `WITH` in upper case when an SPDX expression that fails to parse contains them in lower case, instead of reporting only the first unknown license id.
 
+#### Other
+
+- @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
+
 ## 0.8.4 (2026-12-05)
 
 #### Breaking

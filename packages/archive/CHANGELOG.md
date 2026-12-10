@@ -11,6 +11,7 @@ All notable changes to this package are documented in this file.
 #### Other
 
 - parse5 8.1.1 (from 8.0.1), still pinned exactly. 8.1.1 fixes crashes and quadratic parse times on hostile HTML. `html.ts` reads hEntry markup through `parseFragment` only, and tags written without whitespace between attributes (`<a href="x"title="y">`) now parse as two attributes, as browsers do.
+- @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
 
 ## 0.8.4 (2026-12-05)
 

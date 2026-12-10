@@ -1,4 +1,4 @@
-import { utf8ToBytes } from '@noble/hashes/utils'
+import { utf8ToBytes } from '@noble/hashes/utils.js'
 import { keccak256Hex } from './keccak.js'
 
 const BYTES32_PREFIX = 'bytes32 '

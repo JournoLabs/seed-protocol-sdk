@@ -1,5 +1,5 @@
-import { sha3_256 } from '@noble/hashes/sha3'
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
+import { sha3_256 } from '@noble/hashes/sha3.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 
 type HashInput = string | Uint8Array | ArrayBuffer
 
