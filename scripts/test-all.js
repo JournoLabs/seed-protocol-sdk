@@ -46,7 +46,6 @@ const STEPS = [
   'node scripts/check-browser-entry-graph.js --fail',
   'node scripts/check-publish-core-no-thirdweb.js',
   'node scripts/check-archive-no-sdk.js',
-  'node scripts/check-eas-sdk-node-import.js',
   'node scripts/check-dts-consumer.js',
   'node scripts/check-released-changelogs.js',
   'bun run test:scripts',

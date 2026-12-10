@@ -7,8 +7,7 @@
  *
  * Most require entries point at the ESM file itself (Node 20.19+ / 22.12+ load
  * it via require(esm)). That breaks if the graph gains top-level await
- * (ERR_REQUIRE_ASYNC_MODULE) or an import Node can't resolve, so neither side
- * loads the node-eas-lodash hook here: plain Node must manage without it.
+ * (ERR_REQUIRE_ASYNC_MODULE) or an import Node can't resolve.
  * Exits 0 if all entries match; exits 1 and prints each problem otherwise.
  */
 

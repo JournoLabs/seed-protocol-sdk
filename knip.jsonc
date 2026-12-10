@@ -134,7 +134,6 @@
         "src/platform/index.ts",
         "src/platform/index.node.ts",
         "src/platform/index.browser.ts",
-        "src/node/easLodashRegister.js",
         // drizzle-kit config (bun run drizzle:update).
         "src/db/configs/migrations.config.ts",
         "scripts/*.{ts,mjs}",
