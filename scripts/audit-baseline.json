@@ -1,16 +1,6 @@
 {
-  "@fastify/busboy": [
-    "GHSA-x8mw-p69m-v3mx"
-  ],
   "@opentelemetry/propagator-jaeger": [
     "GHSA-45rx-2jwx-cxfr"
-  ],
-  "adm-zip": [
-    "GHSA-7q85-xj36-vmfc",
-    "GHSA-8238-w5pm-2374",
-    "GHSA-j5f4-cc29-5x44",
-    "GHSA-rcw4-f5rp-g42v",
-    "GHSA-xcpc-8h2w-3j85"
   ],
   "decode-uri-component": [
     "GHSA-qr28-fpjm-wq7f"
@@ -30,24 +20,11 @@
     "GHSA-52cp-r559-cp3m",
     "GHSA-5p4m-2wfm-xmqj"
   ],
-  "serialize-javascript": [
-    "GHSA-5c6j-r48x-rmvq"
-  ],
-  "tmp": [
-    "GHSA-ph9p-34f9-6g65"
-  ],
   "toml": [
     "GHSA-4qx8-w7c3-pj3p",
     "GHSA-9j65-hcg3-gc64",
     "GHSA-9qmh-m7c6-f92p",
     "GHSA-h895-cgqg-jf52"
-  ],
-  "undici": [
-    "GHSA-2m5v-pch6-74hx",
-    "GHSA-qrxm-fqhp-jwvm",
-    "GHSA-v9p9-hfj2-hcw8",
-    "GHSA-vrm6-8vpv-qv8q",
-    "GHSA-vxpw-j846-p89q"
   ],
   "ws": [
     "GHSA-37g9-w4hg-h9qr",
