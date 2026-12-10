@@ -35,7 +35,7 @@ jobs:
       # Same Bun as release.yml: the lockfile format is tied to the Bun version.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.3.14'
+          bun-version: '1.4.5'
 
       - uses: actions/setup-node@v6
         with:

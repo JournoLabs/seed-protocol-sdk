@@ -29,7 +29,7 @@ concurrency:
 
 env:
   # Node comes from .nvmrc (setup-node node-version-file), shared with local runs.
-  BUN_VERSION: '1.3.14'
+  BUN_VERSION: '1.4.5'
   # 12.2.0 is the first release with OIDC for `npm dist-tag`.
   NPM_VERSION: '12.2.0'
 
