@@ -1,7 +1,7 @@
 # 0041. Attestation data is encoded by @seedprotocol/eas
 
-- **Status:** Proposed
-- **Date:** 2026-12-09
+- **Status:** Accepted
+- **Date:** 2026-12-09 (accepted 2026-12-10)
 - **Scope:** `@seedprotocol/eas` (`encodeEasData`, `decodeEasData`, `parseEasSchema`, `NO_EXPIRATION`,
   the attestation request types), `@seedprotocol/sdk` (`getPublishPayload`, the `node-eas-lodash`
   export), `@seedprotocol/publish` (every service that builds or reads attestation data)
