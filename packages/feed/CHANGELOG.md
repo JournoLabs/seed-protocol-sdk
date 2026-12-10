@@ -13,11 +13,13 @@ All notable changes to this package are documented in this file.
 - Atom feeds write the feed's `<author>` from `author` in the site config. It was never written.
 - Atom `<content>` carries `type="html"`. Without it, readers showed the item's HTML as text.
 - `itemMarkdown` writes the authors of the first of `authors`, `Authors`, `author`, `Author` that has a name. An empty `authors: []` hid a populated `author`.
+- An RSS item value containing `]]>` is written as it is. The pretty printer added line breaks and indentation inside it.
 - `llmsTxt` also percent-encodes newlines, other control characters and `<` and `>` in link URLs. They broke the link line.
 
 #### Other
 
 - feedsmith 3.1 (from 2.9). It takes fast-xml-parser 5.12, which clears the fast-xml-parser advisories.
+- xmlbuilder2 5 (from 4). RSS output is unchanged apart from the `]]>` fix above.
 - turndown 7.2.5 (from 7.2.0), still pinned exactly. 7.2.1 fixes the indentation of content inside ordered list items in `htmlToMarkdown` output, and 7.2.2 replaces the regular-expression trim.
 
 ## 0.8.4 (2026-12-05)
