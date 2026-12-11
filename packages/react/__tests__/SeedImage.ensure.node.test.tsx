@@ -74,8 +74,16 @@ function makeImageProperty(overrides: Record<string, unknown> = {}) {
   } as any
 }
 
+// In the browser project the <img> really requests each gateway URL, and those hosts are blocked
+// in tests, so Chromium fires its own error events that move to the next gateway behind the
+// test's back. Drop them in the capture phase so only the test's fireEvent.error drives fallback.
+function dropBrowserImageErrors(event: Event) {
+  if (event.isTrusted && event.target instanceof HTMLImageElement) event.stopImmediatePropagation()
+}
+
 describe('SeedImage ensure / progressive gateway', () => {
   beforeEach(() => {
+    window.addEventListener('error', dropBrowserImageErrors, true)
     vi.clearAllMocks()
     mocks.pathExists.mockResolvedValue(false)
     mocks.ensureImageLocal.mockImplementation(
@@ -96,6 +104,7 @@ describe('SeedImage ensure / progressive gateway', () => {
 
   afterEach(() => {
     cleanup()
+    window.removeEventListener('error', dropBrowserImageErrors, true)
   })
 
   it('shows gateway URL while ensuring when local files are missing', async () => {
