@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -33,6 +33,30 @@ All notable changes to this project will be documented in this file.
 - `@ethereum-attestation-service/eas-sdk` is no longer a dependency, so installs no longer pull in eas-contracts and hardhat. Node processes no longer need `--import @seedprotocol/sdk/node-eas-lodash`.
 - permissionless 0.5 (from 0.4) for the EIP-7702 and managed-account senders. It brings its own `ox` 1.x as a dependency instead of an optional peer.
 - rdapper 0.18 (from 0.13) for domain ownership lookups. `normalizeRegistrableDomain` treats a CentralNic sub-registry name as registrable: `foo.uk.com` gives `foo.uk.com`, where it gave `uk.com`. `lookupDomainRegistry` reads WHOIS dates more strictly and prefers the registry's dates over a referral's, so for some ccTLDs its `creationDate`, and the fingerprint `fingerprintFromRegistrySnapshot` builds from it, can differ from what 0.13 returned for the same domain.
+
+### Commits
+
+#### Features
+
+- encode attestation data with @seedprotocol/eas (ea90ce46)
+- claim Ask and Claim helpers (0a47e773)
+
+#### Fixes
+
+- rpcTimeoutMs and the Thirdweb secret key reach the 7702 and ManagedAccount senders (965ba314)
+- cost estimate counts each part's base gas, the sponsor preflight the authorization, and carries evm.fallback (70823313)
+- refuse payment.confirmSelfPay without whenSponsorDeclines user (703ec999)
+- seedDelegateAddress false turns the Seed delegate off; an empty string throws (c23d1c06)
+- warn when an earlier part's receipt can't be read (d9e8a534)
+- EIP7702_DELEGATED_ELSEWHERE counts as a repeating attestation error (128de20a)
+- a replacing publish takes the parked run's licenseOffer (1baae7a1)
+- the parts-on-chain note counts every run's parts (75748413)
+- revokeClaim's errors name a Claim, not a stand-in Claim (8a18c8be)
+- refuse a Claim on an Ask not by the stand-in's attester (2dc863ff)
+
+#### Other
+
+- mark the estimate's gas change Breaking, reword the preflight note (a26e224e)
 
 ## 0.8.4 (2026-12-05)
 

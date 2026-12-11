@@ -1,6 +1,6 @@
 {
   "name": "seed-protocol",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "Read content published with Seed Protocol, with its version history and provenance.",
   "author": {
     "name": "JournoLabs"

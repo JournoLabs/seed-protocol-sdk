@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -17,6 +17,13 @@ All notable changes to this package are documented in this file.
 #### Other
 
 - parse5 8.1.1 (from 8.0.1), still pinned exactly. 8.1.1 fixes crashes and quadratic parse times on hostile HTML. Html attribute rewriting splices the original bytes and never re-serializes, so sealed Html stays byte-identical; tags written without whitespace between attributes (`<a href="x"title="y">`) now parse as two attributes, as browsers do.
+
+### Commits
+
+#### Fixes
+
+- one ar:// id pattern for the URL helpers and classifyMediaRef (dd069944)
+- read ar:// ids, and ipfs:// ids, in the URL helpers (beb5c0cf)
 
 ## 0.8.4 (2026-12-05)
 

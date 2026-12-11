@@ -1,6 +1,6 @@
 # Changelog — @seedprotocol/feed-hyper
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 

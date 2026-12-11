@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -21,6 +21,12 @@ All notable changes to this package are documented in this file.
 - feedsmith 3.1 (from 2.9). It takes fast-xml-parser 5.12, which clears the fast-xml-parser advisories.
 - xmlbuilder2 5 (from 4). RSS output is unchanged apart from the `]]>` fix above.
 - turndown 7.2.5 (from 7.2.0), still pinned exactly. 7.2.1 fixes the indentation of content inside ordered list items in `htmlToMarkdown` output, and 7.2.2 replaces the regular-expression trim.
+
+### Commits
+
+#### Fixes
+
+- itemMarkdown skips empty authors fields; llmsTxt encodes newlines and angle brackets (4b12bb66)
 
 ## 0.8.4 (2026-12-05)
 

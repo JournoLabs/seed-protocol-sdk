@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -10,6 +10,14 @@ All notable changes to this package are documented in this file.
 
 - `list_seeds` reads the Seed list once per page. It read it a second time after every full page to decide whether to say "More may follow".
 - `zod` is `^4.6.7`, so installs get the fix for GHSA-mrhx-c7xc-m3w5 (memory exhaustion validating oversized constrained collections). It was `^4.6.5`.
+
+### Commits
+
+#### Fixes
+
+- query: queryBySchema reports hasMore; list_seeds reads the Seed list once per page (37b47031)
+- query: list_seeds shows no Seed twice; alias skipped only when an alias in every snapshot (915b91c5)
+- list_seeds reads one extra row instead of a second page (67b102b1)
 
 ## 0.8.4 (2026-12-05)
 

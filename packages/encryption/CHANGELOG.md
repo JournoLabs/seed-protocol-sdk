@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 

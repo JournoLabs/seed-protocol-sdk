@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -29,6 +29,20 @@ All notable changes to this package are documented in this file.
 - nanoid 6 (from `^5.1.5`), which includes the fixes for GHSA-xwg4-73v4-xw9w, GHSA-28wg-ghj8-5hjv and GHSA-2v37-7h3g-55p8. Local ids are still 10 alphanumeric characters.
 - parse5 8.1.1 (from 8.0.1), still pinned exactly. 8.1.1 fixes crashes and quadratic parse times on hostile HTML. Html attribute rewriting splices the original bytes and never re-serializes, so sealed Html stays byte-identical; tags written without whitespace between attributes (`<a href="x"title="y">`) now parse as two attributes, as browsers do.
 - @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
+
+### Commits
+
+#### Features
+
+- encode publish payloads with @seedprotocol/eas (fde59acc)
+- type item.publish's licenseOffer option (b0498aa1)
+- Property.Text takes a private option (0c92304b)
+
+#### Fixes
+
+- upper-case operator hint matches whole tokens; recordPublishRequests uses the not-ready guard (bb40efc9)
+- publish attempt reads say the database is not ready before setup (35c7fa11)
+- arweave: read ar:// ids, and ipfs:// ids, in the URL helpers (beb5c0cf)
 
 ## 0.8.4 (2026-12-05)
 

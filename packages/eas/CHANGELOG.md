@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -18,6 +18,13 @@ All notable changes to this package are documented in this file.
 #### Other
 
 - @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
+
+### Commits
+
+#### Features
+
+- encodeEasData and decodeEasData, without eas-sdk (3f085fe4)
+- claim Ask and Claim schemas, claimKeyDigest and getAttestationsFromEas (488af7ac)
 
 ## 0.8.4 (2026-12-05)
 

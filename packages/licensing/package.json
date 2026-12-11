@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/licensing",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "License terms, catalog and deeds for Seed Protocol",
   "keywords": [
     "seed-protocol",

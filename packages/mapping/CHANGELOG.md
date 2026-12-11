@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5 (2026-12-11)
+
+No user-facing changes; released at the same version as the other packages.
+
 ## 0.8.4 (2026-12-05)
 
 ### Commits

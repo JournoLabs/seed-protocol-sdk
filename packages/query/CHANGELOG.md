@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -24,6 +24,25 @@ All notable changes to this package are documented in this file.
 - The licensing code loads on the first `getLicense` or `getLicenseHistory` call, not when `@seedprotocol/query` is imported.
 - multiformats 14 (from 13) for ENS contenthash decoding. It rejects some malformed CIDs and multibase strings that 13 accepted, such as a non-minimal varint codec; `decodeContenthash` throws its `TypeError` on those.
 - @noble/hashes 2 (from 1.8). Hashes, and the ids and UIDs built from them, are byte-identical. 2.x is ESM only.
+
+### Commits
+
+#### Features
+
+- getClaims and claimsByIdentity (518b58c8)
+
+#### Fixes
+
+- asOf reads treat a Seed revoked by asOf as not live (a6e647a2)
+- mcp: queryBySchema reports hasMore; list_seeds reads the Seed list once per page (37b47031)
+- mcp: list_seeds shows no Seed twice; alias skipped only when an alias in every snapshot (915b91c5)
+- diffVersionSnapshots reports a real camelCase property (f82bd12f)
+- getLicense returns null for a Seed revoked by asOf (8a81cecf)
+
+#### Other
+
+- load licensing on the first license read (84a72828)
+- claims reads and helpers (f0a924c5)
 
 ## 0.8.4 (2026-12-05)
 

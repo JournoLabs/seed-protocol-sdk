@@ -1,6 +1,6 @@
 # @seedprotocol/vite
 
-## Unreleased
+## 0.8.5 (2026-12-11)
 
 #### Breaking
 
@@ -10,6 +10,16 @@
 #### Fixes
 
 - The RDF sidecar check's ids warning appears when any sidecar term is stale and the schema file leaves out ids, and reads "a term is stale". It appeared only when every term was stale.
+
+### Commits
+
+#### Fixes
+
+- rdf: derivedIdsMismatch is true when any term is stale (2dd4fb50)
+
+#### Other
+
+- ADR 0040 is Accepted and in the index table; vite and rdf versions move together (46c92839)
 
 ## 0.8.4 (2026-12-05)
 
