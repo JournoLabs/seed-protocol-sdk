@@ -139,6 +139,11 @@ describe('assertPublishPaymentConfig', () => {
       assertPublishPaymentConfig({ bundlerUrl: 'https://b', payment: { sponsorPaymaster: '0x' + '5'.repeat(40) } }),
     ).not.toThrow()
   })
+  test('sponsorPaymaster needs the EIP-7702 sender: its deposit is read on EntryPoint v0.8', () => {
+    const sponsorPaymaster = '0x' + '5'.repeat(40)
+    rejects({ useModularExecutor: true, payment: { sponsorPaymaster } }, 'payment.sponsorPaymaster')
+    rejects({ payment: { sponsorPaymaster } }, 'payment.sponsorPaymaster')
+  })
   test('rejects a fallback without a separate paymasterUrl', () => {
     rejects({ bundlerUrl: 'https://b', payment: { whenSponsorDeclines: 'user' } }, 'paymasterUrl')
     rejects({ bundlerUrl: 'https://b', paymasterUrl: 'https://b', payment: { whenSponsorDeclines: 'user' } }, 'paymasterUrl')

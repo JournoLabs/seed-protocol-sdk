@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.sponsorPaymaster` is set on any sender but the EIP-7702 one (`bundlerUrl`). Its deposit is read on EntryPoint v0.8, so on a ManagedAccount (v0.6) or the connected wallet the publish preflight, `getSponsorStatus` and `useSponsorStatus` read the wrong deposit.
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

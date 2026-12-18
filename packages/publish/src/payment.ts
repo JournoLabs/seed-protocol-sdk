@@ -63,7 +63,8 @@ export interface PublishPaymentConfig {
   /**
    * The sponsoring paymaster's address. When set with `whenSponsorDeclines: 'user'`, a publish
    * reads its EntryPoint v0.8 deposit before uploading and asks `confirmSelfPay` up front when the
-   * deposit is under twice the publish's estimated gas cost.
+   * deposit is under twice the publish's estimated gas cost. EIP-7702 sender only: `initPublish`
+   * throws on any other sender.
    */
   sponsorPaymaster?: string
 }
@@ -255,6 +256,13 @@ export function assertPublishPaymentConfig(config: PaymentInputs): void {
           "can be told apart from a bundler error.",
       )
     }
+  }
+
+  if (payment.sponsorPaymaster && sender !== 'eip7702') {
+    throw new PublishPaymentConfigError(
+      'payment.sponsorPaymaster is set, but its deposit is read on EntryPoint v0.8, which only the EIP-7702 sender ' +
+        '(bundlerUrl) uses. Remove it for this sender.',
+    )
   }
 
   // Only the fallback path reads confirmSelfPay. (sponsorPaymaster also feeds the sponsor status read, so it
