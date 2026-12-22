@@ -6,8 +6,4 @@
  *
  * Plain TypeScript (no enums or other non-erasable syntax): vite.config.js imports it.
  */
-export const ALLOWED_TEST_HOSTS: Readonly<Record<string, string>> = {
-  // The SDK's default EAS indexer (EAS_ENDPOINT in @seedprotocol/eas). Item saves and model init
-  // look up property and model schemas there, and those lookups run in most SDK tests.
-  'optimism-sepolia.easscan.org': 'default EAS indexer: schema lookups on save and init',
-}
+export const ALLOWED_TEST_HOSTS: Readonly<Record<string, string>> = {}

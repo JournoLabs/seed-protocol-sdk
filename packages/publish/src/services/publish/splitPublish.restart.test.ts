@@ -298,7 +298,7 @@ afterEach(async () => {
 })
 
 /** Starts the publish in the first process and ends that process once part 1 has recorded. */
-async function landFirstPartThenStop(first: Process, onStopped?: (post: { seedLocalId: string }) => void) {
+async function landFirstPartThenStop(first: Process, onStopped?: (post: { seedLocalId: string }) => void | Promise<void>) {
   const post = await createDraftPost(first)
   await first.publish.setPublishWallet(first.wallet)
   await first.publish.PublishManager.ready()
@@ -310,7 +310,7 @@ async function landFirstPartThenStop(first: Process, onStopped?: (post: { seedLo
   expect(run).toBeDefined()
   await stopped
   expect(world.sends).toHaveLength(1)
-  onStopped?.(post)
+  await onStopped?.(post)
   world.stopAfterFirstPart = false
   await first.sdk.client.stop()
   return post.seedLocalId
@@ -375,9 +375,14 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
     'a new Publish after the host stopped the run goes on from the next part and signs with the config signer',
     async () => {
       const first = await startProcess(project)
-      const seedLocalId = await landFirstPartThenStop(first, (post) => {
+      const seedLocalId = await landFirstPartThenStop(first, async (post) => {
         // The host gives up waiting and stops the run: its row is interrupted, not restored.
         first.publish.PublishManager.stopPublish(post.seedLocalId)
+        // stopPublish doesn't wait for its write, and client.stop() closes the database.
+        await vi.waitFor(async () => {
+          const rows = await first.sdk.BaseDb.getAppDb()!.select().from(first.sdk.publishProcesses)
+          expect(rows.map((row) => row.status)).toEqual(['interrupted'])
+        })
       })
       const partOne = world.sends[0]!
       world.prepareSigners = []

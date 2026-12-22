@@ -52,10 +52,9 @@ The overrides, and the tests on the real default:
 
 ## No network in tests
 
-Tests reach only this machine (localhost, `*.localhost` and loopback addresses) and the hosts in
-`packages/sdk/__tests__/test-utils/allowedTestHosts.ts`. A request to any other host fails, and so
-does the test that made it, even when the code under test caught the error. A test that read from
-arweave.net on every run flaked whenever the gateway was slow.
+Tests reach only this machine (localhost, `*.localhost` and loopback addresses). A request to any
+other host fails, and so does the test that made it, even when the code under test caught the error.
+A test that read from arweave.net on every run flaked whenever the gateway was slow.
 
 - **Node:** `packages/sdk/__tests__/test-utils/noNetwork.node.ts`, a setup file of the NodeJS
   project and of every package's `vitest.config.ts`, blocks TCP connections
@@ -64,15 +63,30 @@ arweave.net on every run flaked whenever the gateway was slow.
   preloads `noNetwork.bun.ts`, the same guard for `bun test`.
 - **Browser:** `noNetwork.browser.ts`, imported by both `setup.browser.ts` files, wraps `fetch`,
   `XMLHttpRequest`, `WebSocket`, `EventSource` and `sendBeacon`. Chromium's
-  `--host-resolver-rules` (set in `vite.config.js`) fails DNS for every host but localhost and the
-  allowed ones, which covers workers and `<img>` loads; those fail without a message naming them.
+  `--host-resolver-rules` (set in `vite.config.js`) fails DNS for every host but localhost, which
+  covers workers and `<img>` loads; those fail without a message naming them.
 
-`allowedTestHosts.ts` maps each allowed host to the reason tests need the real service. It holds
-`optimism-sepolia.easscan.org`, the SDK's default EAS indexer: item saves and model init look up
-schemas there, in most SDK tests. Adding a host needs a reason in that file.
+`packages/sdk/__tests__/test-utils/allowedTestHosts.ts` lists hosts exempt from the block, each with
+the reason tests need the real service. It is empty.
 
 To fix a blocked request, mock it at the network boundary: stub `fetch`, configure a mock client
 (`MockArweaveClient`), or start a local server.
+
+### EAS indexer
+
+Item saves and model init look up schemas on the default EAS indexer,
+`optimism-sepolia.easscan.org`, in most SDK tests. The setup files above also install
+`test-utils/localEasIndexer.ts`, which answers requests to that URL inside `fetch`, in Node, bun and
+the browser. `getEasEndpoint()` still returns the production default, and nothing leaves the
+process. `tab.ts`, the extra page of the multi-tab test, installs it itself.
+
+The stand-in holds `REGISTERED_SCHEMAS`, the schemas registered on Optimism Sepolia that the tests
+look up (`string title`, `bytes32 image` and others), and no attestations. A `schemata` query by
+`id` answers from that list, an `attestations` query gets an empty list, and any other request fails
+the test that sent it. A definition that isn't in the list looks unregistered. A test that needs
+other rows passes its own client to `BaseEasClient.configure({ getEasClient })`, as
+`Item/saveSchemaLookups.test.ts` does. A test that needs the real indexer is a `*.live.test.ts`;
+`SEED_LIVE_NETWORK_TESTS=1` turns the stand-in off for the whole run.
 
 ### Arweave tests
 

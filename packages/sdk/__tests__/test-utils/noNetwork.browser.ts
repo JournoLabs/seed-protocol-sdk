@@ -1,10 +1,11 @@
 /**
- * Vitest setup file (browser): no network in tests beyond allowedTestHosts.ts. See networkGuard.ts. Wraps fetch,
+ * Vitest setup file (browser): no network in tests. See networkGuard.ts and localEasIndexer.ts. Wraps fetch,
  * XMLHttpRequest, WebSocket, EventSource and sendBeacon on the page. Requests from workers and
  * DOM loads (<img src>) are blocked by Chromium's --host-resolver-rules in vite.config.js
  * instead, without a test failure naming them.
  */
 import { afterAll, afterEach } from 'vitest'
+import { installLocalEasIndexer } from './localEasIndexer'
 import { assertNoBlockedRequests, blockRequest, liveNetworkAllowed, remoteHostOf } from './networkGuard'
 
 function installBrowserNetworkGuard(): void {
@@ -51,5 +52,6 @@ function installBrowserNetworkGuard(): void {
 }
 
 installBrowserNetworkGuard()
+installLocalEasIndexer()
 afterEach(() => assertNoBlockedRequests('during this test'))
 afterAll(() => assertNoBlockedRequests('in this file outside a test'))

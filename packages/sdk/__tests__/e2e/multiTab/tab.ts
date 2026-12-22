@@ -12,7 +12,11 @@ import { BaseDb } from '@/db/Db/BaseDb'
 import { eventEmitter } from '@/eventBus'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { isLeaderTab, TAB_ID } from '@/helpers/tabCoordinator'
+import { installLocalEasIndexer } from '../../test-utils/localEasIndexer'
 import { FILES_CHANGED_EVENT, notifyFilesWrittenOutsideCache } from '@/helpers/tabEvents'
+
+// The setup files don't run in this page.
+installLocalEasIndexer()
 
 const filesDir = new URLSearchParams(location.search).get('filesDir')
 if (!filesDir) throw new Error('tab.html needs ?filesDir=')
