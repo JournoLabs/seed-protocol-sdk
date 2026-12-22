@@ -8,7 +8,7 @@ import {
   updatePublishAttempt,
 } from '@seedprotocol/sdk'
 import { publishMachine } from '../publish'
-import { assignRestoreFromDb } from './actions/assignRestoreFromDb'
+import { assignRestoreStatus } from './actions/assignRestoreStatus'
 import { createPublish } from './actions/createPublish'
 import { isParkedRun, isParkedValue } from './parkedRun'
 import { latestPublishRow } from './latestPublishRow'
@@ -23,8 +23,8 @@ import { requestSavePublish } from './actions/requestSavePublish'
 import { publishDone } from './actions/publishDone'
 import { removeSubscription } from './actions/removeSubscription'
 import { restoreFromDb, restoreWhenDbReady, type PublishRestoreStatus } from './actors/restoreFromDb'
-import { queueCreatePublish } from './actions/queueCreatePublish'
-import { drainPendingCreates } from './actions/drainPendingCreates'
+import { queueUntilRestored } from './actions/queueUntilRestored'
+import { drainPendingEvents } from './actions/drainPendingEvents'
 import { registerCreatePublishResolver } from './createPublishResult'
 import { setPublishManagerRef } from './publishManagerRef'
 import {
@@ -34,6 +34,7 @@ import {
   isHoldingPublishLock,
   publishLockDecided,
   publishLockHolder,
+  releaseAllPublishLocks,
   releasePublishLock,
   tryHoldPublishLock,
 } from './publishLocks'
@@ -41,6 +42,16 @@ import { setTakeoverTarget, stopWatchingForTakeovers, watchForTakeover } from '.
 import { type RestoredRun } from './actors/restoreRun'
 import { forgetRestoredRunId, isRestoredRunId } from './actors/restoredRunIds'
 import { settleAttestationAttempt, type AttestationSettleResult } from './settleAttestationAttempt'
+import { interruptPublish } from './interruptPublish'
+import {
+  beginPublishStart,
+  endPublishStart,
+  forgetStopsForRestore,
+  isPublishStarting,
+  noteStop,
+  noteStopAll,
+  type PublishStart,
+} from './stopsBeforeRun'
 import debug from 'debug'
 
 const logger = debug('seedProtocol:PublishManager:index')
@@ -74,17 +85,17 @@ export type PublishBlocker =
 export interface PublishManagerMachineContext {
   publishProcesses: Map<string, import('xstate').ActorRef<any, any>>
   subscriptions: Map<string, import('xstate').ActorRef<any, import('xstate').EventObject>>
-  /** CREATE_PUBLISH events received before restore finishes. */
-  pendingCreates: PublishManagerEvent[]
+  /** Events received before restore finishes that need it to have finished, in order. */
+  pendingEvents: PublishManagerEvent[]
   /** Last finished actor per seed. Not used by the in-flight duplicate guard. */
   settledPublishes: Map<string, import('xstate').ActorRef<any, any>>
   restoreStatus: PublishRestoreStatus
 }
 
 type PublishManagerEvent =
-  | { type: 'RESTORE_FROM_DB_DONE'; publishProcesses: PublishManagerMachineContext['publishProcesses']; subscriptions: PublishManagerMachineContext['subscriptions']; status: PublishRestoreStatus; heldElsewhere?: string[] }
-  | ({ type: 'PUBLISH_TAKEN_OVER'; seedLocalId: string } & RestoredRun)
-  | { type: 'CREATE_PUBLISH'; item: import('@seedprotocol/sdk').Item<any>; address: string; account?: unknown; options?: import('../../config').CreatePublishOptions; createToken?: number; replaceParked?: ReplaceParked }
+  | { type: 'RESTORE_FROM_DB_DONE'; status: PublishRestoreStatus; heldElsewhere?: string[] }
+  | ({ type: 'PUBLISH_RESUMED'; seedLocalId: string } & RestoredRun)
+  | { type: 'CREATE_PUBLISH'; item: import('@seedprotocol/sdk').Item<any>; address: string; account?: unknown; options?: import('../../config').CreatePublishOptions; createToken?: number; replaceParked?: ReplaceParked; start?: PublishStart }
   | { type: 'ADD_SUBSCRIPTION'; seedLocalId: string; newSubscription?: import('xstate').ActorRef<any, any> }
   | { type: 'REQUEST_SAVE_PUBLISH'; seedLocalId: string; publishProcess?: unknown; triggerPublishDone?: boolean }
   | { type: 'SAVE_PUBLISH_DONE'; seedLocalId: string; triggerPublishDone?: boolean }
@@ -107,33 +118,31 @@ export const publishManagerMachine = setup({
     restoreWhenDbReady,
   },
   actions: {
-    assignRestoreFromDb,
+    assignRestoreStatus,
     watchHeldElsewhere: ({ event }: { event: PublishManagerEvent }) => {
       if (event.type !== 'RESTORE_FROM_DB_DONE') return
       for (const seedLocalId of event.heldElsewhere ?? []) watchForTakeover(seedLocalId)
     },
-    // The manager holds these runs now, so their attestation step no longer asks about them as restored ones.
-    forgetHandedOverRuns: ({ event }: { event: PublishManagerEvent }) => {
-      const runs =
-        event.type === 'RESTORE_FROM_DB_DONE'
-          ? [...event.publishProcesses.values()]
-          : event.type === 'PUBLISH_TAKEN_OVER'
-            ? [event.publishProcess]
-            : []
-      for (const run of runs) {
-        forgetRestoredRunId((run.getSnapshot() as { context?: { publishRunId?: string } } | undefined)?.context?.publishRunId)
-      }
+    // Until the database is there, a later restore still has the stops to apply.
+    forgetStopsForRestore: ({ event }: { event: PublishManagerEvent }) => {
+      if (event.type === 'RESTORE_FROM_DB_DONE' && event.status.outcome !== 'dbNotReady') forgetStopsForRestore()
     },
-    assignTakenOver: assign(({ context, event }: { context: PublishManagerMachineContext; event: PublishManagerEvent }) => {
-      if (event.type !== 'PUBLISH_TAKEN_OVER') return {}
+    // The manager holds this run now, so its attestation step no longer asks about it as a restored one.
+    forgetHandedOverRun: ({ event }: { event: PublishManagerEvent }) => {
+      if (event.type !== 'PUBLISH_RESUMED') return
+      const snapshot = event.publishProcess.getSnapshot() as { context?: { publishRunId?: string } } | undefined
+      forgetRestoredRunId(snapshot?.context?.publishRunId)
+    },
+    assignResumed: assign(({ context, event }: { context: PublishManagerMachineContext; event: PublishManagerEvent }) => {
+      if (event.type !== 'PUBLISH_RESUMED') return {}
       return {
         publishProcesses: new Map(context.publishProcesses).set(event.seedLocalId, event.publishProcess),
         subscriptions: new Map(context.subscriptions).set(event.seedLocalId, event.subscription),
       }
     }),
     createPublish,
-    queueCreatePublish,
-    drainPendingCreates,
+    queueUntilRestored,
+    drainPendingEvents,
     addSubscription,
     requestSavePublish,
     publishDone,
@@ -150,19 +159,59 @@ export const publishManagerMachine = setup({
   context: {
     publishProcesses: new Map(),
     subscriptions: new Map(),
-    pendingCreates: [],
+    pendingEvents: [],
     settledPublishes: new Map(),
     restoreStatus: { outcome: 'pending' },
+  },
+  // In either state: restore hands over each run as it starts, so runs save, end and are stopped
+  // while it goes on.
+  on: {
+    PUBLISH_RESUMED: {
+      actions: ['assignResumed', 'forgetHandedOverRun'],
+    },
+    ADD_SUBSCRIPTION: {
+      actions: ['addSubscription'],
+    },
+    REQUEST_SAVE_PUBLISH: {
+      actions: ['requestSavePublish'],
+    },
+    SAVE_PUBLISH_DONE: [
+      {
+        guard: ({ event }) => (event as { triggerPublishDone?: boolean }).triggerPublishDone === true,
+        actions: ['publishDone'],
+      },
+    ],
+    PUBLISH_DONE: {
+      actions: ['publishDone'],
+    },
+    REMOVE_SUBSCRIPTION: {
+      actions: ['removeSubscription'],
+    },
+    STOP_PUBLISH: {
+      actions: ['stopPublish'],
+    },
+    STOP_ALL: {
+      actions: ['stopAll'],
+    },
+    LEAVE_FOR_WALLET: {
+      actions: ['leaveForWallet'],
+    },
   },
   states: {
     restoreFromDb: {
       on: {
         RESTORE_FROM_DB_DONE: {
           target: 'active',
-          actions: ['assignRestoreFromDb', 'forgetHandedOverRuns', 'watchHeldElsewhere'],
+          actions: ['assignRestoreStatus', 'forgetStopsForRestore', 'watchHeldElsewhere'],
         },
         CREATE_PUBLISH: {
-          actions: ['queueCreatePublish'],
+          actions: ['queueUntilRestored'],
+        },
+        RETRY_ATTESTATIONS: {
+          actions: ['queueUntilRestored'],
+        },
+        GIVE_UP: {
+          actions: ['queueUntilRestored'],
         },
       },
       invoke: {
@@ -171,53 +220,23 @@ export const publishManagerMachine = setup({
       },
     },
     active: {
-      entry: 'drainPendingCreates',
+      entry: 'drainPendingEvents',
       invoke: {
         src: 'restoreWhenDbReady',
         input: ({ context }) => ({ context, status: context.restoreStatus }),
       },
       on: {
         RESTORE_FROM_DB_DONE: {
-          actions: ['assignRestoreFromDb', 'forgetHandedOverRuns', 'watchHeldElsewhere'],
-        },
-        PUBLISH_TAKEN_OVER: {
-          actions: ['assignTakenOver', 'forgetHandedOverRuns'],
+          actions: ['assignRestoreStatus', 'forgetStopsForRestore', 'watchHeldElsewhere'],
         },
         CREATE_PUBLISH: {
           actions: ['createPublish'],
         },
-        ADD_SUBSCRIPTION: {
-          actions: ['addSubscription'],
-        },
-        REQUEST_SAVE_PUBLISH: {
-          actions: ['requestSavePublish'],
-        },
-        SAVE_PUBLISH_DONE: [
-          {
-            guard: ({ event }) => (event as { triggerPublishDone?: boolean }).triggerPublishDone === true,
-            actions: ['publishDone'],
-          },
-        ],
-        PUBLISH_DONE: {
-          actions: ['publishDone'],
-        },
-        REMOVE_SUBSCRIPTION: {
-          actions: ['removeSubscription'],
-        },
         RETRY_ATTESTATIONS: {
           actions: ['retryAttestations'],
         },
-        STOP_PUBLISH: {
-          actions: ['stopPublish'],
-        },
         GIVE_UP: {
           actions: ['giveUpPublish'],
-        },
-        STOP_ALL: {
-          actions: ['stopAll'],
-        },
-        LEAVE_FOR_WALLET: {
-          actions: ['leaveForWallet'],
         },
       },
     },
@@ -227,7 +246,7 @@ export const publishManagerMachine = setup({
 const initialManagerContext = {
   publishProcesses: new Map(),
   subscriptions: new Map(),
-  pendingCreates: [] as PublishManagerEvent[],
+  pendingEvents: [] as PublishManagerEvent[],
   settledPublishes: new Map(),
   restoreStatus: { outcome: 'pending' } as PublishRestoreStatus,
 }
@@ -274,6 +293,12 @@ function ensurePublishManagerStarted() {
   publishManagerStarted = true
 }
 
+/** Whether a restore that may still start saved publishes is to come, or running. */
+const isRestorePending = () => {
+  const { outcome } = publishManager.getSnapshot().context.restoreStatus
+  return outcome === 'pending' || outcome === 'dbNotReady'
+}
+
 // Set ref for subscribe actor to call savePublish, onPublishDone, removeSubscription
 setPublishManagerRef({
   savePublish: (seedLocalId, publishProcess, options) => {
@@ -307,7 +332,7 @@ setPublishManagerRef({
 setTakeoverTarget({
   ready: () => PublishManager.ready(),
   hasRun,
-  takenOver: (seedLocalId, run) => publishManager.send({ type: 'PUBLISH_TAKEN_OVER', seedLocalId, ...run }),
+  resumed: (seedLocalId, run) => publishManager.send({ type: 'PUBLISH_RESUMED', seedLocalId, ...run }),
   announce: announcePublishLockTaken,
 })
 
@@ -394,6 +419,7 @@ export const PublishManager = {
    * open, or when that seed is already in flight, in this tab or another one. A run of the seed in
    * this tab parked after a failed attestation is stopped, its row marked `interrupted`, and
    * replaced: the new run reuses its stored uploads and goes on from its recorded parts (ADR 0036).
+   * Also `undefined` when `stopPublish` or `stopAll` is called before the run starts.
    * This promise means the process started, not that the chain publish finished.
    */
   createPublish: async (
@@ -403,34 +429,45 @@ export const PublishManager = {
     options?: import('../../config').CreatePublishOptions
   ): Promise<import('xstate').ActorRef<any, any> | undefined> => {
     const { seedLocalId } = item
-    // A takeover or a stop deciding on this tab's lock goes first: its outcome is what this
-    // Publish finds (a run, or no lock).
-    let heldBefore: boolean
-    for (;;) {
-      await publishLockDecided(seedLocalId)
-      heldBefore = isHoldingPublishLock(seedLocalId)
-      if (!(await tryHoldPublishLock(seedLocalId))) {
-        console.warn(`[createPublish] "${seedLocalId}" is already publishing in another tab; skipping.`)
-        return undefined
+    const start = beginPublishStart(seedLocalId)
+    try {
+      // A takeover or a stop deciding on this tab's lock goes first: its outcome is what this
+      // Publish finds (a run, or no lock).
+      let heldBefore: boolean
+      for (;;) {
+        await publishLockDecided(seedLocalId)
+        if (start.stopped) return undefined
+        heldBefore = isHoldingPublishLock(seedLocalId)
+        if (!(await tryHoldPublishLock(seedLocalId))) {
+          console.warn(`[createPublish] "${seedLocalId}" is already publishing in another tab; skipping.`)
+          return undefined
+        }
+        if (!isDecidingPublishLock(seedLocalId)) break
       }
-      if (!isDecidingPublishLock(seedLocalId)) break
+      // Restore may still bring back a run of the seed; a parked one is replaced.
+      if (publishManagerStarted && publishManager.getSnapshot().value !== 'active') await PublishManager.ready()
+      const blocker = await PublishManager.publishBlocker(seedLocalId)
+      const replaceParked = blocker === 'parked' ? await replaceParkedFrom(seedLocalId) : undefined
+      const publishProcess =
+        start.stopped || blocker === 'running' || blocker === 'attempt_open'
+          ? undefined
+          : await new Promise<import('xstate').ActorRef<any, any> | undefined>((resolve) => {
+              const createToken = registerCreatePublishResolver(resolve)
+              publishManager.send({ type: 'CREATE_PUBLISH', item, address, account, options, createToken, replaceParked, start })
+            })
+      // Nothing spawned (e.g. no address, or stopped): don't keep a lock that no run and no other
+      // Publish of the seed uses.
+      if (!publishProcess) {
+        endPublishStart(start)
+        await publishLockDecided(seedLocalId)
+        if (!hasRun(seedLocalId) && !isPublishStarting(seedLocalId)) releasePublishLock(seedLocalId)
+      }
+      // Other tabs queue to take it over should this tab close.
+      if (publishProcess && !heldBefore) announcePublishLockTaken(seedLocalId)
+      return publishProcess
+    } finally {
+      endPublishStart(start)
     }
-    // A run restore brings back isn't in the map until restore ends; a parked one is replaced.
-    if (publishManagerStarted && publishManager.getSnapshot().value !== 'active') await PublishManager.ready()
-    const blocker = await PublishManager.publishBlocker(seedLocalId)
-    const replaceParked = blocker === 'parked' ? await replaceParkedFrom(seedLocalId) : undefined
-    const publishProcess =
-      blocker === 'running' || blocker === 'attempt_open'
-        ? undefined
-        : await new Promise<import('xstate').ActorRef<any, any> | undefined>((resolve) => {
-            const createToken = registerCreatePublishResolver(resolve)
-            publishManager.send({ type: 'CREATE_PUBLISH', item, address, account, options, createToken, replaceParked })
-          })
-    // Nothing spawned (e.g. no address): don't keep a lock this call took.
-    if (!publishProcess && !heldBefore) releasePublishLock(seedLocalId)
-    // Other tabs queue to take it over should this tab close.
-    if (publishProcess && !heldBefore) announcePublishLockTaken(seedLocalId)
-    return publishProcess
   },
   retryAttestations: (seedLocalId: string, account?: import('../../helpers/seedSigner').PublishWallet) =>
     publishManager.send({ type: 'RETRY_ATTESTATIONS', seedLocalId, account }),
@@ -476,7 +513,18 @@ export const PublishManager = {
     await PublishManager.ready()
     return settleAttestationAttempt(seedLocalId, publisher, hasRun)
   },
-  stopPublish: (seedLocalId: string) => publishManager.send({ type: 'STOP_PUBLISH', seedLocalId }),
+  /**
+   * Stops the seed's publish in this tab and marks its row `interrupted`, so nothing resumes it. It
+   * can be called at any time: a saved publish restore hasn't started yet isn't started, and a
+   * `createPublish` of the seed still starting resolves `undefined`. Returns before the row is
+   * written; `await client.stop()` waits for that.
+   */
+  stopPublish: (seedLocalId: string) => {
+    noteStop(seedLocalId, isRestorePending())
+    if (publishManagerStarted) publishManager.send({ type: 'STOP_PUBLISH', seedLocalId })
+    // Nothing runs here yet, and the manager may never start: an event would wait for that.
+    else void interruptPublish(seedLocalId)
+  },
   /**
    * Ends a publish waiting after a failed attestation (`attestationFailureRecoverable`, its direct
    * EAS twin, or `attestationOutcomeUnknown`) as `failed`, keeping its error, unlike `stopPublish`,
@@ -493,7 +541,20 @@ export const PublishManager = {
    * or releasing the lock.
    */
   query: (seedLocalId: string) => PublishManager.getPublish(seedLocalId)?.getSnapshot(),
-  stopAll: () => publishManager.send({ type: 'STOP_ALL' }),
+  /**
+   * Stops this tab's publishes and lets their locks go, leaving their rows `in_progress`. Called
+   * before restore has ended, it also keeps restore from starting any until this tab registers a
+   * publish wallet with other addresses.
+   */
+  stopAll: () => {
+    noteStopAll(isRestorePending())
+    if (publishManagerStarted) {
+      publishManager.send({ type: 'STOP_ALL' })
+      return
+    }
+    releaseAllPublishLocks()
+    stopWatchingForTakeovers()
+  },
   getPublish: (seedLocalId: string) => {
     const ctx = publishManager.getSnapshot().context
     return ctx.publishProcesses.get(seedLocalId) ?? ctx.settledPublishes.get(seedLocalId)

@@ -57,6 +57,8 @@ Locks there is no one to hand the publish to, so the run waits in place until th
 tab's locks go and leaves the rows `in_progress`, so another open tab takes those publishes over too.
 It stops this tab's waits for other tabs' locks; the next change of its wallet's addresses queues it
 again for those publishes and for the ones it stopped, each taken only with the matching wallet.
+Called while the tab is still restoring its publishes at load, it ends the ones already started and
+leaves the rest in the same way.
 A publish stopped with `stopPublish` is marked `interrupted` before its lock goes, so no tab resumes
 it.
 

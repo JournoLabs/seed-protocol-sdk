@@ -151,7 +151,8 @@ describe('publish locks', () => {
     BaseDb.isAppDbReady = () => true
     BaseDb.getAppDb = () => ({ select: () => ({ from: () => ({ where: async () => rows }) }) }) as never
 
-    let restored: Map<string, { stop: () => void }> | undefined
+    const restored = new Map<string, { stop: () => void }>()
+    let done = false
     const machine = setup({ actors: { restoreFromDb } }).createMachine({
       initial: 'restoring',
       states: {
@@ -161,12 +162,12 @@ describe('publish locks', () => {
             input: () => ({ context: { publishProcesses: new Map(), subscriptions: new Map() } }),
           },
           on: {
-            RESTORE_FROM_DB_DONE: {
-              target: 'done',
+            PUBLISH_RESUMED: {
               actions: ({ event }) => {
-                restored = (event as unknown as { publishProcesses: typeof restored }).publishProcesses
+                restored.set(event.seedLocalId as string, event.publishProcess as { stop: () => void })
               },
             },
+            RESTORE_FROM_DB_DONE: { target: 'done', actions: () => (done = true) },
           },
         },
         done: {},
@@ -174,12 +175,12 @@ describe('publish locks', () => {
     })
     const actor = createActor(machine)
     actor.start()
-    await waitUntilOrThrow(() => restored !== undefined, 'restoreFromDb to send RESTORE_FROM_DB_DONE')
+    await waitUntilOrThrow(() => done, 'restoreFromDb to send RESTORE_FROM_DB_DONE')
 
-    expect([...restored!.keys()]).toEqual(['seed-here'])
+    expect([...restored.keys()]).toEqual(['seed-here'])
     expect(isHoldingPublishLock('seed-here')).toBe(true)
     expect(isHoldingPublishLock('seed-elsewhere')).toBe(false)
-    restored!.forEach((process) => process.stop())
+    restored.forEach((process) => process.stop())
     actor.stop()
   }, TEST_TIMEOUT_MS)
 
@@ -203,7 +204,8 @@ describe('publish locks', () => {
     BaseDb.isAppDbReady = () => true
     BaseDb.getAppDb = () => ({ select: () => ({ from: () => ({ where: async () => rows }) }) }) as never
 
-    let restored: Map<string, { stop: () => void }> | undefined
+    const restored = new Map<string, { stop: () => void }>()
+    let done = false
     const machine = setup({ actors: { restoreFromDb } }).createMachine({
       initial: 'restoring',
       states: {
@@ -213,12 +215,12 @@ describe('publish locks', () => {
             input: () => ({ context: { publishProcesses: new Map(), subscriptions: new Map() } }),
           },
           on: {
-            RESTORE_FROM_DB_DONE: {
-              target: 'done',
+            PUBLISH_RESUMED: {
               actions: ({ event }) => {
-                restored = (event as unknown as { publishProcesses: typeof restored }).publishProcesses
+                restored.set(event.seedLocalId as string, event.publishProcess as { stop: () => void })
               },
             },
+            RESTORE_FROM_DB_DONE: { target: 'done', actions: () => (done = true) },
           },
         },
         done: {},
@@ -226,9 +228,9 @@ describe('publish locks', () => {
     })
     const actor = createActor(machine)
     actor.start()
-    await waitUntilOrThrow(() => restored !== undefined, 'restoreFromDb to send RESTORE_FROM_DB_DONE')
+    await waitUntilOrThrow(() => done, 'restoreFromDb to send RESTORE_FROM_DB_DONE')
 
-    expect([...restored!.keys()]).toEqual([])
+    expect([...restored.keys()]).toEqual([])
     expect(await publishLockHolder('seed-needs-wallet')).toBe('none')
     actor.stop()
   }, TEST_TIMEOUT_MS)

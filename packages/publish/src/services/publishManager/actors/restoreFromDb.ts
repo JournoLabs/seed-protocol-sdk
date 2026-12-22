@@ -1,8 +1,11 @@
 import { BaseDb, publishProcesses } from '@seedprotocol/sdk'
 import { EventObject, fromCallback } from 'xstate'
 import { eq } from 'drizzle-orm'
-import { isHoldingPublishLock, tryHoldPublishLock } from '../publishLocks'
-import { readPublishRow, startRestoredRun } from './restoreRun'
+import { isHoldingPublishLock, releasePublishLock, tryHoldPublishLock } from '../publishLocks'
+import { interruptPublish } from '../interruptPublish'
+import { isAllStoppedBeforeRestore, isStoppedBeforeRestore } from '../stopsBeforeRun'
+import { waitForWallet } from '../walletWait'
+import { readPublishRow, startRestoredRun, type RestoredRun } from './restoreRun'
 import debug from 'debug'
 
 const logger = debug('seedProtocol:services:PublishManager:actors:restoreFromDb')
@@ -56,23 +59,21 @@ export type PublishRestoreStatus = {
 type RestoreResult = {
   /** Seeds whose in-progress publish another tab runs: this tab takes each over if that tab closes. */
   heldElsewhere?: string[]
-  publishProcesses: Map<string, import('xstate').ActorRef<any, any>>
-  subscriptions: Map<string, import('xstate').ActorRef<any, EventObject>>
   status: PublishRestoreStatus
 }
 
-async function restorePublishes(context: RestoreFromDbInput['context'], dbReady: boolean): Promise<RestoreResult> {
-  const newPublishProcesses = new Map<string, import('xstate').ActorRef<any, any>>()
-  const newSubscriptions = new Map<string, import('xstate').ActorRef<any, EventObject>>()
-  const result = (status: PublishRestoreStatus): RestoreResult => ({
-    publishProcesses: newPublishProcesses,
-    subscriptions: newSubscriptions,
-    status,
-  })
-  if (!dbReady) return result({ outcome: 'dbNotReady' })
+/** Gives the manager a run as soon as it starts, so a stop during restore finds it. */
+type HandOver = (seedLocalId: string, run: RestoredRun) => void
+
+async function restorePublishes(
+  context: RestoreFromDbInput['context'],
+  dbReady: boolean,
+  handOver: HandOver,
+): Promise<RestoreResult> {
+  if (!dbReady) return { status: { outcome: 'dbNotReady' } }
 
   const db = BaseDb.getAppDb()
-  if (!db) return result({ outcome: 'dbNotReady' })
+  if (!db) return { status: { outcome: 'dbNotReady' } }
 
   const inProgress = await db
     .select()
@@ -91,6 +92,11 @@ async function restorePublishes(context: RestoreFromDbInput['context'], dbReady:
   const unreadableSeedLocalIds: string[] = []
   const heldElsewhere: string[] = []
   for (const publishProcessRecord of bySeed.values()) {
+    if (isStoppedBeforeRestore(publishProcessRecord.seedLocalId)) {
+      // Again here, as the stop may have come before the database.
+      await interruptPublish(publishProcessRecord.seedLocalId)
+      continue
+    }
     const read = readPublishRow(publishProcessRecord)
     if (read === 'unreadable') {
       unreadableSeedLocalIds.push(publishProcessRecord.seedLocalId)
@@ -102,6 +108,11 @@ async function restorePublishes(context: RestoreFromDbInput['context'], dbReady:
     // This tab already holds the lock: a run started since (a takeover, or a Publish while a late
     // restore waited for the database) owns it. `context` can be older than that run.
     if (isHoldingPublishLock(read.seedLocalId)) continue
+    // Left as stopAll leaves a run: in progress, until a wallet that publishes as its address comes.
+    if (isAllStoppedBeforeRestore()) {
+      waitForWallet(read.seedLocalId, read.parsed.context?.address)
+      continue
+    }
     // Another open tab is already running this publish; it keeps it, and this tab takes it over if
     // that tab closes. Checked first: a publish another tab is uploading looks unrestorable here,
     // and must not be marked interrupted.
@@ -109,28 +120,38 @@ async function restorePublishes(context: RestoreFromDbInput['context'], dbReady:
       heldElsewhere.push(read.seedLocalId)
       continue
     }
-    const run = await startRestoredRun(read, publishProcessRecord)
-    if (!run) continue
-    newPublishProcesses.set(read.seedLocalId, run.publishProcess)
-    newSubscriptions.set(read.seedLocalId, run.subscription)
+    // A stop while the lock was asked for may have let it go before this tab had it.
+    if (isStoppedBeforeRestore(read.seedLocalId)) {
+      await interruptPublish(read.seedLocalId)
+      continue
+    }
+    if (isAllStoppedBeforeRestore()) {
+      waitForWallet(read.seedLocalId, read.parsed.context?.address)
+      releasePublishLock(read.seedLocalId)
+      continue
+    }
+    await startRestoredRun(read, publishProcessRecord, (run) => handOver(read.seedLocalId, run))
   }
-  return {
-    ...result({
-      outcome: 'restored',
-      ...(unreadableSeedLocalIds.length > 0 ? { unreadableSeedLocalIds } : {}),
-    }),
-    heldElsewhere,
+  const status: PublishRestoreStatus = {
+    outcome: 'restored',
+    ...(unreadableSeedLocalIds.length > 0 ? { unreadableSeedLocalIds } : {}),
   }
+  if (isAllStoppedBeforeRestore()) {
+    // stopAll also ends the waits for other tabs' locks.
+    for (const seedLocalId of heldElsewhere) waitForWallet(seedLocalId)
+    return { status }
+  }
+  return { status, heldElsewhere }
 }
 
 function reportRestore(
-  sendBack: (event: EventObject & Partial<RestoreResult>) => void,
-  restore: () => Promise<RestoreResult | undefined>,
+  sendBack: (event: EventObject & Partial<RestoreResult & RestoredRun> & { seedLocalId?: string }) => void,
+  restore: (handOver: HandOver) => Promise<RestoreResult | undefined>,
 ): void {
-  restore()
+  restore((seedLocalId, run) => sendBack({ type: 'PUBLISH_RESUMED', seedLocalId, ...run }))
     .catch((error): RestoreResult => {
       logger('restore failed: %O', error)
-      return { publishProcesses: new Map(), subscriptions: new Map(), status: { outcome: 'failed', error } }
+      return { status: { outcome: 'failed', error } }
     })
     .then((result) => {
       if (result) sendBack({ type: 'RESTORE_FROM_DB_DONE', ...result })
@@ -141,12 +162,12 @@ export const restoreFromDb = fromCallback<EventObject, RestoreFromDbInput>(({ se
   // BaseDb is configured by platformClassesInit when client.init() runs.
   // PublishManager starts on module load, which can happen before client.init().
   // Wait for DB to be ready before attempting restore (poll every 2s, up to 60s).
-  reportRestore(sendBack, async () => {
+  reportRestore(sendBack, async (handOver) => {
     const dbReady = await waitForDb(
       envMs('SEED_PUBLISH_RESTORE_WAIT_MS', RESTORE_DB_WAIT_MS),
       envMs('SEED_PUBLISH_RESTORE_POLL_MS', RESTORE_DB_POLL_MS),
     )
-    return restorePublishes(input.context, dbReady)
+    return restorePublishes(input.context, dbReady, handOver)
   })
 })
 
@@ -158,9 +179,9 @@ export const restoreWhenDbReady = fromCallback<EventObject, RestoreFromDbInput &
   ({ sendBack, input }) => {
     if (input.status.outcome !== 'dbNotReady') return
     let stopped = false
-    reportRestore(sendBack, async () => {
+    reportRestore(sendBack, async (handOver) => {
       await waitForDb(Infinity, envMs('SEED_PUBLISH_RESTORE_POLL_MS', RESTORE_DB_POLL_MS), () => stopped)
-      return stopped ? undefined : restorePublishes(input.context, true)
+      return stopped ? undefined : restorePublishes(input.context, true, handOver)
     })
     return () => {
       stopped = true

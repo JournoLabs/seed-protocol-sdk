@@ -17,7 +17,8 @@ export type PublishStarted = Promise<import('xstate').ActorRef<any, any> | undef
  * `started`: the publish was spawned; `publish` is its actor. It hasn't finished: use
  * {@link publishItem} (or `item.publish()`) to wait for that. A run of the seed in this tab parked
  * after a failed attestation is replaced by it, reusing its uploads (ADR 0036).
- * `already_publishing`: that seed is publishing in this tab or another, so nothing started.
+ * `already_publishing`: that seed is publishing in this tab or another, or was stopped before its run
+ * started, so nothing started.
  * `parked_in_other_tab`: another tab of the app holds the seed's publish, waiting after a failed
  * attestation (ADR 0036), so nothing started; it is retried in that tab.
  * `attempt_open`: an attestation attempt for the seed is open and may still land, so nothing

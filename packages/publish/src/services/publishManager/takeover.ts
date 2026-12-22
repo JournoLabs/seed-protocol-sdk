@@ -27,8 +27,8 @@ export type TakeoverTarget = {
   ready: () => Promise<void>
   /** Whether a run of the seed runs or waits in this tab. */
   hasRun: (seedLocalId: string) => boolean
-  /** Hands the manager a run this tab took over. */
-  takenOver: (seedLocalId: string, run: RestoredRun) => void
+  /** Hands the manager a run this tab resumed from its row. */
+  resumed: (seedLocalId: string, run: RestoredRun) => void
   /** Tells other tabs this tab took the seed's lock. */
   announce: (seedLocalId: string) => void
 }
@@ -100,10 +100,9 @@ async function decide(seedLocalId: string, signal: AbortSignal, manager: Takeove
   }
   // Starts the run with no await before it; one that can't resume, or that this tab's wallet doesn't
   // publish as, is left and its lock let go.
-  const run = await startRestoredRun(read, { ...row!, seedLocalId })
-  if (!run) return
+  const started = await startRestoredRun(read, { ...row!, seedLocalId }, (run) => manager.resumed(seedLocalId, run))
+  if (!started) return
   logger(`took over the publish of ${seedLocalId} from a closed tab`)
-  manager.takenOver(seedLocalId, run)
   emitPublishLockHolderChange(seedLocalId)
   manager.announce(seedLocalId)
 }

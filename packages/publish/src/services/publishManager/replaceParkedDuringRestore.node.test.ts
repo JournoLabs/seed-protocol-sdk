@@ -33,11 +33,12 @@ mock.module('./actors/restoreFromDb', () => ({
     finishRestore = () => {
       parked.start()
       sendBack({
-        type: 'RESTORE_FROM_DB_DONE',
-        publishProcesses: new Map([[item.seedLocalId, parked]]),
-        subscriptions: new Map(),
-        status: { outcome: 'restored' },
+        type: 'PUBLISH_RESUMED',
+        seedLocalId: item.seedLocalId,
+        publishProcess: parked,
+        subscription: createActor(fromCallback(() => {})).start(),
       })
+      sendBack({ type: 'RESTORE_FROM_DB_DONE', status: { outcome: 'restored' } })
     }
   }),
 }))

@@ -81,7 +81,7 @@ describe('restore status', () => {
       input: {
         publishProcesses: new Map(),
         subscriptions: new Map(),
-        pendingCreates: [],
+        pendingEvents: [],
         settledPublishes: new Map(),
         restoreStatus: { outcome: 'pending' },
       },

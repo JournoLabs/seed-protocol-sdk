@@ -16,6 +16,7 @@ import { holdItemUntilStopped } from '../holdPublishItem'
 import { markInProgressPublishInterrupted } from '../actors/savePublish'
 import { stopScopedOrStandaloneChild } from './stopScopedOrStandaloneChild'
 import { isParkedRun } from '../parkedRun'
+import { forgetStop, type PublishStart } from '../stopsBeforeRun'
 import type { ReplaceParked } from '..'
 
 function coerceWallet(account: unknown): PublishWallet | undefined {
@@ -54,8 +55,15 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
     options?: import('~/config').CreatePublishOptions
     createToken?: number
     replaceParked?: ReplaceParked
+    start?: PublishStart
   }
-  const { item, address, account, options, createToken, replaceParked } = ev
+  const { item, address, account, options, createToken, replaceParked, start } = ev
+
+  // Stopped while this event waited for the manager to start or restore.
+  if (start?.stopped) {
+    settleCreatePublish(createToken, undefined)
+    return
+  }
 
   const hasAddress = address != null && typeof address === 'string' && address.trim().length > 0
   if (!hasAddress) {
@@ -150,6 +158,7 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
     })
 
     publishProcesses.set(item.seedLocalId, publishProcess)
+    forgetStop(item.seedLocalId)
     holdItemUntilStopped(item, publishProcess)
     const settledPublishes = new Map(context.settledPublishes)
     settledPublishes.delete(item.seedLocalId)

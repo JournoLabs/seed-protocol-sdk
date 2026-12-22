@@ -87,26 +87,28 @@ export type RestoredRun = {
 }
 
 /**
- * Starts the saved run of a seed whose publish lock this tab holds. A run that can't resume is
- * marked interrupted, so it doesn't stay in progress and can be published again, and its lock is
- * let go; that gives `undefined`. So does a run this tab's publish wallet doesn't publish as
+ * Starts the saved run of a seed whose publish lock this tab holds, and passes it to `handOver` with
+ * no await in between, so a stop never finds it running and unknown to the manager. Resolves whether
+ * it started. A run that can't resume is marked interrupted, so it doesn't stay in progress and can
+ * be published again, and its lock is let go; that gives `false`. So does a run this tab's publish wallet doesn't publish as
  * (walletWait.ts): its row stays in progress, its lock is let go, and the tab checks it again when
  * its wallet changes.
  */
 export async function startRestoredRun(
   { parsed, seedLocalId }: ReadPublishRow,
   record: PublishRowForRestore,
-): Promise<RestoredRun | undefined> {
+  handOver: (run: RestoredRun) => void,
+): Promise<boolean> {
   if (!isRestorableSnapshot(parsed)) {
     await markInProgressPublishInterrupted(seedLocalId).catch(() => {})
     releasePublishLock(seedLocalId)
-    return undefined
+    return false
   }
   // Noted before the lock goes: a listener told of the release may switch the wallet at once.
   if (!walletPublishesAs(parsed.context?.address)) {
     waitForWallet(seedLocalId, parsed.context?.address)
     releasePublishLock(seedLocalId)
-    return undefined
+    return false
   }
   stopWaitingForWallet(seedLocalId)
 
@@ -131,6 +133,7 @@ export async function startRestoredRun(
   publishProcess.start()
   subscription.start()
   if (reconcile) publishProcess.send({ type: 'retry' })
-  return { publishProcess, subscription }
+  handOver({ publishProcess, subscription })
+  return true
 }
 

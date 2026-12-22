@@ -11,6 +11,11 @@ All notable changes to this project will be documented in this file.
 #### Fixes
 
 - `client.stop()` waits for the `publish_processes` writes already asked for before it closes the database. `PublishManager.stopPublish(seedLocalId)` followed by `client.stop()` could lose the `interrupted` mark: the row stayed `in_progress`, and the next client on that database restored the publish and ran it again. A run's last saved state, its end included, could be lost the same way.
+- `PublishManager.stopPublish(seedLocalId)` works before `PublishManager.ready()` has resolved. A stop sent while saved publishes were being restored was dropped, so the publish was restored and went on uploading and attesting. Now restore leaves it and its row is marked `interrupted`; with no database yet, the row is marked once there is one. In a process that never starts the manager the row is marked at once.
+- `PublishManager.stopAll()` during restore stops the publishes already restored and keeps the rest from starting until the publish wallet's addresses change, as it does afterwards. It was dropped too.
+- `giveUpPublish` and `retryAttestations` sent during restore are applied once it ends. They were dropped.
+- `createPublish` followed by `stopPublish` of the same seed, or `stopAll`, before the run starts resolves `undefined`. The run used to start anyway, without its publish lock. `item.publish()` and `startPublish` report it as `already_publishing`.
+- A restored publish that saves or finishes while other publishes are still being restored has that recorded. Those events were dropped until restore ended.
 
 ## 0.8.5 (2026-12-11)
 

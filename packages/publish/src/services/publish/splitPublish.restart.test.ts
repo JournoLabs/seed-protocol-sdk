@@ -411,6 +411,27 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
   )
 
   it(
+    'a run stopped before restore has ended sends no more parts',
+    async () => {
+      const seedLocalId = await landFirstPartThenStop(await startProcess(project))
+
+      const second = await startProcess(project)
+      await second.publish.setPublishWallet(second.wallet)
+      const ready = second.publish.PublishManager.ready()
+      second.publish.PublishManager.stopPublish(seedLocalId)
+      await ready
+      const run = second.publish.PublishManager.getPublish(seedLocalId)
+      if (run) await waitFor(() => second.published.length > 0)
+
+      expect(world.sends).toHaveLength(1)
+      expect(run).toBeUndefined()
+      const rows = await second.sdk.BaseDb.getAppDb()!.select().from(second.sdk.publishProcesses)
+      expect(rows.map((row: { status: string }) => row.status)).toEqual(['interrupted'])
+    },
+    60_000,
+  )
+
+  it(
     'a run restored before its uploads signs them with the config signer',
     async () => {
       const first = await startProcess(project)
