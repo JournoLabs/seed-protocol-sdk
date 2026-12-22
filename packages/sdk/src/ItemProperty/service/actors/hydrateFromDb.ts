@@ -100,7 +100,16 @@ export const hydrateFromDb = fromCallback<
     })
   }
 
-  _hydrateFromDb().then(() => {
-    sendBack({ type: 'hydrateFromDbSuccess' })
-  })
+  let stopped = false
+  _hydrateFromDb().then(
+    () => sendBack({ type: 'hydrateFromDbSuccess' }),
+    (error) => {
+      // client.stop() stops this actor, then closes the database under a read still in flight.
+      if (!stopped) throw error
+      logger('reload of "%s" ended by a stop: %O', propertyName, error)
+    },
+  )
+  return () => {
+    stopped = true
+  }
 })
