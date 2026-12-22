@@ -8,6 +8,7 @@ import { playwright } from '@vitest/browser-playwright'
 import Inspect from 'vite-plugin-inspect'
 import { configDefaults } from 'vitest/config'
 import { seedVitePlugin } from '@seedprotocol/vite'
+import { testWorkers } from './scripts/test-workers.js'
 import { ALLOWED_TEST_HOSTS } from './packages/sdk/__tests__/test-utils/allowedTestHosts.ts'
 
 // import vitePlugin from './vite-plugin'
@@ -44,12 +45,11 @@ const seedTabCommands = {
 
 // Test files run in parallel. Each browser worker gets its own Playwright context (separate OPFS and
 // localStorage) and each Node file runs in its own forked process with its own temp project dir, so
-// files don't share storage. TEST_WORKERS overrides the per-project count; TEST_WORKERS=1 restores
+// files don't share storage. The counts shrink on machines with fewer cores: 4 vCPUs (CI) give 4 Node
+// workers and 3 per browser project. TEST_WORKERS overrides them; TEST_WORKERS=1 restores
 // one-file-at-a-time runs for debugging order-dependent failures.
-const testWorkers = (defaultCount) => {
-  const n = Number.parseInt(process.env.TEST_WORKERS ?? '', 10)
-  return Number.isFinite(n) && n > 0 ? n : defaultCount
-}
+const nodeWorkers = testWorkers({ max: 8 })
+const browserWorkers = testWorkers({ max: 5, spareCores: 1 })
 
 // Workspace packages load from source, not from their gitignored dist. Their package.json exports
 // point at dist, so without these aliases tests silently ran whatever was last built (a stale
@@ -214,10 +214,35 @@ export default defineConfig({
             'integration/ArweaveFlows.test.ts',
             // Mocks global Worker; run as a Node unit test only
             'browser/db/createSqlocalDrizzle.test.ts',
+            // Every test in these is skipped when `window` exists; they run in NodeJS
+            'Item/booleanPublishEncoding.test.ts',
+            'Item/exactSchemaDefinitionPublish.test.ts',
+            'Item/listRelationPublishName.test.ts',
+            'Item/numberPublishEncoding.test.ts',
+            'ItemProperty/currentPropertyRowPaths.test.ts',
+            'ItemProperty/encryptedFileValue.test.ts',
+            'ItemProperty/missingFileValue.test.ts',
+            'ItemProperty/nodeStorageSave.test.ts',
+            'ItemProperty/storageValueSaves.test.ts',
+            'Model/findByModelTypeNameMatch.test.ts',
+            'ModelProperty/setterRenameKeepsValues.test.ts',
+            'Schema/draftSaveConflictCheck.test.ts',
+            'Schema/schemaFileValidationRules.test.ts',
+            'events/item/runSyncFromEas.clears.test.ts',
+            'events/item/runSyncFromEas.unfilledReferences.test.ts',
+            'events/item/runSyncFromEas.valueTypes.test.ts',
+            'helpers/ArweaveClient/ArweaveClient.live.test.ts',
+            'helpers/ArweaveClient/ArweaveClient.test.ts',
+            'helpers/fileDownloader.test.ts',
+            'helpers/filesDownloadWorker.test.ts',
+            'helpers/imageResizeWorker.test.ts',
+            'helpers/localDbChain.test.ts',
+            'helpers/schemaApply.test.ts',
+            'integration/eas.live.test.ts',
           ],
           hookTimeout: 30000, // keep in sync with SETUP_HOOK_TIMEOUT_MS in test-utils/client-init.ts
           testTimeout: 30000,
-          maxWorkers: testWorkers(3),
+          maxWorkers: browserWorkers,
           // Both browser projects share a group so they run at the same time, after the Node group
           sequence: { groupOrder: 1 },
           browser: {
@@ -290,7 +315,7 @@ export default defineConfig({
           ],
           hookTimeout: 30000, // keep in sync with SETUP_HOOK_TIMEOUT_MS in test-utils/client-init.ts
           testTimeout: 30000,
-          maxWorkers: testWorkers(3),
+          maxWorkers: browserWorkers,
           // Both browser projects share a group so they run at the same time, after the Node group
           sequence: { groupOrder: 1 },
           browser: {
@@ -385,11 +410,18 @@ export default defineConfig({
             'packages/sdk/__tests__/browser/db/importSingleWrite.test.ts',
             'packages/sdk/__tests__/browser/db/freshInitSingleWrite.test.ts',
             'packages/sdk/__tests__/browser/db/loadNoPropertyRewrite.test.ts',
+            // Every test in these is skipped without `window`; they run in the `browser` project
+            'packages/sdk/__tests__/Item/liveQueryTeardown.test.ts',
+            'packages/sdk/__tests__/ItemProperty/liveQueryTeardown.test.ts',
+            'packages/sdk/__tests__/Model/liveQueryTeardown.test.ts',
+            'packages/sdk/__tests__/Schema/liveQueryTeardown.test.ts',
+            'packages/sdk/__tests__/browser/db/changeFeed.test.ts',
+            'packages/sdk/__tests__/browser/helpers/teardownRemovesTestData.test.ts',
           ],
           hookTimeout: 30000, // keep in sync with SETUP_HOOK_TIMEOUT_MS in test-utils/client-init.ts
           testTimeout: 30000,
           pool: 'forks',
-          maxWorkers: testWorkers(4),
+          maxWorkers: nodeWorkers,
           sequence: { groupOrder: 0 },
           // Several files vi.mock core modules (@/helpers/environment, BaseDb, BaseFileManager). With
           // isolate: false those mocks and the shared client leaked into later files, and every DB-backed
