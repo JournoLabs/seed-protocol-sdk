@@ -1,34 +1,32 @@
 /**
- * Integration tests for eas.ts against real EAS GraphQL service
+ * Smoke test of the EAS reads (seeds, versions, properties) against the live Optimism Sepolia
+ * indexer. Skipped unless SEED_LIVE_NETWORK_TESTS=1, and Node only: a response slower than the
+ * timeout failed the whole suite. The reads are covered without the network in
+ * packages/eas/__tests__ (leanSeedQueries, seedRefUid, versionSchemaFilter, sidecarSchemaFilter
+ * and itemQueryKeys).
  *
- * These tests make real network requests to the EAS indexer (Optimism Sepolia)
- * to verify the implementation works correctly. No mocks for EasClient or QueryClient.
- *
- * Requires: EAS_ENDPOINT in .env (default: https://optimism-sepolia.easscan.org/graphql)
- * Run with: bun run test (from repo root)
+ *   SEED_LIVE_NETWORK_TESTS=1 bunx vitest run --project NodeJS packages/sdk/__tests__/integration/eas.live.test.ts
  */
 
 // @vitest-environment node
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   getSeedsBySchemaName,
   getItemVersionsFromEas,
   getItemPropertiesFromEas,
-  BaseQueryClient,
-  type IQueryClient,
 } from '@seedprotocol/eas'
 
 // Registers the real EAS and query clients
-import { NodeQueryClient } from '@seedprotocol/eas/node'
+import '@seedprotocol/eas/node'
 
-const isNodeEnv = typeof window === 'undefined'
+const runLive = typeof window === 'undefined' && process.env.SEED_LIVE_NETWORK_TESTS === '1'
 const NETWORK_TIMEOUT = 15000
 
 // Known schema with published data on Optimism Sepolia (from user's attestation)
 const TWEET_SCHEMA_NAME = 'tweet'
 
-describe.skipIf(!isNodeEnv)('EAS Integration', () => {
+describe.skipIf(!runLive)('EAS reads against the live indexer', () => {
   describe('getSeedsBySchemaName', () => {
     it('returns seeds for known schema', async () => {
       const seeds = await getSeedsBySchemaName(TWEET_SCHEMA_NAME, 5)
@@ -182,95 +180,5 @@ describe.skipIf(!isNodeEnv)('EAS Integration', () => {
       )
       expect(itemsWithText.length).toBeGreaterThanOrEqual(0)
     }, NETWORK_TIMEOUT * 2)
-  })
-
-  describe('cache key behavior (queryKey includes parameters)', () => {
-    const recordedQueryKeys: unknown[][] = []
-    let restoreQueryClient: (() => void) | undefined
-
-    beforeEach(() => {
-      recordedQueryKeys.length = 0
-
-      const realClient = new NodeQueryClient().getQueryClient()
-      BaseQueryClient.configure({
-        getQueryClient: (): IQueryClient => ({
-          fetchQuery: async (options) => {
-            recordedQueryKeys.push(options.queryKey)
-            return realClient.fetchQuery(options)
-          },
-          getQueryData: () => {
-            throw new Error('Not implemented')
-          },
-          removeQueries: async (filters) => {
-            await realClient.removeQueries(filters)
-          },
-        }),
-      })
-    })
-
-    afterEach(() => {
-      // Re-register node query client after test
-      BaseQueryClient.configure(new NodeQueryClient())
-      restoreQueryClient?.()
-    })
-
-    it('getItemVersionsFromEas includes seedUids in queryKey', async () => {
-      const seeds = await getSeedsBySchemaName(TWEET_SCHEMA_NAME, 2)
-      if (seeds.length === 0) return
-
-      const seedUids = seeds.map((s) => s.id)
-      await getItemVersionsFromEas({ seedUids })
-
-      const versionsKey = recordedQueryKeys.find((k) => Array.isArray(k) && k[0] === 'getVersionsForAllModels')
-      expect(versionsKey).toBeDefined()
-      // [name, sorted uids, excludeRevoked] — excludeRevoked changes the GraphQL filter, so it is part of the key
-      expect(versionsKey).toHaveLength(3)
-      expect(versionsKey![0]).toBe('getVersionsForAllModels')
-      expect(versionsKey![1]).toBeDefined()
-      expect(Array.isArray(versionsKey![1])).toBe(true)
-      expect((versionsKey![1] as string[]).sort()).toEqual([...seedUids].sort())
-      expect(versionsKey![2]).toBe(true)
-    }, NETWORK_TIMEOUT)
-
-    it('getItemPropertiesFromEas includes versionUids in queryKey', async () => {
-      const seeds = await getSeedsBySchemaName(TWEET_SCHEMA_NAME, 2)
-      if (seeds.length === 0) return
-
-      const seedUids = seeds.map((s) => s.id)
-      const versions = await getItemVersionsFromEas({ seedUids })
-      if (versions.length === 0) return
-
-      const versionUids = versions.map((v) => v.id)
-      await getItemPropertiesFromEas({ versionUids })
-
-      const propsKey = recordedQueryKeys.find((k) => Array.isArray(k) && k[0] === 'getPropertiesForAllModels')
-      expect(propsKey).toBeDefined()
-      // [name, sorted uids, excludeRevoked] — excludeRevoked changes the GraphQL filter, so it is part of the key
-      expect(propsKey).toHaveLength(3)
-      expect(propsKey![0]).toBe('getPropertiesForAllModels')
-      expect(propsKey![1]).toBeDefined()
-      expect(Array.isArray(propsKey![1])).toBe(true)
-      expect((propsKey![1] as string[]).sort()).toEqual([...versionUids].sort())
-      expect(propsKey![2]).toBe(true)
-    }, NETWORK_TIMEOUT)
-
-    it('different parameters produce different queryKeys', async () => {
-      const seeds = await getSeedsBySchemaName(TWEET_SCHEMA_NAME, 3)
-      if (seeds.length < 2) return
-
-      const seedUidsA = [seeds[0].id]
-      const seedUidsB = [seeds[1].id]
-
-      await getItemVersionsFromEas({ seedUids: seedUidsA })
-      await getItemVersionsFromEas({ seedUids: seedUidsB })
-
-      const versionKeys = recordedQueryKeys.filter(
-        (k) => Array.isArray(k) && k[0] === 'getVersionsForAllModels'
-      )
-      expect(versionKeys).toHaveLength(2)
-      expect(versionKeys[0]).not.toEqual(versionKeys[1])
-      expect((versionKeys[0][1] as string[]).sort()).toEqual([...seedUidsA].sort())
-      expect((versionKeys[1][1] as string[]).sort()).toEqual([...seedUidsB].sort())
-    }, NETWORK_TIMEOUT)
   })
 })
