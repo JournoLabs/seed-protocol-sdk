@@ -8,6 +8,10 @@ All notable changes to this project will be documented in this file.
 
 - **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.sponsorPaymaster` is set on any sender but the EIP-7702 one (`bundlerUrl`). Its deposit is read on EntryPoint v0.8, so on a ManagedAccount (v0.6) or the connected wallet the publish preflight, `getSponsorStatus` and `useSponsorStatus` read the wrong deposit.
 
+#### Fixes
+
+- `client.stop()` waits for the `publish_processes` writes already asked for before it closes the database. `PublishManager.stopPublish(seedLocalId)` followed by `client.stop()` could lose the `interrupted` mark: the row stayed `in_progress`, and the next client on that database restored the publish and ran it again. A run's last saved state, its end included, could be lost the same way.
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

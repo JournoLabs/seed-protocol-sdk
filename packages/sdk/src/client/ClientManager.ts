@@ -44,6 +44,7 @@ import { claimUnpublishedDrafts } from '@/db/write/claimUnpublishedDrafts'
 import { Item } from '@/Item/Item'
 import { cancelAllRetriesWhenOnline } from '@/helpers/retryWhenOnline'
 import { registerClientActor } from '@/client/readiness'
+import { runBeforeDbCloseHooks } from '@/client/beforeDbClose'
 import { setEntityUnloadGraceMs } from '@/helpers/entity/entityCache'
 import { evictAllEntities } from '@/helpers/entity/entityLifecycle'
 import { stopOutbox } from '@/outbox/outbox'
@@ -131,9 +132,9 @@ const RESET_OTHER_TABS_TIMEOUT_MS = 10_000
 
 /**
  * Shared by stop() and unload(). Stops the client in any state, including after a failed or
- * unfinished init, then releases what it holds: the outbox drain, cached entities, this tab's
- * leadership and the database (closed, so its file is released). A repeat call after a stop warns
- * and does nothing.
+ * unfinished init, then releases what it holds: the outbox drain, the writes `beforeDbClose` hooks
+ * finish, cached entities, this tab's leadership and the database (closed, so its file is
+ * released). A repeat call after a stop warns and does nothing.
  */
 const stopClient = async ({
   unsubscribe,
@@ -171,6 +172,8 @@ const releaseClientResources = async (): Promise<void> => {
   await stopEasSync()
   await stopOutbox()
   await whenCanonicalizeModelTypesSettled()
+  // Last of the waits: nothing may be awaited between a hook's last write and the close.
+  await runBeforeDbCloseHooks()
   // Before the database closes, so their live queries end first.
   evictAllEntities()
   stopTabCoordination()

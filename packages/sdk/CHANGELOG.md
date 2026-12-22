@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Features
+
+- `beforeDbClose(hook)`: runs an async hook each time the client stops, while the database is still open, and closes the database once the hook settles. `@seedprotocol/publish` finishes its queued `publish_processes` writes in one. A hook that rejects doesn't keep the client from stopping. Returns a function that removes the hook.
+
 #### Fixes
 
 - `client.stop()` while a property was reloading from the database raised an unhandled rejection (`CLIENT_CLOSED` in Node), which ends a Node process that has no handler for it.

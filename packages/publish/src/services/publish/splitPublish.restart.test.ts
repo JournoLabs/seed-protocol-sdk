@@ -378,11 +378,6 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
       const seedLocalId = await landFirstPartThenStop(first, async (post) => {
         // The host gives up waiting and stops the run: its row is interrupted, not restored.
         first.publish.PublishManager.stopPublish(post.seedLocalId)
-        // stopPublish doesn't wait for its write, and client.stop() closes the database.
-        await vi.waitFor(async () => {
-          const rows = await first.sdk.BaseDb.getAppDb()!.select().from(first.sdk.publishProcesses)
-          expect(rows.map((row) => row.status)).toEqual(['interrupted'])
-        })
       })
       const partOne = world.sends[0]!
       world.prepareSigners = []

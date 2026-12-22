@@ -403,9 +403,10 @@ What the try finds depends on how the last one ended:
   rather than starting another (`createPublish` resolves `undefined` while it runs, and
   `publishBlocker` says `'running'`).
 - **The host stopped the run** (`PublishManager.stopPublish`). Its row is `interrupted` and restore
-  leaves it. `createPublish` with the same `nonceKey` starts a run whose `checking` counts the parts
-  recorded under the key, uploads again what no part has published, and sends the next part under
-  the next part's key.
+  leaves it. `stopPublish` returns before the row is written; `await client.stop()` waits for it, so
+  end the process only after that. `createPublish` with the same `nonceKey` starts a run whose
+  `checking` counts the parts recorded under the key, uploads again what no part has published, and
+  sends the next part under the next part's key.
 - **A part failed and the run waits for a retry.** Restore brings it back waiting, and `createPublish`
   replaces it, reusing its uploads.
 - **A part was sent and not settled.** A restored run that can't read the part from the chain stops at

@@ -103,6 +103,7 @@ export { announcePublishLockTaken, onPublishLockTaken } from './helpers/publishL
 export { FILES_CHANGED_EVENT } from './helpers/tabEvents'
 export { TabLockTimeoutError } from './helpers/tabLocks'
 export { ClientNotInitializedError, ResetLocalDataBrowserOnlyError } from './client/errors'
+export { beforeDbClose } from './client/beforeDbClose'
 export {
   MODEL_AMBIGUOUS_EVENT,
   type ModelAmbiguousEventPayload,

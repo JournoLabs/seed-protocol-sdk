@@ -1,4 +1,4 @@
-import { BaseDb, publishProcesses } from '@seedprotocol/sdk'
+import { BaseDb, beforeDbClose, publishProcesses } from '@seedprotocol/sdk'
 import { EventObject, fromCallback } from 'xstate'
 import { eq, and, desc } from 'drizzle-orm'
 import debug from 'debug'
@@ -18,9 +18,21 @@ const saveWriteTailBySeed = new Map<string, Promise<void>>()
 function enqueueSaveWrite(seedLocalId: string, write: () => Promise<void>): Promise<void> {
   const prev = saveWriteTailBySeed.get(seedLocalId) ?? Promise.resolve()
   const next = prev.then(write)
-  saveWriteTailBySeed.set(seedLocalId, next.catch(() => {}))
+  const tail = next
+    .catch(() => {})
+    .then(() => {
+      if (saveWriteTailBySeed.get(seedLocalId) === tail) saveWriteTailBySeed.delete(seedLocalId)
+    })
+  saveWriteTailBySeed.set(seedLocalId, tail)
   return next
 }
+
+// A write the database closes under is lost, and the next client restores and runs what the row
+// still says: a publish the host stopped, or one that finished. Loops because a write finishing can
+// queue another.
+beforeDbClose(async () => {
+  while (saveWriteTailBySeed.size > 0) await Promise.all(saveWriteTailBySeed.values())
+})
 
 export function isTerminalPublishRowStatus(
   status: string | null | undefined,
