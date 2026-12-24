@@ -16,6 +16,9 @@ All notable changes to this project will be documented in this file.
 - `giveUpPublish` and `retryAttestations` sent during restore are applied once it ends. They were dropped.
 - `createPublish` followed by `stopPublish` of the same seed, or `stopAll`, before the run starts resolves `undefined`. The run used to start anyway, without its publish lock. `item.publish()` and `startPublish` report it as `already_publishing`.
 - A restored publish that saves or finishes while other publishes are still being restored has that recorded. Those events were dropped until restore ended.
+- The `PublishChainConfigError` for an RPC that cannot be reached gives the host, a short reason and the HTTP status.
+- Publishing an item with nothing to upload takes the attestation route chosen for the wallet. From an EOA without `useDirectEas` the first attempt failed with "EOA publishing must use the direct EAS path", and a retry worked.
+- A publish refused because its seed is already being checked no longer lets a third one start beside the first. A publish stopped while its ownership was being read could block later publishes of that seed until a reload.
 
 ## 0.8.5 (2026-12-11)
 
