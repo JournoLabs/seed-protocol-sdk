@@ -52,8 +52,10 @@ vi.mock('@/events/files/download', () => ({
 }))
 
 const attester = '0x1234567890123456789012345678901234567890'
-const uid = (byte: string) => '0x' + byte.repeat(32)
-// UIDs differ from the other sync test files: files run in one browser worker share its DB.
+// The prefix ('nm') keeps these UIDs apart from the other sync test files', which files on one browser
+// worker share a DB with. Some of those record theirs for a built-in model, whose rows cleanup keeps.
+const uid = (byte: string) => '0x6e6d' + byte.repeat(30)
+const ZERO_UID = '0x' + '0'.repeat(64)
 const schemaUid = {
   exact: uid('5a'),
   exactNormalized: uid('5b'),
@@ -147,11 +149,11 @@ describe('runSyncFromEas: nameMatch levels (ADR 0009)', () => {
       { id: schemaUid.fuzzyPlural, schema: 'bytes32 nm_fuzzy_pages' },
     ]
     fakeEas.seeds = [
-      attestation(seed.exact, uid('00'), schemaUid.exact, 'nm_exact_page', 9_000),
-      attestation(seed.exactNormalized, uid('00'), schemaUid.exactNormalized, 'nm_exactpage', 9_001),
-      attestation(seed.norm, uid('00'), schemaUid.norm, 'nm_normpage', 9_002),
-      attestation(seed.normFuzzy, uid('00'), schemaUid.normFuzzy, 'nm_norm_pages', 9_003),
-      attestation(seed.fuzzy, uid('00'), schemaUid.fuzzyPlural, 'nm_fuzzy_pages', 9_004),
+      attestation(seed.exact, ZERO_UID, schemaUid.exact, 'nm_exact_page', 9_000),
+      attestation(seed.exactNormalized, ZERO_UID, schemaUid.exactNormalized, 'nm_exactpage', 9_001),
+      attestation(seed.norm, ZERO_UID, schemaUid.norm, 'nm_normpage', 9_002),
+      attestation(seed.normFuzzy, ZERO_UID, schemaUid.normFuzzy, 'nm_norm_pages', 9_003),
+      attestation(seed.fuzzy, ZERO_UID, schemaUid.fuzzyPlural, 'nm_fuzzy_pages', 9_004),
     ]
     fakeEas.versions = [attestation(fuzzyVersion, seed.fuzzy, uid('cf'), 'version', 9_005)]
     fakeEas.properties = [

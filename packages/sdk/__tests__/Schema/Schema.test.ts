@@ -1248,13 +1248,26 @@ testDescribe('Schema Integration Tests', () => {
       expect(model).toBeDefined()
       if (!model) return
       
-      // Note: description is not supported - JSON files can have it but we ignore it at runtime
-      // This test verifies that Model instances maintain their own state independent of Schema context
-      // (previously tested with description, but description is no longer supported)
-      
-      // Verify model exists and is accessible
-      expect(model).toBeDefined()
-      expect(model.modelName).toBe('TestModel')
+      const propertyNames = () => (model.properties ?? []).map((p: any) => p.name)
+      await waitUntilOrThrow(() => propertyNames().includes('title'), 'the model to load its title property')
+      const service = model.getService()
+      const before = service.getSnapshot().context
+      let modelUpdates = 0
+      const subscription = service.subscribe(() => modelUpdates++)
+
+      // The schema's own copy of its models now says something else about TestModel
+      schema.getService().send({
+        type: 'updateContext',
+        models: { TestModel: { id: before.id, properties: { headline: { id: generateId(), type: 'Text' } } } },
+      } as any)
+      expect(Object.keys((schema.getService().getSnapshot().context.models as any).TestModel.properties)).toEqual(['headline'])
+      // Past anything the schema's subscribers start in reaction
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      subscription.unsubscribe()
+
+      expect(modelUpdates).toBe(0)
+      expect(service.getSnapshot().context).toBe(before)
+      expect(propertyNames()).toEqual(['title'])
     })
   })
 })

@@ -8,6 +8,7 @@ import {
   parseAbi,
   parseEther,
   toHex,
+  zeroAddress,
   type Address,
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
@@ -39,6 +40,11 @@ export type AaStackOptions = {
   paymasterDepositWei?: bigint
   /** How the ERC-7677 service starts out. Default `'sponsor'`. */
   paymasterMode?: PaymasterMode
+  /**
+   * `false` starts anvil alone, for tests that send only EOA transactions: no Alto, paymaster or
+   * Seed delegate, and `bundlerUrl` and `paymasterUrl` refuse connections. Default `true`.
+   */
+  bundler?: boolean
 }
 
 export type AaStack = {
@@ -64,6 +70,11 @@ export type AaStack = {
   stop: () => Promise<void>
 }
 
+/** How often the stack's own clients and proxies look for a receipt. */
+const RECEIPT_POLL_MS = 20
+/** The longest a proxy holds a request for a receipt that isn't there yet. */
+const RECEIPT_HOLD_MS = 5_000
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function rpcAnswers(url: string, method: string): Promise<boolean> {
@@ -80,12 +91,56 @@ async function rpcAnswers(url: string, method: string): Promise<boolean> {
 }
 
 async function waitFor(label: string, url: string, method: string, child: ChildProcess, log: string[]) {
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 600; i++) {
     if (child.exitCode !== null) throw new Error(`${label} exited (${child.exitCode}):\n${log.join('').slice(-2000)}`)
     if (await rpcAnswers(url, method)) return
-    await sleep(250)
+    await sleep(50)
   }
   throw new Error(`${label} did not start:\n${log.join('').slice(-2000)}`)
+}
+
+type JsonRpcRequest = { id?: unknown; method?: string; params?: unknown[] }
+type JsonRpcAnswer = { result?: unknown; error?: unknown }
+
+/**
+ * A proxy to a JSON-RPC server that holds a `receiptMethod` request until the receipt exists, for up
+ * to RECEIPT_HOLD_MS. viem asks for a receipt right after sending, and again only a poll interval (1 s
+ * on OP Sepolia) later; publish's clients take that interval from the chain, so without the proxy
+ * nearly every send in a stack test waits a second for a block anvil mined at once.
+ */
+function startReceiptHoldingProxy(
+  target: string,
+  receiptMethod: string,
+  on: { request?: (request: JsonRpcRequest) => void; answer?: (request: JsonRpcRequest, answer: JsonRpcAnswer) => void } = {},
+) {
+  const forward = async (body: unknown) => {
+    const res = await fetch(target, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    return res.json()
+  }
+  const answer = async (request: JsonRpcRequest): Promise<JsonRpcAnswer> => {
+    on.request?.(request)
+    // performance.now(): the tests fix Date
+    const deadline = performance.now() + RECEIPT_HOLD_MS
+    let out = (await forward(request)) as JsonRpcAnswer
+    while (request.method === receiptMethod && !out.error && !out.result && performance.now() < deadline) {
+      await sleep(RECEIPT_POLL_MS)
+      out = (await forward(request)) as JsonRpcAnswer
+    }
+    on.answer?.(request, out)
+    return out
+  }
+  return Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: async (request) => {
+      const body = (await request.json()) as JsonRpcRequest | JsonRpcRequest[]
+      return Response.json(Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body))
+    },
+  })
 }
 
 function freePort(): number {
@@ -144,7 +199,7 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
   })
 
   const anvilPort = freePort()
-  const rpcUrl = `http://127.0.0.1:${anvilPort}`
+  const anvilUrl = `http://127.0.0.1:${anvilPort}`
   const anvil = startProcess('anvil', [
     '--port', String(anvilPort),
     '--fork-url', upstream.url,
@@ -155,42 +210,81 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
   ])
   const children = [anvil.child]
 
+  const servers: { stop: (closeActiveConnections?: boolean) => unknown }[] = []
+
   const stopAll = async () => {
+    for (const server of servers) server.stop(true)
     for (const child of children.reverse()) await stopProcess(child)
     await upstream.stop()
   }
 
   try {
-    await waitFor('anvil', rpcUrl, 'eth_chainId', anvil.child, anvil.log)
+    await waitFor('anvil', anvilUrl, 'eth_chainId', anvil.child, anvil.log)
     // Alto looks for a UserOp's receipt in logs from about 2,000 blocks back, which on a fresh fork
     // reaches blocks before it, at the upstream. Local blocks past that keep the search local.
-    await fetch(rpcUrl, {
+    await fetch(anvilUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'anvil_mine', params: [toHex(4096)] }),
     })
+
+    const publicClient = createPublicClient({
+      chain: optimismSepolia,
+      transport: http(anvilUrl),
+      pollingInterval: RECEIPT_POLL_MS,
+    })
+    const setBalance = async (address: Address, wei: bigint) => {
+      await publicClient.request({
+        method: 'anvil_setBalance' as never,
+        params: [address, toHex(wei)] as never,
+      })
+    }
+    const rpcProxy = startReceiptHoldingProxy(anvilUrl, 'eth_getTransactionReceipt')
+    servers.push(rpcProxy)
+    const rpcUrl = `http://127.0.0.1:${rpcProxy.port}`
+
+    if (options.bundler === false) {
+      const refused = `http://127.0.0.1:${freePort()}`
+      return {
+        rpcUrl,
+        bundlerUrl: refused,
+        paymasterUrl: refused,
+        paymaster: zeroAddress,
+        seedDelegate: zeroAddress,
+        sentUserOps: [],
+        gasEstimates: [],
+        paymasterCalls: [],
+        setPaymasterMode: () => {},
+        forkMisses: upstream.misses,
+        setBalance,
+        stop: stopAll,
+      }
+    }
 
     const altoPort = freePort()
     const altoUrl = `http://127.0.0.1:${altoPort}/rpc`
     const altoBin = join(dirname(createRequire(import.meta.url).resolve('@pimlico/alto/package.json')), 'esm/cli/alto.js')
     const alto = startProcess('node', [
       altoBin,
-      '--rpc-url', rpcUrl,
+      '--rpc-url', anvilUrl,
       '--entrypoints', `${entryPoint06Address},${entryPoint08Address}`,
       '--executor-private-keys', BUNDLER_EXECUTOR_KEY,
       '--utility-private-key', BUNDLER_UTILITY_KEY,
       '--chain-type', 'op-stack',
       '--safe-mode', 'false',
+      // Alto's defaults look for new UserOps and mined bundles about once a second
+      '--min-bundle-interval', '20',
+      '--max-bundle-interval', '50',
+      '--block-polling-interval', '50',
       '--port', String(altoPort),
     ])
     children.push(alto.child)
     await waitFor('alto', altoUrl, 'eth_supportedEntryPoints', alto.child, alto.log)
 
-    const publicClient = createPublicClient({ chain: optimismSepolia, transport: http(rpcUrl) })
     const deployer = createWalletClient({
       account: privateKeyToAccount(DEPLOYER_KEY),
       chain: optimismSepolia,
-      transport: http(rpcUrl),
+      transport: http(anvilUrl),
     })
     const deployHash = await deployer.deployContract({
       abi: [],
@@ -223,22 +317,15 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
 
     const sentUserOps: Record<string, unknown>[] = []
     const gasEstimates: Record<string, unknown>[] = []
-    const bundlerProxy = Bun.serve({
-      port: 0,
-      hostname: '127.0.0.1',
-      fetch: async (request) => {
-        const body = (await request.json()) as { method?: string; params?: unknown[] }
-        if (body.method === 'eth_sendUserOperation') sentUserOps.push(body.params![0] as Record<string, unknown>)
-        const res = await fetch(altoUrl, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-        const out = (await res.json()) as { result?: Record<string, unknown> }
-        if (body.method === 'eth_estimateUserOperationGas' && out.result) gasEstimates.push(out.result)
-        return Response.json(out)
+    const bundlerProxy = startReceiptHoldingProxy(altoUrl, 'eth_getUserOperationReceipt', {
+      request: ({ method, params }) => {
+        if (method === 'eth_sendUserOperation') sentUserOps.push(params![0] as Record<string, unknown>)
+      },
+      answer: ({ method }, { result }) => {
+        if (method === 'eth_estimateUserOperationGas' && result) gasEstimates.push(result as Record<string, unknown>)
       },
     })
+    servers.push(bundlerProxy)
 
     const paymasterCalls: PaymasterCall[] = []
     const paymasterService = Bun.serve({
@@ -264,6 +351,8 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
       },
     })
 
+    servers.push(paymasterService)
+
     return {
       rpcUrl,
       bundlerUrl: `http://127.0.0.1:${bundlerProxy.port}`,
@@ -277,17 +366,8 @@ export async function startAaStack(options: AaStackOptions = {}): Promise<AaStac
         paymasterMode = mode
       },
       forkMisses: upstream.misses,
-      setBalance: async (address, wei) => {
-        await publicClient.request({
-          method: 'anvil_setBalance' as never,
-          params: [address, toHex(wei)] as never,
-        })
-      },
-      stop: async () => {
-        bundlerProxy.stop(true)
-        paymasterService.stop(true)
-        await stopAll()
-      },
+      setBalance,
+      stop: stopAll,
     }
   } catch (err) {
     await stopAll()
