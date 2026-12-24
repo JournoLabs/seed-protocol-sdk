@@ -1,14 +1,12 @@
 import { BaseDb } from '@/db/Db/BaseDb'
 import { ClientManagerContext } from '@/types'
-import { appState } from '@/seedSchema'
 import debug                    from 'debug'
-import { normalizeAddressConfig, normalizeAddressList } from '@/helpers/addresses'
-import { eq } from 'drizzle-orm'
+import { normalizeAddressList } from '@/helpers/addresses'
 import { loadLocalDbChain } from '@/helpers/localDbChain'
 import { withSeedDbLock } from '@/helpers/tabLocks'
 import { isLeaderTab } from '@/helpers/tabCoordinator'
 import { announceAddressesPersisted } from '@/client/addressesPersisted'
-import { writeStoredAddresses } from '@/client/storedAddresses'
+import { readStoredAddresses, writeStoredAddresses } from '@/client/storedAddresses'
 
 const logger = debug('seedSdk:client:actors:saveConfig')
 
@@ -42,9 +40,8 @@ export async function persistInitAddresses(
 ): Promise<void> {
   if (addressesProvided === false) {
     if (!warnedKeptStoredAddresses) {
-      const rows = await appDb.select().from(appState).where(eq(appState.key, 'addresses')).limit(1)
-      const stored = rows[0]?.value ? normalizeAddressConfig(JSON.parse(rows[0].value)) : undefined
-      if (stored && (stored.owned.length > 0 || stored.watched.length > 0)) {
+      const stored = await readStoredAddresses(appDb)
+      if (stored.owned.length > 0 || stored.watched.length > 0) {
         warnedKeptStoredAddresses = true
         console.warn(
           `[seed] client.init was called without \`addresses\`, so the stored addresses are kept ` +

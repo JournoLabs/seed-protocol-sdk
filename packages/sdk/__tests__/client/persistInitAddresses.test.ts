@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { client } from '@/client'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { appState } from '@/seedSchema'
 import { persistInitAddresses, resetKeptStoredAddressesWarning } from '@/client/actors/saveConfig'
@@ -80,6 +81,27 @@ describe('persistInitAddresses', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it.each(['{"owned":["0xabc"', '"0xabc"', '{"owned":"0xabc"}', 'null'])(
+    'an init without addresses succeeds when the stored value is unreadable: %s',
+    async (unreadable) => {
+      await store(unreadable)
+      resetKeptStoredAddressesWarning()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await persistInitAddresses(BaseDb.getAppDb()!, { addressesProvided: false }, { keepStoredWhenEmpty: false })
+        expect(warn).not.toHaveBeenCalled()
+        expect(await client.getAddresses()).toEqual({ owned: [], watched: [] })
+      } finally {
+        warn.mockRestore()
+      }
+    },
+  )
+
+  it('reads the plain list of owned addresses older versions stored', async () => {
+    await store('["0xABC"]')
+    expect(await client.getAddresses()).toEqual({ owned: ['0xabc'], watched: [] })
   })
 
   it('clears in the leader tab when addresses: [] is passed explicitly', async () => {
