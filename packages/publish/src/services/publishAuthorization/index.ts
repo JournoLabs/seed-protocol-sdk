@@ -12,18 +12,10 @@ import {
   seedSchemaUid,
   ZERO_BYTES32,
 } from '@seedprotocol/eas'
-import { prepareEasAttest, prepareEasMultiRevoke } from '~/helpers/easDirect'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
+import { prepareEasMultiRevoke } from '~/helpers/easDirect'
+import { attestRecord, ensureSchema, senderOf } from '~/helpers/easRecords'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
-import { getPublishConfig } from '~/config'
-import {
-  isPublishWallet,
-  isSeedTxSender,
-  type PublishWallet,
-  type SeedTxSender,
-} from '~/helpers/seedSigner'
-import { getAttestationUidFromReceipt } from '~/helpers/easDirect'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 import { normalizeBytes32Hex, isValidEasAttestationUid } from '@seedprotocol/eas'
 import {
   buildAutomationSessionKeyPermissions,
@@ -37,17 +29,7 @@ export {
   PUBLISH_AUTHORIZATION_SCOPES,
 } from '@seedprotocol/eas'
 
-const RESOLVER_ADDRESS = '0x0000000000000000000000000000000000000000'
-const REVOCABLE = true
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
-
-function resolveTxSender(account: PublishWallet | SeedTxSender): SeedTxSender {
-  if (isPublishWallet(account)) return account.txSender
-  if (isSeedTxSender(account)) return account
-  throw new Error(
-    '@seedprotocol/publish: publish authorization write APIs require a PublishWallet or SeedTxSender',
-  )
-}
 
 async function sendAndWait(
   txSender: SeedTxSender,
@@ -76,27 +58,7 @@ export function getPublishAuthorizationSchemaUid(): `0x${string}` {
 export async function ensurePublishAuthorizationSchema(
   account: PublishWallet | SeedTxSender,
 ): Promise<`0x${string}`> {
-  const sender = resolveTxSender(account)
-  const schemaUid = getPublishAuthorizationSchemaUid()
-  const onChain = await getSchemaRecord(schemaUid)
-  if (!onChain) {
-    await sendAndWait(
-      sender,
-      registerSchema({
-        schema: PUBLISH_AUTHORIZATION_SCHEMA_DEF,
-        resolverAddress: RESOLVER_ADDRESS,
-        revocable: REVOCABLE,
-      }),
-    )
-    await sendAndWait(
-      sender,
-      prepareNameSchemaAttestation({
-        schemaUid,
-        schemaName: PUBLISH_AUTHORIZATION_SCHEMA_NAME,
-      }),
-    )
-  }
-  return schemaUid
+  return ensureSchema(account, PUBLISH_AUTHORIZATION_SCHEMA_DEF, getPublishAuthorizationSchemaUid(), PUBLISH_AUTHORIZATION_SCHEMA_NAME, 'ensurePublishAuthorizationSchema')
 }
 
 export function encodePublishAuthorizationAttestationData(params: {
@@ -155,7 +117,7 @@ export type AttestPublishAuthorizationResult = {
 export async function attestPublishAuthorization(
   params: AttestPublishAuthorizationParams,
 ): Promise<AttestPublishAuthorizationResult> {
-  const sender = resolveTxSender(params.wallet)
+  const sender = senderOf(params.wallet, 'attestPublishAuthorization')
   const identity = assertAddress('identity', params.identity)
   if (sender.address.toLowerCase() !== identity.toLowerCase()) {
     throw new Error(
@@ -213,32 +175,10 @@ export async function attestPublishAuthorization(
     permissionsHash,
   })
 
-  const tx = prepareEasAttest({
-    schema: schemaUid,
-    data: {
-      recipient: sessionKey,
-      expirationTime: BigInt(expirationTime),
-      revocable: true,
-      refUID: ZERO_BYTES32 as `0x${string}`,
-      data,
-      value: 0n,
-    },
-  })
-
-  const receipt = await sendAndWait(sender, tx)
-  if (!receipt) {
-    throw new Error('@seedprotocol/publish: attestPublishAuthorization failed — no receipt')
-  }
-  const { easContractAddress } = getPublishConfig()
-  const uid = getAttestationUidFromReceipt(receipt, easContractAddress, sender.address)
-  if (!uid || !isValidEasAttestationUid(uid)) {
-    throw new Error(
-      '@seedprotocol/publish: attestPublishAuthorization failed — could not parse attestation UID',
-    )
-  }
+  const uid = await attestRecord(sender, schemaUid, sessionKey, ZERO_BYTES32 as `0x${string}`, data, expirationTime)
 
   return {
-    uid: uid as `0x${string}`,
+    uid,
     schemaUid,
     permissionsHash,
     grantedAt,
@@ -255,7 +195,7 @@ export async function revokePublishAuthorization(params: {
   uid: string
   schemaUid?: string
 }): Promise<void> {
-  const sender = resolveTxSender(params.wallet)
+  const sender = senderOf(params.wallet, 'revokePublishAuthorization')
   const schemaUid = (params.schemaUid ?? getPublishAuthorizationSchemaUid()) as `0x${string}`
   const uid = normalizeBytes32Hex(params.uid) as `0x${string}`
   if (!isValidEasAttestationUid(uid)) {

@@ -7,7 +7,6 @@ import {
   getEncryptionKeysFromEas,
   type EncryptionKeyRegistration,
   encodeEasData,
-  NO_EXPIRATION,
   ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import { buildArweaveContentTags, getContentSha256, type PublishUploadData } from '@seedprotocol/sdk'
@@ -17,12 +16,12 @@ import { EncryptionKeySchemaNotRegisteredError } from '~/errors'
 import { easAbi } from '~/helpers/abi/eas'
 import { getPublishPublicClient, waitForPublishReceipt } from '~/helpers/chainClient'
 import { getPublishViemChain } from '~/helpers/chainConfig'
-import { getAttestedUidsFromReceipt, prepareEasAttest, prepareEasMultiRevoke, ZERO_ADDRESS } from '~/helpers/easDirect'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
+import { prepareEasMultiRevoke, ZERO_ADDRESS } from '~/helpers/easDirect'
+import { attestRecord, ensureSchema } from '~/helpers/easRecords'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
 import { dataItemSignerForPublish } from '~/helpers/publishWalletRegistry'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { isPublishWallet, isSeedTxSender, type PublishWallet, type SeedTxSender } from '~/helpers/seedSigner'
+import { getSchemaRecord } from '~/helpers/schemaRegistry'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 import { arweaveBlobStore } from '~/blobStore/arweave'
 import { verifyArweaveTransactionsExist } from '../publish/helpers/verifyArweaveTransactionsExist'
 import type { PublishMachineContext } from '../../types'
@@ -306,29 +305,19 @@ export async function registerEncryptionKey(
   })
 
   const keystoreTx = await uploadManifest(input.keystoreManifest, wallet, options)
-  const { transactionHash } = await wallet.txSender.sendTransaction(
-    prepareEasAttest({
-      schema: ENCRYPTION_KEY_SCHEMA_UID,
-      data: {
-        recipient: ZERO_ADDRESS as `0x${string}`,
-        expirationTime: BigInt(NO_EXPIRATION),
-        revocable: true,
-        refUID: ZERO_BYTES32 as `0x${string}`,
-        data: encodeEncryptionKeyData({ ...input, keystoreTx }),
-        value: 0n,
-      },
-    }),
+  const uid = await attestRecord(
+    wallet,
+    ENCRYPTION_KEY_SCHEMA_UID,
+    ZERO_ADDRESS,
+    ZERO_BYTES32,
+    encodeEncryptionKeyData({ ...input, keystoreTx }),
   )
-  const receipt = await waitForPublishReceipt(transactionHash)
-  const attested = receipt ? getAttestedUidsFromReceipt(receipt, getPublishConfig().easContractAddress, attester) : []
-  const created = attested.find((a) => a.schemaUid.toLowerCase() === ENCRYPTION_KEY_SCHEMA_UID)
-  if (!created) throw new Error(`Transaction ${transactionHash} made no encryption key attestation from ${attester}`)
 
-  const revokedRegistrationUids = await revokeEarlierRegistrations(earlier, created.uid, attester, wallet).catch((err: unknown) => {
+  const revokedRegistrationUids = await revokeEarlierRegistrations(earlier, uid, attester, wallet).catch((err: unknown) => {
     console.warn('[@seedprotocol/publish] registerEncryptionKey: revoking the earlier registrations failed; they stay live', err)
     return [] as string[]
   })
-  return { uid: created.uid, attester, keystoreTx, revokedRegistrationUids }
+  return { uid, attester, keystoreTx, revokedRegistrationUids }
 }
 
 /**
@@ -336,14 +325,5 @@ export async function registerEncryptionKey(
  * that can call SchemaRegistry: a session key can't.
  */
 export async function ensureEncryptionKeySchema(account: PublishWallet | SeedTxSender): Promise<`0x${string}`> {
-  const sender = isPublishWallet(account) ? account.txSender : account
-  if (!isSeedTxSender(sender)) throw new Error('@seedprotocol/publish: ensureEncryptionKeySchema requires a PublishWallet or SeedTxSender')
-  const schemaUid = ENCRYPTION_KEY_SCHEMA_UID as `0x${string}`
-  if (!(await getSchemaRecord(schemaUid))) {
-    const send = async (tx: Parameters<SeedTxSender['sendTransaction']>[0]) =>
-      waitForPublishReceipt((await sender.sendTransaction(tx)).transactionHash)
-    await send(registerSchema({ schema: ENCRYPTION_KEY_SCHEMA_DEF, resolverAddress: ZERO_ADDRESS, revocable: true }))
-    await send(prepareNameSchemaAttestation({ schemaUid, schemaName: ENCRYPTION_KEY_SCHEMA_NAME }))
-  }
-  return schemaUid
+  return ensureSchema(account, ENCRYPTION_KEY_SCHEMA_DEF, ENCRYPTION_KEY_SCHEMA_UID, ENCRYPTION_KEY_SCHEMA_NAME, 'ensureEncryptionKeySchema')
 }
