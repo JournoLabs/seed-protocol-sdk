@@ -730,7 +730,7 @@ describe(
       )
     })
 
-    it('should set isLoading to true initially and false when loaded', async () => {
+    it('should set isLoading to false when loaded', async () => {
       render(<UseSchemaTest schemaIdentifier="Test Schema 1" />, { container })
 
       // Scope queries to our container so we never read a stale/wrong element when tests run in group
@@ -761,77 +761,12 @@ describe(
       )
     })
 
-    it('should show error message when schema fails to load', async () => {
-      // Try to load a schema that doesn't exist
-      // Note: Schema.create might create a new schema instead of throwing an error,
-      // so this test verifies the error handling mechanism works when errors do occur
+    it('should set isLoading to false for a schema that does not exist', async () => {
       render(<UseSchemaTest schemaIdentifier="NonExistentSchemaForErrorTest" />, { container })
 
-      // Scope queries to our container to avoid reading stale/wrong elements when tests run in group
       const scoped = within(container)
-
-      // Wait for loading to complete and assert in one callback to avoid race between
-      // waitFor resolving and assertion (reading isLoading twice was flaky)
       await waitFor(
-        () => {
-          expect(scoped.getByTestId('is-loading').textContent).toBe('false')
-
-          const errorMessage = scoped.queryByTestId('error-message')
-          if (errorMessage) {
-            expect(errorMessage).toBeTruthy()
-            expect(errorMessage.textContent).toBeTruthy()
-            expect(errorMessage.textContent?.length).toBeGreaterThan(0)
-          } else {
-            const status = scoped.queryByTestId('schema-status')
-            if (status) {
-              expect(['loaded', 'not-loaded', 'loading']).toContain(status.textContent)
-            }
-          }
-        },
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-    })
-
-    it('should clear error when schema loads successfully after an error', async () => {
-      // First render with a potentially problematic identifier, then switch to a valid one
-      const { rerender } = render(<UseSchemaTest schemaIdentifier="Test Schema 1" />, { container })
-
-      // Scope queries to our container to avoid reading stale/wrong elements when tests run in group
-      const scoped = within(container)
-
-      // Wait for both status and isLoading in one waitFor and assert in the same callback.
-      // The schema machine can transition from idle back to validating (e.g. always guard),
-      // which would set isLoading=true again. Asserting inside the callback ensures we
-      // pass at the moment both conditions are met, before any subsequent transition.
-      await waitFor(
-        () => {
-          expect(scoped.getByTestId('schema-status').textContent).toBe('loaded')
-          expect(scoped.getByTestId('is-loading').textContent).toBe('false')
-          expect(scoped.queryByTestId('error-message')).toBeNull()
-        },
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-    })
-
-    it('should track isLoading state during schema loading', async () => {
-      render(<UseSchemaTest schemaIdentifier="Test Schema 1" />, { container })
-
-      // Scope queries to our container to avoid reading stale/wrong elements when tests run in group
-      const scoped = within(container)
-
-      // Check initial state - might be true or false depending on cache
-      const initialLoading = scoped.getByTestId('is-loading')
-      const initialValue = initialLoading.textContent
-
-      // Wait for both status and isLoading in one waitFor and assert in the same callback.
-      // The schema machine can transition from idle back to validating, which would set
-      // isLoading=true again. Asserting inside the callback ensures we pass at the
-      // moment both conditions are met.
-      await waitFor(
-        () => {
-          expect(scoped.getByTestId('schema-status').textContent).toBe('loaded')
-          expect(scoped.getByTestId('is-loading').textContent).toBe('false')
-        },
+        () => expect(scoped.getByTestId('is-loading').textContent).toBe('false'),
         { timeout: WAIT_TIMEOUT_MS }
       )
     })

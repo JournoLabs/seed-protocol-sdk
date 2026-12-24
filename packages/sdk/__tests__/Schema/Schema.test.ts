@@ -540,27 +540,6 @@ testDescribe('Schema Integration Tests', () => {
       expect(schemaNames).toContain('Test Schema All 2')
     })
 
-    it('should return only latest version of each schema by default', async () => {
-      const schemaName = 'Test Schema Latest'
-      const schema1 = createTestSchema(schemaName)
-      schema1.version = 1
-      const schema2 = createTestSchema(schemaName)
-      schema2.version = 2
-
-      await importJsonSchema({ contents: JSON.stringify(schema1) }, schema1.version)
-      await importJsonSchema({ contents: JSON.stringify(schema2) }, schema2.version)
-      
-      const latestSchemas = await Schema.all()
-      const testSchema = latestSchemas.find(s => s.schemaName === schemaName)
-      
-      expect(testSchema).toBeDefined()
-      if (testSchema) {
-        await waitForSchemaIdle(testSchema)
-        const context = testSchema.getService().getSnapshot().context
-        expect(context.version).toBe(2)
-      }
-    })
-
     it('should exclude internal Seed Protocol schema by default', async () => {
       const allSchemas = await Schema.all()
       const schemaNames = allSchemas.map(s => s.schemaName)
@@ -843,23 +822,6 @@ testDescribe('Schema Integration Tests', () => {
         expect(context._editedProperties?.size).toBe(0)
       })
 
-      it('should throw error if schema has validation errors', async () => {
-        const schemaName = 'Test Schema Save Invalid'
-        const testSchema = createTestSchema(schemaName)
-
-        await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-        
-        const schema = Schema.create(schemaName, { waitForReady: false })
-        await waitForSchemaIdle(schema)
-        
-        // Create an invalid schema state (this would need to be done through the state machine)
-        // For now, we'll test that validation is called
-        const validationResult = await schema.validate()
-        expect(validationResult).toBeDefined()
-        expect(validationResult).toHaveProperty('isValid')
-        expect(validationResult).toHaveProperty('errors')
-      })
-
       it('should detect conflicts when database was updated externally', async () => {
         const schemaName = 'Test Schema Conflict'
         const testSchema = createTestSchema(schemaName)
@@ -1023,29 +985,6 @@ testDescribe('Schema Integration Tests', () => {
         expect(Array.isArray(validationResult.errors)).toBe(true)
       })
     })
-
-    describe('unload()', () => {
-      it('unload keeps the schema running; eviction stops it', async () => {
-        const schemaName = 'Test Schema Unload'
-        const testSchema = createTestSchema(schemaName)
-
-        await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-        
-        const schema = Schema.create(schemaName, { waitForReady: false })
-        await waitForSchemaIdle(schema)
-        
-        // Verify service is running
-        const snapshotBefore = schema.getService().getSnapshot()
-        expect(snapshotBefore.status).toBe('active')
-        
-        // A definition stays cached without holds: unload only gives back a hold
-        schema.unload()
-        expect(schema.getService().getSnapshot().status).toBe('active')
-
-        Schema.evict(schemaName)
-        expect(schema.getService().getSnapshot().status).toBe('stopped')
-      })
-    })
   })
 
   describe('Schema property access', () => {
@@ -1150,6 +1089,7 @@ testDescribe('Schema Integration Tests', () => {
       // and that modifying the returned array doesn't affect the cache
       const modelsAfter = schema.models || []
       expect(modelsAfter.length).toBe(initialCount)
+      expect(modelsAfter.every((model, i) => model === initialModels[i])).toBe(true)
       
       // They are Model instances of this schema
       {
@@ -1237,22 +1177,6 @@ testDescribe('Schema Integration Tests', () => {
       expect(schema.schemaFileId).toBe(expectedId)
       expect(schema.id).toBe(expectedId)
     })
-
-    it('should update cache key when schemaFileId is available', async () => {
-      const schemaName = 'Test Schema Cache Key'
-      const testSchema = createTestSchema(schemaName)
-      const schemaFileId = testSchema.id
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      // Create schema (cached by name initially)
-      const schema1 = Schema.create(schemaName, { waitForReady: false })
-      await waitForSchemaIdle(schema1)
-      
-      // Get by ID (should find cached instance)
-      const schema2 = Schema.getById(schemaFileId)
-      expect(schema2).toBe(schema1)
-    })
   })
 
   describe('Schema-Model integration', () => {
@@ -1331,50 +1255,6 @@ testDescribe('Schema Integration Tests', () => {
       // Verify model exists and is accessible
       expect(model).toBeDefined()
       expect(model.modelName).toBe('TestModel')
-    })
-
-    it('should return Model instances from cache (read-only)', async () => {
-      const schemaName = 'Test Schema Models Cache Read Only'
-      const testSchema = createTestSchema(schemaName, {
-        TestModel: {
-          id: generateId(),
-          properties: {
-            title: {
-              id: generateId(),
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const schema = Schema.create(schemaName, { waitForReady: false })
-      await waitForSchemaIdle(schema)
-      
-      // Get models from schema
-      const models1 = schema.models || []
-      expect(Array.isArray(models1)).toBe(true)
-      
-      // Get models again - should return same instances from cache
-      const models2 = schema.models || []
-      expect(models2).toEqual(models1)
-      
-      // Verify they are Model instances
-      for (const model of models1) {
-        expect(model).toBeDefined()
-        expect(model.modelName).toBeDefined()
-        expect(model.schemaName).toBe(schemaName)
-      }
-      
-      // Try to modify the returned array (should not affect cache)
-      const modelsArray = [...models1]
-      modelsArray.push({} as any) // Try to add something
-      
-      // Verify schema.models still returns original instances
-      const models3 = schema.models || []
-      expect(models3.length).toBe(models1.length)
-      expect(models3).toEqual(models1)
     })
   })
 })

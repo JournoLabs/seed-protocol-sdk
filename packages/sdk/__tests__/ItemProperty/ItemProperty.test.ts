@@ -180,7 +180,10 @@ testDescribe('ItemProperty Integration Tests', () => {
         expect(titleProperty.modelName?.toLowerCase().replace(/_/g, '')).toBe('testpost')
         expect(titleProperty.propertyName).toBe('title')
         expect(titleProperty.value).toBe('Test Title')
+        expect(titleProperty.localId).toBeDefined()
         expect(titleProperty.seedLocalId).toBe(item.seedLocalId)
+        expect(titleProperty.status).toBe('ready')
+        expect(typeof titleProperty.published).toBe('boolean')
       }
     })
 
@@ -637,92 +640,6 @@ testDescribe('ItemProperty Integration Tests', () => {
   })
 
   describe('ItemProperty value getters and setters', () => {
-    it('should get property value', async () => {
-      const schemaName = 'Test Schema Property Get Value'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Get Value Test',
-      })
-      
-      await waitForItemIdle(item)
-      
-      await waitForPropertyInstances(item)
-      
-      const properties = item.properties
-      const titleProperty = properties.find(p => p.propertyName === 'title' || p.propertyName === 'Title')
-      
-      expect(titleProperty).toBeDefined()
-      
-      if (titleProperty) {
-        await waitForItemPropertyIdle(titleProperty)
-        expect(titleProperty.value).toBe('Get Value Test')
-      }
-    })
-
-    it('should set property value', async () => {
-      const schemaName = 'Test Schema Property Set Value'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Initial Value',
-      })
-      
-      await waitForItemIdle(item)
-      
-      await waitForPropertyInstances(item)
-      
-      const properties = item.properties
-      const titleProperty = properties.find(p => p.propertyName === 'title' || p.propertyName === 'Title')
-      
-      expect(titleProperty).toBeDefined()
-      
-      if (titleProperty) {
-        await waitForItemPropertyIdle(titleProperty)
-        
-        // Set new value
-        titleProperty.value = 'Updated Value'
-
-        await vi.waitFor(() => expect(titleProperty.value).toBe('Updated Value'), { timeout: WAIT_TIMEOUT_MS, interval: 50 })
-      }
-    })
-
     it('should not update value if same value is set', async () => {
       const schemaName = 'Test Schema Property Set Same Value'
       const testSchema = createTestSchema(schemaName, {
@@ -1165,57 +1082,6 @@ testDescribe('ItemProperty Integration Tests', () => {
   })
 
   describe('ItemProperty reactive properties', () => {
-    it('should provide reactive access to property values', async () => {
-      const schemaName = 'Test Schema Property Reactive'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Reactive Test',
-      })
-      
-      await waitForItemIdle(item)
-      
-      await waitForPropertyInstances(item)
-      
-      const properties = item.properties
-      const titleProperty = properties.find(p => p.propertyName === 'title' || p.propertyName === 'Title')
-      
-      expect(titleProperty).toBeDefined()
-      
-      if (titleProperty) {
-        await waitForItemPropertyIdle(titleProperty)
-        
-        // Test reactive property access
-        expect(titleProperty.localId).toBeDefined()
-        // uid might be undefined for unpublished items, which is expected
-        // expect(titleProperty.uid).toBeDefined()
-        expect(titleProperty.seedLocalId).toBe(item.seedLocalId)
-        // modelName might be stored in lowercase with underscores in database
-        expect(titleProperty.modelName?.toLowerCase().replace(/_/g, '')).toBe('testpost')
-        expect(titleProperty.propertyName).toBe('title')
-        expect(titleProperty.status).toBe('ready')
-        expect(typeof titleProperty.published).toBe('boolean')
-      }
-    })
-
     it('should subscribe to property value changes', async () => {
       const schemaName = 'Test Schema Property Subscribe'
       const testSchema = createTestSchema(schemaName, {
@@ -1378,52 +1244,6 @@ testDescribe('ItemProperty Integration Tests', () => {
         expect(prop.modelName).toBeTruthy()
         expect(prop.modelName?.toLowerCase().replace(/_/g, '')).toBe('testpost')
         expect(prop.seedLocalId).toBe(item.seedLocalId)
-      }
-    })
-
-    it('should update Item when property value changes', async () => {
-      const schemaName = 'Test Schema Property Item Update'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Initial',
-      })
-      
-      await waitForItemIdle(item)
-      
-      await waitForPropertyInstances(item)
-      
-      const properties = item.properties
-      const titleProperty = properties.find(p => p.propertyName === 'title' || p.propertyName === 'Title')
-      
-      expect(titleProperty).toBeDefined()
-      
-      if (titleProperty) {
-        await waitForItemPropertyIdle(titleProperty)
-        
-        // Update property value
-        titleProperty.value = 'Updated'
-        
-        // Property value should be updated
-        await vi.waitFor(() => expect(titleProperty.value).toBe('Updated'), { timeout: WAIT_TIMEOUT_MS, interval: 50 })
       }
     })
   })

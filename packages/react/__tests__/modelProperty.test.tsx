@@ -15,7 +15,6 @@ import {
   client,
   BaseDb,
   schemas,
-  properties as propertiesTable,
   importJsonSchema,
   Schema,
   Model,
@@ -24,7 +23,6 @@ import {
   ClientNotInitializedError,
 } from '@seedprotocol/sdk'
 import type { SeedConstructorOptions, SchemaFileFormat } from '@seedprotocol/sdk'
-import { eq } from 'drizzle-orm'
 import { createFastDestroyStub } from './test-utils/fastDestroyStub'
 import { waitFor as xstateWaitFor } from 'xstate'
 import { waitUntilOrThrow } from './test-utils/waitUntil'
@@ -846,53 +844,6 @@ describe('React ModelProperty Hooks Integration Tests', () => {
         },
         { timeout: 15000 }
       )
-    })
-
-    // DB persistence is covered by ModelProperty.test.ts; this test is skipped as the React
-    // test environment has different timing - the re-render test above verifies the UI flow.
-    it.skip('persists ModelProperty dataType change to db', async () => {
-      render(<EditableModelPropertyDataTypeTest />, { container, wrapper: SeedProviderWrapper })
-
-      await waitFor(
-        () => {
-          expect(screen.queryByTestId('property-data-type')?.textContent).toBe('Text')
-        },
-        { timeout: 15000 }
-      )
-
-      const changeButton = screen.getByTestId('change-datatype-button')
-      changeButton.click()
-
-      await waitFor(
-        () => {
-          expect(screen.queryByTestId('property-data-type')?.textContent).toBe('Number')
-        },
-        { timeout: 15000 }
-      )
-
-      const db = BaseDb.getAppDb()
-      expect(db).toBeTruthy()
-      if (db) {
-        await waitFor(
-          async () => {
-            const rows = await db
-              .select()
-              .from(propertiesTable)
-              .where(eq(propertiesTable.schemaFileId, 'title-prop-id'))
-              .limit(1)
-            expect(rows.length > 0 && rows[0].dataType === 'Number').toBe(true)
-          },
-          { timeout: 20000 }
-        )
-
-        const titleProperty = await db
-          .select()
-          .from(propertiesTable)
-          .where(eq(propertiesTable.schemaFileId, 'title-prop-id'))
-          .limit(1)
-        expect(titleProperty.length).toBeGreaterThan(0)
-        expect(titleProperty[0].dataType).toBe('Number')
-      }
     })
   })
 
