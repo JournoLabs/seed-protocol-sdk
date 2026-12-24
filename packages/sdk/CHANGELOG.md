@@ -8,6 +8,10 @@ All notable changes to this package are documented in this file.
 
 - `beforeDbClose(hook)`: runs an async hook each time the client stops, while the database is still open, and closes the database once the hook settles. `@seedprotocol/publish` finishes its queued `publish_processes` writes in one. A hook that rejects doesn't keep the client from stopping. Returns a function that removes the hook.
 
+#### Changes
+
+- `client.init` no longer copies the endpoints, `arweaveDomain`, `uploadApiBaseUrl` and gateway settings into the `app_state` table, where nothing read them. Rows saved by earlier versions stay and are ignored.
+
 #### Fixes
 
 - `client.stop()` while a property was reloading from the database raised an unhandled rejection (`CLIENT_CLOSED` in Node), which ends a Node process that has no handler for it.

@@ -1,5 +1,4 @@
 import { BaseDb } from '@/db/Db/BaseDb'
-import { DEFAULT_ARWEAVE_HOST } from '@/helpers/constants'
 import { ClientManagerContext } from '@/types'
 import { appState } from '@/seedSchema'
 import debug                    from 'debug'
@@ -70,32 +69,11 @@ export async function persistInitAddresses(
 }
 
 /**
- * Init step: stores the endpoints, the init addresses and the gateway settings in app_state, and
- * checks the database's chain against the configured one.
+ * Init step: saves the init addresses in app_state, and checks the database's chain against the
+ * configured one. The rest of the config lives in the client context only.
  */
 export async function saveConfig(context: ClientManagerContext): Promise<void> {
   logger('saveConfig starting')
-
-  const {
-    endpoints,
-    addresses,
-    addressesProvided,
-    ownedAddresses,
-    watchedAddresses,
-    arweaveDomain,
-    uploadApiBaseUrl,
-    gatewayTransport,
-    gatewayHyperKey,
-    gatewaySidecarHost,
-    gatewaySidecarPort,
-    gatewayProxyBaseUrl,
-  } = context
-
-  // Validate endpoints - required for proper initialization
-  if (!endpoints || !endpoints.filePaths || !endpoints.files) {
-    logger('[internal/actors] [saveConfig] Invalid endpoints:', { endpoints })
-    throw new Error('saveConfig called with invalid endpoints: endpoints must include both filePaths and files')
-  }
 
   const _saveConfig = async (): Promise<void> => {
     try {
@@ -104,61 +82,8 @@ export async function saveConfig(context: ClientManagerContext): Promise<void> {
       if (!appDb) {
         throw new Error('App DB not found')
       }
-      
-      const endpointsValueString = JSON.stringify(endpoints)
 
-      // TODO: Figure out how to define on conflict with multiple rows added
-      await appDb
-        .insert(appState)
-        .values({
-          key: 'endpoints',
-          value: endpointsValueString,
-        })
-        .onConflictDoUpdate({
-          target: appState.key,
-          set: {
-          value: endpointsValueString,
-          },
-        })
-
-      await persistInitAddresses(
-        appDb,
-        { addresses, addressesProvided, ownedAddresses, watchedAddresses },
-        { keepStoredWhenEmpty: !isLeaderTab() },
-      )
-
-      await appDb
-        .insert(appState)
-        .values({
-          key: 'arweaveDomain',
-          value: arweaveDomain || DEFAULT_ARWEAVE_HOST,
-        })
-        .onConflictDoUpdate({
-          target: appState.key,
-          set: {
-            value: arweaveDomain || DEFAULT_ARWEAVE_HOST,
-          },
-        })
-
-      const persistKey = async (key: string, value: string | undefined) => {
-        if (value == null || value === '') return
-        await appDb
-          .insert(appState)
-          .values({ key, value })
-          .onConflictDoUpdate({
-            target: appState.key,
-            set: { value },
-          })
-      }
-
-      await persistKey('uploadApiBaseUrl', uploadApiBaseUrl)
-      await persistKey('gatewayTransport', gatewayTransport)
-      await persistKey('gatewayHyperKey', gatewayHyperKey)
-      await persistKey('gatewaySidecarHost', gatewaySidecarHost)
-      if (gatewaySidecarPort != null) {
-        await persistKey('gatewaySidecarPort', String(gatewaySidecarPort))
-      }
-      await persistKey('gatewayProxyBaseUrl', gatewayProxyBaseUrl)
+      await persistInitAddresses(appDb, context, { keepStoredWhenEmpty: !isLeaderTab() })
 
       // Throws when the DB holds attestations from a different chain than the one configured.
       await loadLocalDbChain()
