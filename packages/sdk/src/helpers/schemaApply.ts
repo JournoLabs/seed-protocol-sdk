@@ -37,7 +37,7 @@ import { schemas as schemasTable, type SchemaType } from '@/seedSchema/SchemaSch
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { models as modelsTable } from '@/seedSchema/ModelSchema'
 import type { JsonImportSchema, SchemaFileFormat, SchemaFileInput } from '@/types/import'
-import type { ModelDefinitions, ModelClassType } from '@/types'
+import type { ModelDefinitions } from '@/types'
 import { and, count, desc, eq, inArray } from 'drizzle-orm'
 import { easName } from '@seedprotocol/eas'
 import { abiKeywordProblem, easPropertyNameForPublish } from '@/helpers/metadataPropertyNames'
@@ -281,7 +281,7 @@ export async function createModelsForSchemaFile(file: SchemaFileFormat): Promise
       properties: definitions.get(modelName) ?? {},
       waitForReady: false,
       persistedBy: Promise.resolve(),
-    }) as unknown as ModelClassType
+    })
   }
   return result
 }

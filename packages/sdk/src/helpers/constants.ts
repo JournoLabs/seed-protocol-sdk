@@ -99,9 +99,6 @@ export const INTERNAL_PROPERTY_NAMES = [
 
 export { VERSION_SCHEMA_DEF, VERSION_SCHEMA_UID }
 
-/** @deprecated The UID is chain-independent. Use {@link VERSION_SCHEMA_UID}. */
-export const VERSION_SCHEMA_UID_OPTIMISM_SEPOLIA = VERSION_SCHEMA_UID
-
 export const defaultAttestationData: AttestationRequestData = {
   recipient: ZERO_ADDRESS,
   revocable: true,

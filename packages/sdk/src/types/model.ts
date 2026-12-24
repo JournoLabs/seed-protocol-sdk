@@ -13,11 +13,6 @@ export type ModelStatus = (propName: string) => keyof PropertyStates
 
 export type ExcludedKeys = 'states' | 'status'
 
-/**
- * @deprecated Use Model directly instead. This type is kept for backward compatibility during migration.
- */
-export type ModelClassType = Model
-
 export type ModelValues<T extends Record<string, any>> = Item<any> & {
   schema: ModelSchema
   ModelClass?: Model

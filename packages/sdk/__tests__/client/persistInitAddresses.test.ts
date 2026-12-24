@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { eq } from 'drizzle-orm'
+import { client } from '@/client'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { appState } from '@/seedSchema'
 import { persistInitAddresses, resetKeptStoredAddressesWarning } from '@/client/actors/saveConfig'
@@ -36,7 +37,7 @@ describe('persistInitAddresses', () => {
   })
 
   const connected = JSON.stringify({ owned: ['0xabc'], watched: [] })
-  const none = { addresses: [], ownedAddresses: [], watchedAddresses: [] }
+  const none = { ownedAddresses: [], watchedAddresses: [] }
 
   it("keeps another tab's addresses when a second tab inits with none", async () => {
     await store(connected)
@@ -44,7 +45,7 @@ describe('persistInitAddresses', () => {
     await persistInitAddresses(BaseDb.getAppDb()!, none, { keepStoredWhenEmpty: true })
     expect(await stored()).toBe(connected)
 
-    await persistInitAddresses(BaseDb.getAppDb()!, { addresses: undefined }, { keepStoredWhenEmpty: true })
+    await persistInitAddresses(BaseDb.getAppDb()!, { ownedAddresses: undefined }, { keepStoredWhenEmpty: true })
     expect(await stored()).toBe(connected)
   })
 
@@ -71,7 +72,7 @@ describe('persistInitAddresses', () => {
     resetKeptStoredAddressesWarning()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const omitted = { addresses: [], ownedAddresses: [], watchedAddresses: [], addressesProvided: false }
+      const omitted = { ownedAddresses: [], watchedAddresses: [], addressesProvided: false }
       await persistInitAddresses(BaseDb.getAppDb()!, omitted, { keepStoredWhenEmpty: false })
       await persistInitAddresses(BaseDb.getAppDb()!, omitted, { keepStoredWhenEmpty: false })
       expect(await stored()).toBe(connected)
@@ -80,6 +81,27 @@ describe('persistInitAddresses', () => {
     } finally {
       warn.mockRestore()
     }
+  })
+
+  it.each(['{"owned":["0xabc"', '"0xabc"', '{"owned":"0xabc"}', 'null'])(
+    'an init without addresses succeeds when the stored value is unreadable: %s',
+    async (unreadable) => {
+      await store(unreadable)
+      resetKeptStoredAddressesWarning()
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await persistInitAddresses(BaseDb.getAppDb()!, { addressesProvided: false }, { keepStoredWhenEmpty: false })
+        expect(warn).not.toHaveBeenCalled()
+        expect(await client.getAddresses()).toEqual({ owned: [], watched: [] })
+      } finally {
+        warn.mockRestore()
+      }
+    },
+  )
+
+  it('reads the plain list of owned addresses older versions stored', async () => {
+    await store('["0xABC"]')
+    expect(await client.getAddresses()).toEqual({ owned: ['0xabc'], watched: [] })
   })
 
   it('clears in the leader tab when addresses: [] is passed explicitly', async () => {

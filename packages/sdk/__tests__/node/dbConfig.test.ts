@@ -42,7 +42,7 @@ describe('config.dbConfig', () => {
     const actor = createActor(
       clientManagerMachine.provide({
         actors: {
-          platformClassesInit: succeed(),
+          platformClassesInit: fromPromise(async () => ({ filesDir: '.seed', dbConfig })),
           fileSystemInit: succeed(),
           saveConfig: succeed(),
           processSchemaFiles: succeed(),
@@ -52,11 +52,7 @@ describe('config.dbConfig', () => {
       {
         input: {
           isInitialized: false,
-          addressesSet: false,
-          isSaving: false,
           syncFromEasOnAddressChange: false,
-          filesDir: '.seed',
-          dbConfig,
         },
       },
     )

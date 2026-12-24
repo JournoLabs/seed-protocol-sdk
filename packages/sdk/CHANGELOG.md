@@ -4,8 +4,22 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** `setUploadExecutor`, `getUploadExecutor` and the `UploadExecutor` type are removed. Nothing called a registered upload executor; `item.publish()` runs the publish executor.
+- **Breaking:** `VERSION_SCHEMA_UID_OPTIMISM_SEPOLIA` is removed. Use `VERSION_SCHEMA_UID`, the same value.
+- **Breaking:** The `FileManager` export is removed. Use `BaseFileManager`, the same class.
+- **Breaking:** The `ModelClassType` type is removed. Use `Model`.
+- **Breaking:** `ownedPublisherSql` is removed. Use `ownedSeedsSql`, which matches the rows `isSeedRowOwned` accepts, or `publisherInAddressListSql(seeds.publisher, addresses)` for the publisher column alone.
+- **Breaking:** The `claimUnpublishedDrafts` export is removed. Use `client.claimUnpublishedDrafts(publisher)`, which also updates loaded Items.
+- **Breaking:** `parseAddressesPersistedPayload` is removed. An `ADDRESSES_PERSISTED_EVENT` payload is an `AddressesPersistedPayload` already.
+- **Breaking:** `client.addModel` is removed. It saved the model's name and ignored its properties. Use `Model.create`.
+- **Breaking:** `MachineIds` keeps only `CLIENT_MANAGER`, `EAS_SYNC_MANAGER` and `ITEM`. No machine used the other ids.
+- **Breaking:** The client context (`ClientManagerContext`, read from `client.getService()`) has no `addressesSet`, `schemas`, `addresses`, `isSaving` or `saveError`. The first two were never set, and `ownedAddresses` holds what `addresses` did. `client.setAddresses` rejects with what `saveError` held. The service no longer takes a `setAddresses` event; call `client.setAddresses`.
+
 #### Features
 
+- The types `SchemaAllOptions`, `SchemaPropertyUpdate` and `SchemaModelUpdate` are exported from the package entry.
 - `beforeDbClose(hook)`: runs an async hook each time the client stops, while the database is still open, and closes the database once the hook settles. `@seedprotocol/publish` finishes its queued `publish_processes` writes in one. A hook that rejects doesn't keep the client from stopping. Returns a function that removes the hook.
 - `isDbOpenState(state)`: whether the app database is open in a clientManager state. A stopped client keeps its last state, so check `snapshot.status` too.
 
@@ -15,6 +29,8 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
+- Each `client.setAddresses` call settles with its own write. When two calls overlapped, the second could resolve before its addresses were saved, hiding a failed write, or reject with the first call's error. The client context's `ownedAddresses` and `watchedAddresses` change once the write has succeeded; they changed before it.
+- `client.init` without `addresses` failed when the addresses stored in `app_state` weren't valid JSON. It now goes on with no addresses, as reads of a value like that already did.
 - `client.stop()` while a property was reloading from the database raised an unhandled rejection (`CLIENT_CLOSED` in Node), which ends a Node process that has no handler for it.
 - `client.resetLocalData()` deletes `endpoints.files` when the config sets both endpoints and no `filesDir`, and init had not got far enough to record the folder. It deleted `.seed` and left the real one.
 - `client.onReady` registered after `client.stop()` waits for the next `init`. It ran at once, on a stopped client. A callback registered before an `init` that follows a stop now fires; it was attached to the stopped one.

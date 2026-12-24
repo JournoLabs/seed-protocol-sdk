@@ -4,12 +4,12 @@ After removing the config files, SDK users need to pass configuration values whe
 
 ## Current Implementation
 
-The SDK currently accepts configuration through `ClientManager.init()`. Here's the basic structure:
+The SDK currently accepts configuration through `client.init()`. Here's the basic structure:
 
 ```typescript
-import { ClientManager } from '@seedprotocol/sdk'
+import { client } from '@seedprotocol/sdk'
 
-await ClientManager.init({
+await client.init({
   config: {
     endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
     models: {
@@ -26,7 +26,7 @@ await ClientManager.init({
 You can load a schema from a JSON file on init by passing `schemaFile`:
 
 ```typescript
-await ClientManager.init({
+await client.init({
   config: {
     endpoints: { filePaths: '...', files: '.seed' },
     filesDir: '.seed',
@@ -57,9 +57,9 @@ SDK internal table migrations are prebuilt (`packages/sdk/src/db/drizzle`) and a
 ### Example: Custom Database Path
 
 ```typescript
-import { ClientManager } from '@seedprotocol/sdk'
+import { client } from '@seedprotocol/sdk'
 
-await ClientManager.init({
+await client.init({
   config: {
     endpoints: { filePaths: '/files', files: '.seed' },
     models: {
@@ -81,7 +81,7 @@ await ClientManager.init({
 ### Example: Using File URLs (for libsql)
 
 ```typescript
-await ClientManager.init({
+await client.init({
   config: {
     endpoints: { filePaths: '/files', files: '.seed' },
     models: { /* ... */ },
@@ -97,7 +97,7 @@ await ClientManager.init({
 ### Example: Minimal Configuration (uses defaults)
 
 ```typescript
-await ClientManager.init({
+await client.init({
   config: {
     endpoints: { filePaths: '/files', files: '.seed' },
     models: { /* ... */ },
@@ -130,7 +130,7 @@ In browser environments, the database is automatically configured using OPFS (Or
 
 ```typescript
 // Browser - same API, but dbConfig.dbUrl is not used
-await ClientManager.init({
+await client.init({
   config: {
     endpoints: { filePaths: '/files', files: '.seed' },
     models: { /* ... */ },
@@ -147,7 +147,7 @@ If you were previously using config files (which have been removed from the SDK)
 ### Before (using config files):
 ```typescript
 // Config was automatically loaded from SDK internal config files
-await ClientManager.init({
+await client.init({
   config: { /* ... */ },
   addresses: ['0x...']
 })
@@ -155,7 +155,7 @@ await ClientManager.init({
 
 ### After (manual configuration):
 ```typescript
-await ClientManager.init({
+await client.init({
   config: {
     // ... your existing config
     filesDir: '.seed',

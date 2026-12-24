@@ -32,7 +32,8 @@ const COMMITS_SINCE = '2026-11-19T00:00'
 const STATUSES = ['Backlog', 'Ready', 'In progress', 'In review', 'Done']
 const rank = (status) => STATUSES.indexOf(status)
 
-const REF = /#(\d+)\b/g
+/** Every `#N` but `Release #N`, which names a run of the Release workflow. */
+const REF = /(?<!\bRelease\s+)#(\d+)\b/g
 const COMPLETES = /\b(?:completes|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\b:?\s+#(\d+)/gi
 
 export function parseRefs(message) {
@@ -68,7 +69,9 @@ export function planChanges(issues, evidence) {
     if (!expected) continue
 
     if (issue.state === 'CLOSED') {
-      if (expected !== 'Done') {
+      // Released work can lack a `Completes #N` commit; a close by hand settles that.
+      const allReleased = e.releasedIn && !e.onBranch
+      if (expected !== 'Done' && !allReleased) {
         reports.push(`#${number} is closed, but commits not yet released reference it (${expected}). Not reopened.`)
       }
       continue

@@ -114,7 +114,6 @@ export async function platformClassesInit({ event }: { event: InitEvent }): Prom
     gatewaySidecarHost: gatewayConfig.hyper?.localSidecarHost,
     gatewaySidecarPort: gatewayConfig.hyper?.localSidecarPort,
     gatewayProxyBaseUrl: resolvedGateway.proxyBaseUrl ?? gatewayConfig.proxyBaseUrl,
-    addresses: normalizedAddresses.owned,
     addressesProvided: addresses !== undefined,
     ownedAddresses: normalizedAddresses.owned,
     watchedAddresses: normalizedAddresses.watched,
