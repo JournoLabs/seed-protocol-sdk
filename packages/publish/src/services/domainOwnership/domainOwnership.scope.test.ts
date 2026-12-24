@@ -121,6 +121,14 @@ describe('domain ownership scope', () => {
       }),
     ).rejects.toThrow('captured')
     expect(attestedFields(sent[0]!.data).domain).toBe('example.com')
+    // The attestation expires with the registration
+    const { args } = decodeFunctionData({ abi: easAbi, data: sent[0]!.data })
+    const { data } = args![0] as { data: { recipient: string; expirationTime: bigint; revocable: boolean } }
+    expect(data).toMatchObject({
+      recipient: claimer,
+      expirationTime: BigInt(Date.parse(registry.expirationDate) / 1000),
+      revocable: true,
+    })
   })
 })
 

@@ -21,11 +21,11 @@ import { getConfigRef, getPublishConfig } from '~/config'
 import { ArchiveAnchorInterruptedError, ArchiveAnchorSchemaNotRegisteredError, type ArchiveAnchorResume } from '~/errors'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { getAttestedUidsFromReceipt, prepareEasAttest, ZERO_ADDRESS } from '~/helpers/easDirect'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
+import { ensureSchema } from '~/helpers/easRecords'
 import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
 import { dataItemSignerForPublish, getPublishWallet } from '~/helpers/publishWalletRegistry'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { isPublishWallet, isSeedTxSender, type PublishWallet, type SeedTxSender } from '~/helpers/seedSigner'
+import { getSchemaRecord } from '~/helpers/schemaRegistry'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 import { directEasProblem } from '../publish/helpers/undeployedSmartAccount'
 import { verifyArweaveTransactionsExist } from '../publish/helpers/verifyArweaveTransactionsExist'
 import { directEasRefusal, resolveAttestationStrategy } from '../publish/actors/checking'
@@ -376,14 +376,5 @@ export async function estimateArchiveAnchorCost(
  * register it (ADR 0035), but a session key can't call SchemaRegistry.
  */
 export async function ensureArchiveAnchorSchema(account: PublishWallet | SeedTxSender): Promise<`0x${string}`> {
-  const sender = isPublishWallet(account) ? account.txSender : account
-  if (!isSeedTxSender(sender)) throw new Error('@seedprotocol/publish: ensureArchiveAnchorSchema requires a PublishWallet or SeedTxSender')
-  const schemaUid = ARCHIVE_ANCHOR_SCHEMA_UID as `0x${string}`
-  if (!(await getSchemaRecord(schemaUid))) {
-    const send = async (tx: Parameters<SeedTxSender['sendTransaction']>[0]) =>
-      waitForPublishReceipt((await sender.sendTransaction(tx)).transactionHash)
-    await send(registerSchema({ schema: ARCHIVE_ANCHOR_SCHEMA_DEF, resolverAddress: ZERO_ADDRESS, revocable: true }))
-    await send(prepareNameSchemaAttestation({ schemaUid, schemaName: ARCHIVE_ANCHOR_SCHEMA_NAME }))
-  }
-  return schemaUid
+  return ensureSchema(account, ARCHIVE_ANCHOR_SCHEMA_DEF, ARCHIVE_ANCHOR_SCHEMA_UID, ARCHIVE_ANCHOR_SCHEMA_NAME, 'ensureArchiveAnchorSchema')
 }

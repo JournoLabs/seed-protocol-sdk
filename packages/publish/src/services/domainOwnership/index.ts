@@ -14,18 +14,10 @@ import {
   seedSchemaUid,
   ZERO_BYTES32,
 } from '@seedprotocol/eas'
-import { prepareEasAttest, prepareEasMultiRevoke } from '~/helpers/easDirect'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
+import { prepareEasMultiRevoke } from '~/helpers/easDirect'
+import { attestRecord, ensureSchema, senderOf } from '~/helpers/easRecords'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
-import { getPublishConfig } from '~/config'
-import {
-  isPublishWallet,
-  isSeedTxSender,
-  type PublishWallet,
-  type SeedTxSender,
-} from '~/helpers/seedSigner'
-import { getAttestationUidFromReceipt } from '~/helpers/easDirect'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 import { normalizeBytes32Hex, isValidEasAttestationUid } from '@seedprotocol/eas'
 import {
   createDomainOwnershipChallenge,
@@ -55,17 +47,6 @@ export type { VerifyDomainOwnershipDnsResult }
 export { lookupDomainRegistry, normalizeRegistrableDomain, fingerprintFromRegistrySnapshot }
 export type { DomainRegistrySnapshot }
 
-const RESOLVER_ADDRESS = '0x0000000000000000000000000000000000000000'
-const REVOCABLE = true
-
-function resolveTxSender(account: PublishWallet | SeedTxSender): SeedTxSender {
-  if (isPublishWallet(account)) return account.txSender
-  if (isSeedTxSender(account)) return account
-  throw new Error(
-    '@seedprotocol/publish: domain ownership write APIs require a PublishWallet or SeedTxSender',
-  )
-}
-
 async function sendAndWait(
   txSender: SeedTxSender,
   tx: Parameters<SeedTxSender['sendTransaction']>[0],
@@ -85,27 +66,7 @@ export function getDomainOwnershipSchemaUid(): `0x${string}` {
 export async function ensureDomainOwnershipSchema(
   account: PublishWallet | SeedTxSender,
 ): Promise<`0x${string}`> {
-  const sender = resolveTxSender(account)
-  const schemaUid = getDomainOwnershipSchemaUid()
-  const onChain = await getSchemaRecord(schemaUid)
-  if (!onChain) {
-    await sendAndWait(
-      sender,
-      registerSchema({
-        schema: DOMAIN_OWNERSHIP_SCHEMA_DEF,
-        resolverAddress: RESOLVER_ADDRESS,
-        revocable: REVOCABLE,
-      }),
-    )
-    await sendAndWait(
-      sender,
-      prepareNameSchemaAttestation({
-        schemaUid,
-        schemaName: DOMAIN_OWNERSHIP_SCHEMA_NAME,
-      }),
-    )
-  }
-  return schemaUid
+  return ensureSchema(account, DOMAIN_OWNERSHIP_SCHEMA_DEF, getDomainOwnershipSchemaUid(), DOMAIN_OWNERSHIP_SCHEMA_NAME, 'ensureDomainOwnershipSchema')
 }
 
 export function encodeDomainOwnershipAttestationData(params: {
@@ -188,7 +149,7 @@ function resolveExpirationTime(params: {
 export async function attestDomainOwnership(
   params: AttestDomainOwnershipParams,
 ): Promise<AttestDomainOwnershipResult> {
-  const sender = resolveTxSender(params.wallet)
+  const sender = senderOf(params.wallet, 'attestDomainOwnership')
 
   const scope = params.scope ?? DOMAIN_OWNERSHIP_SCOPE_REGISTRABLE
   // Record the domain the challenge was on: a hostname-scoped challenge must not be widened to
@@ -240,32 +201,10 @@ export async function attestDomainOwnership(
     scope,
   })
 
-  const tx = prepareEasAttest({
-    schema: schemaUid,
-    data: {
-      recipient: claimer as `0x${string}`,
-      expirationTime: BigInt(expirationTime),
-      revocable: true,
-      refUID: ZERO_BYTES32 as `0x${string}`,
-      data,
-      value: 0n,
-    },
-  })
-
-  const receipt = await sendAndWait(sender, tx)
-  if (!receipt) {
-    throw new Error('@seedprotocol/publish: attestDomainOwnership failed — no receipt')
-  }
-  const { easContractAddress } = getPublishConfig()
-  const uid = getAttestationUidFromReceipt(receipt, easContractAddress, sender.address)
-  if (!uid || !isValidEasAttestationUid(uid)) {
-    throw new Error(
-      '@seedprotocol/publish: attestDomainOwnership failed — could not parse attestation UID',
-    )
-  }
+  const uid = await attestRecord(sender, schemaUid, claimer as `0x${string}`, ZERO_BYTES32 as `0x${string}`, data, expirationTime)
 
   return {
-    uid: uid as `0x${string}`,
+    uid,
     schemaUid,
     challengeHash,
     registryFingerprint,
@@ -282,7 +221,7 @@ export async function revokeDomainOwnership(params: {
   uid: string
   schemaUid?: string
 }): Promise<void> {
-  const sender = resolveTxSender(params.wallet)
+  const sender = senderOf(params.wallet, 'revokeDomainOwnership')
   const schemaUid = (params.schemaUid ?? getDomainOwnershipSchemaUid()) as `0x${string}`
   const uid = normalizeBytes32Hex(params.uid) as `0x${string}`
   if (!isValidEasAttestationUid(uid)) {

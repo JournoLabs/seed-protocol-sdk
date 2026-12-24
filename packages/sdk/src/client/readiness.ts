@@ -23,6 +23,11 @@ const DB_OPEN_STATES = new Set<string>([
   ClientManagerState.IDLE,
 ])
 
+/** Whether the app database is open in a clientManager state. A stopped client keeps its last state. */
+export function isDbOpenState(state: unknown): boolean {
+  return typeof state === 'string' && DB_OPEN_STATES.has(state)
+}
+
 /** Whether a clientManager snapshot is a running client that finished init. */
 export function isClientReadySnapshot(snapshot: ClientSnapshot): boolean {
   return snapshot.status === 'active' && snapshot.value === ClientManagerState.IDLE
@@ -46,7 +51,7 @@ export async function whenDbReady(timeoutMs = 30_000): Promise<ReturnType<typeof
   const actor = getClientActor?.()
   if (!actor) return undefined
   try {
-    await waitFor(actor, (snapshot) => DB_OPEN_STATES.has((snapshot as ClientSnapshot).value as string), {
+    await waitFor(actor, (snapshot) => isDbOpenState((snapshot as ClientSnapshot).value), {
       timeout: timeoutMs,
     })
   } catch {

@@ -7,7 +7,7 @@ import { platformClassesInit, type InitEvent } from "./actors/platformClassesIni
 import { saveAppState } from "./actors/saveAppState"
 import { fileSystemInit } from "./actors/fileSystemInit"
 import { dbInit } from "./actors/dbInit"
-import { ClientManagerEvents, ClientManagerState, MachineIds } from "@/client/constants"
+import { ClientManagerEvents, ClientManagerState, INIT_TIMEOUT_MS, MachineIds } from "@/client/constants"
 import { addModelsToDb } from "./actors/addModelsToDb"
 import { saveConfig } from "./actors/saveConfig"
 import { processSchemaFiles } from "./actors/processSchemaFiles"
@@ -35,10 +35,8 @@ const {
   SAVE_APP_STATE_SUCCESS,
   SAVE_APP_STATE_ERROR,
   SET_ADDRESSES,
+  INIT_TIMED_OUT,
 } = ClientManagerEvents
-
-// processSchemaFiles can be slow (syncSchemaFromSource, loadAllSchemasFromDb, OPFS file I/O)
-const PROCESS_SCHEMA_FILES_TIMEOUT_MS = 120000
 
 type StepInput = { context: ClientManagerContext }
 
@@ -110,6 +108,11 @@ const failInit = (fallbackMessage: string) => ({
   },
 })
 
+/** For every init step. */
+const failOnInitTimeout = (step: ClientManagerState) => ({
+  [INIT_TIMED_OUT]: failInit(`client.init timed out after ${INIT_TIMEOUT_MS}ms in ${step}`),
+})
+
 export const clientManagerMachine = setup({
   types: {
     context: {} as ClientManagerContext,
@@ -160,6 +163,7 @@ export const clientManagerMachine = setup({
   states: {
     [UNINITIALIZED]: {},
     [PLATFORM_CLASSES_INIT]: {
+      on: failOnInitTimeout(PLATFORM_CLASSES_INIT),
       invoke: {
         src: 'platformClassesInit',
         input: ({ event }) => ({ event: event as InitEvent }),
@@ -171,6 +175,7 @@ export const clientManagerMachine = setup({
       },
     },
     [FILE_SYSTEM_INIT]: {
+      on: failOnInitTimeout(FILE_SYSTEM_INIT),
       invoke: {
         src: 'fileSystemInit',
         input: ({ context }) => ({ context }),
@@ -179,6 +184,7 @@ export const clientManagerMachine = setup({
       },
     },
     [DB_INIT]: {
+      on: failOnInitTimeout(DB_INIT),
       invoke: {
         src: 'dbInit',
         input: ({ context }) => ({ context }),
@@ -187,6 +193,7 @@ export const clientManagerMachine = setup({
       },
     },
     [SAVE_CONFIG]: {
+      on: failOnInitTimeout(SAVE_CONFIG),
       invoke: {
         src: 'saveConfig',
         input: ({ context }) => ({ context }),
@@ -195,6 +202,7 @@ export const clientManagerMachine = setup({
       },
     },
     [PROCESS_SCHEMA_FILES]: {
+      on: failOnInitTimeout(PROCESS_SCHEMA_FILES),
       invoke: {
         src: 'processSchemaFiles',
         input: ({ context }) => ({ context }),
@@ -204,13 +212,9 @@ export const clientManagerMachine = setup({
         },
         onError: failInit('Schema processing failed'),
       },
-      after: {
-        [PROCESS_SCHEMA_FILES_TIMEOUT_MS]: failInit(
-          `processSchemaFiles timed out after ${PROCESS_SCHEMA_FILES_TIMEOUT_MS}ms`,
-        ),
-      },
     },
     [ADD_MODELS_TO_DB]: {
+      on: failOnInitTimeout(ADD_MODELS_TO_DB),
       invoke: {
         src: 'addModelsToDb',
         input: ({ context }) => ({ context }),

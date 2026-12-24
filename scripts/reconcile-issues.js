@@ -223,6 +223,20 @@ function setOption(itemId, field, optionId) {
   run('gh', ['project', 'item-edit', '--id', itemId, '--project-id', BOARD.id, '--field-id', field.id, '--single-select-option-id', optionId])
 }
 
+/**
+ * Board 5's "Auto-close issue" workflow closes an issue once its status is Done, often before
+ * the close here, which GitHub then refuses. An issue that is closed by then counts as success.
+ */
+export function closeIssue(number, comment, gh = (args) => run('gh', args)) {
+  const target = [String(number), '--repo', REPO]
+  gh(['issue', 'comment', ...target, '--body', comment])
+  try {
+    gh(['issue', 'close', ...target])
+  } catch (error) {
+    if (JSON.parse(gh(['issue', 'view', ...target, '--json', 'state'])).state !== 'CLOSED') throw error
+  }
+}
+
 function main() {
   const apply = process.argv.includes('--apply')
   if (!process.argv.includes('--no-fetch')) run('git', ['fetch', 'origin', '--tags', '--quiet'])
@@ -243,7 +257,7 @@ function main() {
     if (!apply) continue
     if (c.setStatus) setOption(c.itemId, fields.status, fields.status.options.get(c.setStatus))
     if (c.setRelease) setOption(c.itemId, fields.release, fields.release.options.get(c.setRelease))
-    if (c.close) run('gh', ['issue', 'close', String(c.issue), '--repo', REPO, '--comment', c.close])
+    if (c.close) closeIssue(c.issue, c.close)
   }
   if (changes.length === 0) console.log('Board 5 matches the commits.')
   for (const r of reports) console.log(`needs a decision: ${r}`)

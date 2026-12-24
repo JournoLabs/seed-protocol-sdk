@@ -116,7 +116,7 @@ export class PublishPaymentConfigError extends Error {
 
 type PaymentInputs = Pick<
   PublishConfig,
-  'payment' | 'useModularExecutor' | 'accountMode' | 'bundlerUrl' | 'paymasterUrl' | 'thirdweb' | 'useArweaveBundler'
+  'payment' | 'useModularExecutor' | 'accountMode' | 'bundlerUrl' | 'paymasterUrl' | 'thirdweb'
 >
 
 /** The sender ensureWalletThenPublish and useSeedWallet use for this config. */
@@ -203,15 +203,9 @@ export function resolvePublishPayment(
 
 /**
  * Throws {@link PublishPaymentConfigError} when `payment` asks for something the other settings
- * can't deliver, or when `useArweaveBundler` is `false`. Called by `initPublish`.
+ * can't deliver. Called by `initPublish`.
  */
 export function assertPublishPaymentConfig(config: PaymentInputs): void {
-  if (config.useArweaveBundler === false) {
-    throw new PublishPaymentConfigError(
-      'useArweaveBundler: false is no longer supported. Publish uploads signed data items through ' +
-        "the upload API's bundler routes (or Turbo with payment.storage: 'user'); remove the option.",
-    )
-  }
   const payment = config.payment
   if (!payment) return
   const sender = resolvePublishSender(config)

@@ -7,7 +7,6 @@ import {
   useActiveWalletConnectionStatus,
   useIsAutoConnecting,
 } from "thirdweb/react"
-import { client as seedClient } from "@seedprotocol/sdk"
 import {
   deploySmartWalletContract,
   getClient,
@@ -21,7 +20,7 @@ import {
   userChosePublishWalletDisconnect,
 } from "../helpers/thirdweb"
 import { fromThirdwebAccount } from "../helpers/adapters/thirdwebAccount"
-import { setPublishWallet } from "../helpers/publishWalletRegistry"
+import { setPublishWallet, waitUntilSeedInitialized } from "../helpers/publishWalletRegistry"
 import { usePublishConfig } from "./PublishConfigContext"
 import { getPublishConfig } from "../config"
 import type { Account, Wallet } from "thirdweb/wallets"
@@ -36,14 +35,6 @@ function reportWalletSetupWarning(err: unknown) {
   // Expected when managed-wallet autoConnect is still catching up; publish prep retries.
   console.warn("[ConnectButton] Wallet setup / module install skipped:", err)
   getPublishConfig().onWalletSetupWarning?.(err)
-}
-
-/** Resolves after `ClientManager.init()` has finished; `setAddresses` requires this. */
-function waitUntilSeedInitialized(): Promise<void> {
-  if (seedClient.isInitialized()) return Promise.resolve()
-  return new Promise((resolve) => {
-    seedClient.onReady(() => resolve())
-  })
 }
 
 /**

@@ -84,8 +84,15 @@ export async function prepareUploads(
   }
 }
 
-/** Phase 1's uploads: everything but deferred Html, encrypted where a property is private. */
-export async function executeCreateArweaveDataItems(context: PublishMachineContext): Promise<CreateArweaveDataItemsResult> {
+/**
+ * One phase's uploads, encrypted where a property is private. Phase 1 is everything but deferred
+ * Html. Phase 2 is that Html, once its embedded images are uploaded and it is rewritten on disk; it
+ * walks relations, so a related draft's deferred Html is uploaded there too.
+ */
+export async function executeCreateArweaveDataItems(
+  context: PublishMachineContext,
+  phase: 1 | 2 = 1,
+): Promise<CreateArweaveDataItemsResult> {
   // Uploads are read from rows: a restored publish record's plain item data is enough
   const { item } = context
 
@@ -98,7 +105,7 @@ export async function executeCreateArweaveDataItems(context: PublishMachineConte
   }
   const def = context.htmlEmbeddedDeferredHtmlSeedLocalIds
   if (def?.length) {
-    uploadDataOpts.deferHtmlStorageSeedLocalIds = def
+    uploadDataOpts[phase === 1 ? 'deferHtmlStorageSeedLocalIds' : 'onlyHtmlStorageSeedLocalIds'] = def
   }
   const uploadDataList = await getPublishUploadData(
     item,
@@ -109,4 +116,8 @@ export async function executeCreateArweaveDataItems(context: PublishMachineConte
 
 export const createArweaveDataItems = fromPromise(
   async ({ input: { context } }: PublishInput): Promise<CreateArweaveDataItemsResult> => executeCreateArweaveDataItems(context),
+)
+
+export const createArweaveDataItemsPhase2 = fromPromise(
+  async ({ input: { context } }: PublishInput): Promise<CreateArweaveDataItemsResult> => executeCreateArweaveDataItems(context, 2),
 )

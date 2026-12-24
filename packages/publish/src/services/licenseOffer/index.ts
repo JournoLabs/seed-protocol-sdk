@@ -7,11 +7,9 @@ import {
   ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import { InvalidLicenseOfferError } from '~/errors'
-import { waitForPublishReceipt } from '~/helpers/chainClient'
 import { ZERO_ADDRESS } from '~/helpers/easDirect'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { isPublishWallet, isSeedTxSender, type PublishWallet, type SeedTxSender } from '~/helpers/seedSigner'
+import { ensureSchema } from '~/helpers/easRecords'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 
 export { LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_NAME, LICENSE_OFFER_SCHEMA_UID }
 
@@ -114,14 +112,5 @@ export function licenseOfferAttestation(
  * register it (ADR 0035), but a session key can't call SchemaRegistry.
  */
 export async function ensureLicenseOfferSchema(account: PublishWallet | SeedTxSender): Promise<`0x${string}`> {
-  const sender = isPublishWallet(account) ? account.txSender : account
-  if (!isSeedTxSender(sender)) throw new Error('@seedprotocol/publish: ensureLicenseOfferSchema requires a PublishWallet or SeedTxSender')
-  const schemaUid = LICENSE_OFFER_SCHEMA_UID as `0x${string}`
-  if (!(await getSchemaRecord(schemaUid))) {
-    const send = async (tx: Parameters<SeedTxSender['sendTransaction']>[0]) =>
-      waitForPublishReceipt((await sender.sendTransaction(tx)).transactionHash)
-    await send(registerSchema({ schema: LICENSE_OFFER_SCHEMA_DEF, resolverAddress: ZERO_ADDRESS, revocable: true }))
-    await send(prepareNameSchemaAttestation({ schemaUid, schemaName: LICENSE_OFFER_SCHEMA_NAME }))
-  }
-  return schemaUid
+  return ensureSchema(account, LICENSE_OFFER_SCHEMA_DEF, LICENSE_OFFER_SCHEMA_UID, LICENSE_OFFER_SCHEMA_NAME, 'ensureLicenseOfferSchema')
 }

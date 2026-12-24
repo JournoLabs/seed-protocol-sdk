@@ -15,6 +15,7 @@ mock.module('./ensureWalletThenPublish', () => ({
 const realSdk = await import('@seedprotocol/sdk')
 
 const { publishItem, waitForPublishActor } = await import('./publishItem')
+const { PUBLISH_RUN_STATE_PHASES } = await import('./publishDisplayHelpers')
 const { Item } = realSdk
 
 /** Stand-in publish actor: starts in `running`, moves on `finish` to the given state. */
@@ -96,6 +97,24 @@ describe('waitForPublishActor', () => {
     const done = waitForPublishActor(actor, 'seed-1')
     actor.send({ type: 'finish' })
     await expect(done).rejects.toThrow("nonce too low. Uploads are kept; retry with PublishManager.retryAttestations('seed-1')")
+  })
+
+  test.each(
+    Object.entries(PUBLISH_RUN_STATE_PHASES)
+      .filter(([, { awaitingRetry }]) => awaitingRetry)
+      .map(([state]) => [state]),
+  )('rejects when the run waits for a retry in %s', async (state) => {
+    const machine = createMachine({
+      initial: 'running',
+      context: { error: new Error('boom') },
+      states: { running: { on: { finish: state } }, [state]: {} },
+    })
+    const actor = createActor(machine)
+    actor.start()
+    const done = waitForPublishActor(actor, 'seed-1')
+    actor.send({ type: 'finish' })
+    await expect(done).rejects.toThrow("PublishManager.retryAttestations('seed-1')")
+    actor.stop()
   })
 
   test('rejects with PublishRetractionError when revoking retracted properties fails', async () => {

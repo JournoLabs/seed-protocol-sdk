@@ -8,8 +8,8 @@ import { resolvePublishWallet } from '~/helpers/resolvePublishWallet'
 import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
 import { isPublishWallet, isSeedTxSender, type PublishWallet, type SeedTxSender } from '~/helpers/seedSigner'
 
-// Single attestations a wallet sends straight to EAS, outside a publish: Inclusion and Staff
-// halves, claim Asks and Claims.
+// Single attestations a wallet sends straight to EAS, outside a publish (Inclusion and Staff halves,
+// claims, encryption keys and the like), and the registration of their schemas.
 
 export type Hex = `0x${string}`
 
@@ -78,18 +78,33 @@ export async function requireSchema(schemaUid: string, missing: () => Error): Pr
   if (!(await getSchemaRecord(schemaUid))) throw missing()
 }
 
-/** Attests once from `wallet`, revocable and without expiry, and returns the new uid. */
-export async function attestRecord(wallet: PublishWallet, schemaUid: Hex, recipient: Hex, refUid: Hex, data: Hex): Promise<Hex> {
-  const { transactionHash } = await wallet.txSender.sendTransaction(
+/** The sender of `account`, or an error naming the `caller` that needs one. */
+export function senderOf(account: PublishWallet | SeedTxSender, caller: string): SeedTxSender {
+  const sender = isPublishWallet(account) ? account.txSender : account
+  if (!isSeedTxSender(sender)) throw new Error(`@seedprotocol/publish: ${caller} requires a PublishWallet or SeedTxSender`)
+  return sender
+}
+
+/** Attests once from `account`, revocable, and returns the new uid. `expirationTime` is in unix seconds. */
+export async function attestRecord(
+  account: PublishWallet | SeedTxSender,
+  schemaUid: Hex,
+  recipient: Hex,
+  refUid: Hex,
+  data: Hex,
+  expirationTime: number | bigint = NO_EXPIRATION,
+): Promise<Hex> {
+  const sender = senderOf(account, 'attesting')
+  const { transactionHash } = await sender.sendTransaction(
     prepareEasAttest({
       schema: schemaUid,
-      data: { recipient, expirationTime: BigInt(NO_EXPIRATION), revocable: true, refUID: refUid, data, value: 0n },
+      data: { recipient, expirationTime: BigInt(expirationTime), revocable: true, refUID: refUid, data, value: 0n },
     }),
   )
   const receipt = await waitForPublishReceipt(transactionHash)
-  const attested = receipt ? getAttestedUidsFromReceipt(receipt, getPublishConfig().easContractAddress, wallet.txSender.address) : []
-  const created = attested.find((a) => a.schemaUid.toLowerCase() === schemaUid)
-  if (!created) throw new Error(`Transaction ${transactionHash} made no attestation under ${schemaUid} from ${wallet.txSender.address}`)
+  const attested = getAttestedUidsFromReceipt(receipt, getPublishConfig().easContractAddress, sender.address)
+  const created = attested.find((a) => a.schemaUid.toLowerCase() === schemaUid.toLowerCase())
+  if (!created) throw new Error(`Transaction ${transactionHash} made no attestation under ${schemaUid} from ${sender.address}`)
   return created.uid.toLowerCase() as Hex
 }
 
@@ -109,10 +124,18 @@ export async function revokeRecord(params: { wallet?: PublishWallet; uid: string
   await waitForPublishReceipt(transactionHash)
 }
 
-/** Registers `definition` (zero resolver, revocable) and names it, if the chain lacks it. */
-export async function ensureSchema(account: PublishWallet | SeedTxSender, definition: string, schemaUid: string, schemaName: string): Promise<Hex> {
-  const sender = isPublishWallet(account) ? account.txSender : account
-  if (!isSeedTxSender(sender)) throw new Error(`@seedprotocol/publish: registering ${schemaName} requires a PublishWallet or SeedTxSender`)
+/**
+ * Registers `definition` (zero resolver, revocable) and names it, if the chain lacks it. `caller`
+ * is the function an error names.
+ */
+export async function ensureSchema(
+  account: PublishWallet | SeedTxSender,
+  definition: string,
+  schemaUid: string,
+  schemaName: string,
+  caller = `registering ${schemaName}`,
+): Promise<Hex> {
+  const sender = senderOf(account, caller)
   if (!(await getSchemaRecord(schemaUid))) {
     const send = async (tx: Parameters<SeedTxSender['sendTransaction']>[0]) =>
       waitForPublishReceipt((await sender.sendTransaction(tx)).transactionHash)

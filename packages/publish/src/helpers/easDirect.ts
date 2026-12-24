@@ -37,18 +37,6 @@ export function encodeBytes32(value: `0x${string}`): `0x${string}` {
   return encodeAbiParameters([{ type: 'bytes32' }], [value]) as `0x${string}`
 }
 
-/**
- * Extracts the UID of the attestation `attester` made from an EAS attest transaction receipt.
- */
-export function getAttestationUidFromReceipt(
-  receipt: { logs?: Array<{ address?: string; data?: string; topics?: unknown[] }> },
-  easContractAddress: string,
-  attester: string,
-): string | undefined {
-  const all = getAttestedUidsFromReceipt(receipt, easContractAddress, attester)
-  return all[0]?.uid
-}
-
 export type EasAttestedPair = { schemaUid: string; uid: string }
 
 /**
