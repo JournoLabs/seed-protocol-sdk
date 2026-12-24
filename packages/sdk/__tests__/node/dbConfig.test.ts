@@ -52,7 +52,6 @@ describe('config.dbConfig', () => {
       {
         input: {
           isInitialized: false,
-          isSaving: false,
           syncFromEasOnAddressChange: false,
         },
       },

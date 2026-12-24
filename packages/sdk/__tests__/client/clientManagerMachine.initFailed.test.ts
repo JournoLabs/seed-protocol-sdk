@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createActor, fromCallback, fromPromise, waitFor } from 'xstate'
+import { createActor, fromPromise, waitFor } from 'xstate'
 import { clientManagerMachine } from '@/client/clientManagerMachine'
-import { ClientManagerEvents, ClientManagerState } from '@/client/constants'
+import { ClientManagerState } from '@/client/constants'
 import type { ClientManagerContext } from '@/types/machines'
 
 const baseContext: ClientManagerContext = {
   isInitialized: false,
-  isSaving: false,
   syncFromEasOnAddressChange: false,
 }
 
@@ -18,15 +17,6 @@ const initOptions = {
     },
   },
   addresses: [],
-}
-
-function sendAndForget(
-  type: string,
-  extra?: Record<string, unknown>,
-) {
-  return fromCallback(({ sendBack }) => {
-    sendBack({ type, ...extra })
-  })
 }
 
 const succeed = () => fromPromise(async () => ({}))
@@ -43,14 +33,10 @@ function succeedingActors() {
     saveConfig: succeed(),
     processSchemaFiles: succeed(),
     addModelsToDb: succeed(),
-    saveAppState: sendAndForget(ClientManagerEvents.SAVE_APP_STATE_SUCCESS, {
-      key: 'addresses',
-      value: { owned: [], watched: [] },
-    }),
   }
 }
 
-function actorWith(overrides: Record<string, ReturnType<typeof fromCallback> | ReturnType<typeof fromPromise>>) {
+function actorWith(overrides: Record<string, ReturnType<typeof fromPromise>>) {
   return createActor(
     clientManagerMachine.provide({
       actors: {

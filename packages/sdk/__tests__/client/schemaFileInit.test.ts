@@ -132,7 +132,6 @@ testDescribe('schemaFile init', () => {
         {
           input: {
             isInitialized: false,
-            isSaving: false,
             syncFromEasOnAddressChange: false,
           },
         },

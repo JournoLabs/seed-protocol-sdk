@@ -8,6 +8,7 @@ import { loadLocalDbChain } from '@/helpers/localDbChain'
 import { withSeedDbLock } from '@/helpers/tabLocks'
 import { isLeaderTab } from '@/helpers/tabCoordinator'
 import { announceAddressesPersisted } from '@/client/addressesPersisted'
+import { writeStoredAddresses } from '@/client/storedAddresses'
 
 const logger = debug('seedSdk:client:actors:saveConfig')
 
@@ -57,11 +58,7 @@ export async function persistInitAddresses(
   const watched = normalizeAddressList(watchedAddresses ?? [])
   if (owned.length === 0 && watched.length === 0 && keepStoredWhenEmpty) return
 
-  const value = JSON.stringify({ owned, watched })
-  await appDb
-    .insert(appState)
-    .values({ key: 'addresses', value })
-    .onConflictDoUpdate({ target: appState.key, set: { value } })
+  await writeStoredAddresses(appDb, { owned, watched })
   // Same event setAddresses emits, so listeners (e.g. React's session context) also see the
   // addresses init saved. Their sync is init's startup sync, which reads them from the DB.
   announceAddressesPersisted({ owned, watched })

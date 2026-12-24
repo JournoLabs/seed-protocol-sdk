@@ -77,9 +77,6 @@ describe('ADDRESSES_PERSISTED_EVENT', () => {
 
     // e.g. a wallet reconnecting saves the addresses it already saved
     await client.setAddresses({ owned: [ownedAddr.toUpperCase().replace('0X', '0x')], watched: [watchedAddr] })
-    await vi.waitFor(() => expect(client.getService().getSnapshot().context.isSaving).toBe(false), {
-      timeout: WAIT_TIMEOUT_MS,
-    })
     expect(emitSpy).not.toHaveBeenCalledWith(ADDRESSES_PERSISTED_EVENT, expect.anything())
   })
 })

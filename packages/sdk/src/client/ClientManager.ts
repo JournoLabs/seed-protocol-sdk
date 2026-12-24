@@ -10,7 +10,7 @@ import debug                      from 'debug'
 import { createActor, waitFor }   from 'xstate'
 import { clientManagerMachine }   from '@/client/clientManagerMachine'
 import { ClientNotInitializedError, ResetLocalDataBrowserOnlyError } from '@/client/errors'
-import { ClientManagerEvents, INIT_TIMEOUT_MS } from '@/client/constants'
+import { ClientManagerEvents, INIT_TIMEOUT_MS, SET_ADDRESSES_TIMEOUT_MS } from '@/client/constants'
 import { createCoalescedAsync } from '@/client/coalesceInit'
 import { BaseDb }           from '@/db/Db/BaseDb'
 import {
@@ -20,6 +20,7 @@ import {
 import type { SyncFromEasOptions } from '@/events/item/syncDbWithEas'
 import {
   easSyncActor,
+  requestEasSyncFromAddressChange,
   sendEasSyncClientRequest,
   startEasSyncActor,
   stopEasSync,
@@ -30,7 +31,9 @@ import {
 } from '@/query/registerSeedQueryLocalSource'
 import { LOCAL_COPIES_REMOVED_EVENT } from '@/client/events'
 import { emitAcrossTabs } from '@/helpers/tabEvents'
-import { resetAddressesPersistedAnnouncement } from '@/client/addressesPersisted'
+import { announceAddressesPersisted, resetAddressesPersistedAnnouncement } from '@/client/addressesPersisted'
+import { writeStoredAddresses } from '@/client/storedAddresses'
+import { normalizeAddressConfig, normalizeAddressList, type NormalizedAddressConfig } from '@/helpers/addresses'
 import {
   findLocalOnchainCopiesForAddresses,
   hardDeleteLocalSeedsByLocalIds,
@@ -56,7 +59,6 @@ const createClientManager = () => {
   const actor = createActor(clientManagerMachine, {
     input: {
       isInitialized: false,
-      isSaving: false,
       syncFromEasOnAddressChange: false,
     }
   })
@@ -207,6 +209,30 @@ const resetLocalData = async (options: ResetLocalDataOptions = {}): Promise<Rese
   })
 }
 
+/** Saves the addresses, then tells the context, EAS sync and the listeners about them. */
+const saveAddresses = async ({ owned, watched }: NormalizedAddressConfig): Promise<void> => {
+  const service = clientManager
+  const appDb = BaseDb.getAppDb()
+  if (!appDb) throw new Error('App DB not found')
+  await writeStoredAddresses(appDb, { owned, watched })
+  // Stopped during the write: the next init reads the addresses from the database.
+  if (service.getSnapshot().status === 'stopped') throw new ClientNotInitializedError()
+
+  service.send({
+    type: ClientManagerEvents.UPDATE_CONTEXT,
+    context: { ownedAddresses: owned, watchedAddresses: watched },
+  })
+  const all = normalizeAddressList([...owned, ...watched])
+  if (service.getSnapshot().context.syncFromEasOnAddressChange && all.length > 0) {
+    try {
+      requestEasSyncFromAddressChange(all)
+    } catch (error) {
+      logger('requesting an EAS sync after setAddresses failed:', error)
+    }
+  }
+  announceAddressesPersisted({ owned, watched })
+}
+
 const coalescedInit = createCoalescedAsync(async (options: any) => {
   // A stop still closing the database, or a reset deleting it: open it again only once that's done.
   if (stopping) await stopping
@@ -281,14 +307,24 @@ export const client = {
       throw error
     }
   },
+  /**
+   * Replaces the owned and watched addresses. Resolves once they are saved, and rejects when this
+   * call's write fails or takes longer than 10 s. A write that lands after that still takes effect.
+   */
   setAddresses: async (addresses: AddressConfiguration) => {
     ensureInitialized();
     logger('setAddresses', addresses);
-    clientManager.send({ type: 'setAddresses', addresses });
-    await waitFor(clientManager, (snapshot) => !snapshot.context.isSaving, { timeout: 10000 });
-    const saveError = clientManager.getSnapshot().context.saveError
-    if (saveError) {
-      throw saveError instanceof Error ? saveError : new Error(String(saveError))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`client.setAddresses timed out after ${SET_ADDRESSES_TIMEOUT_MS}ms`)),
+        SET_ADDRESSES_TIMEOUT_MS,
+      )
+    })
+    try {
+      await Promise.race([saveAddresses(normalizeAddressConfig(addresses)), timedOut])
+    } finally {
+      clearTimeout(timer)
     }
     logger('setAddresses success', addresses);
   },

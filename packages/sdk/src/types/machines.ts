@@ -15,8 +15,7 @@ export type ClientStopReason = 'stop' | 'reset'
 
 export type ClientManagerContext = {
   isInitialized: boolean
-  isSaving: boolean
-  /** When true, successful save of app_state key `addresses` triggers an EAS sync via the orchestrator. */
+  /** When true, `client.setAddresses` requests an EAS sync for the addresses it saved. */
   syncFromEasOnAddressChange?: boolean
   endpoints?: Endpoints
   /** False when init was called without `addresses`: stored addresses are kept. */
@@ -36,7 +35,6 @@ export type ClientManagerContext = {
   schemaFile?: string
   schema?: string | SchemaFileFormat
   initError?: Error | string
-  saveError?: Error | string
   /** Set as the client stops; read it once the snapshot's `status` is `'stopped'`. */
   stopReason?: ClientStopReason
 }

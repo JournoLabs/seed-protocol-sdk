@@ -20,12 +20,12 @@ export enum ClientManagerState {
 
 export enum ClientManagerEvents {
   UPDATE_CONTEXT = 'updateContext',
-  SAVE_APP_STATE_SUCCESS = 'saveAppStateSuccess',
-  SAVE_APP_STATE_ERROR = 'saveAppStateError',
-  SET_ADDRESSES = 'setAddresses',
   /** `client.init` passed {@link INIT_TIMEOUT_MS}: a running init step fails. Ignored in other states. */
   INIT_TIMED_OUT = 'initTimedOut',
 }
 
 /** How long `client.init` may take. Schema processing and OPFS file I/O can be slow. */
 export const INIT_TIMEOUT_MS = 120_000
+
+/** How long `client.setAddresses` waits for its write. */
+export const SET_ADDRESSES_TIMEOUT_MS = 10_000
