@@ -11,6 +11,7 @@ import { modelUids } from '@/seedSchema/ModelUidSchema'
 import { metadata } from '@/seedSchema/MetadataSchema'
 import { seeds } from '@/seedSchema/SeedSchema'
 import { versions } from '@/seedSchema/VersionSchema'
+import { pendingWrites } from '@/seedSchema/PendingWriteSchema'
 import { publishProcesses } from '@/seedSchema/PublishProcessSchema'
 import { cleanupTestSchemaFiles } from './cleanupTestSchemaFiles'
 import { waitForInFlightWrites } from '@/db/write/saveDefinition'
@@ -191,4 +192,19 @@ async function deleteTestItemRows(
   await db.delete(metadata).where(inArray(metadata.seedLocalId, seedLocalIds))
   await db.delete(versions).where(inArray(versions.seedLocalId, seedLocalIds))
   await db.delete(seeds).where(inArray(seeds.localId, seedLocalIds))
+}
+
+/**
+ * Deletes every item row, whichever model it belongs to. For the start of a browser test file, where
+ * all of them are an earlier file's: cleanupTestItems finds only items of models still in the database,
+ * so it misses images and other built-in models' items.
+ */
+export async function deleteAllItemRows(): Promise<void> {
+  const db = BaseDb.getAppDb()
+  if (!db) return
+  await db.delete(pendingWrites)
+  await db.delete(publishProcesses)
+  await db.delete(metadata)
+  await db.delete(versions)
+  await db.delete(seeds)
 }
