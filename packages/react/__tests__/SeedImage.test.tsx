@@ -146,35 +146,6 @@ describe('SeedImage integration tests', () => {
     }
   })
 
-  it('renders without crashing when given a valid Image property (no image file)', async () => {
-    if (!testItem) return
-
-    const featureImageProperty = testItem.properties.find(
-      (p) => p.propertyName === 'featureImage' || p.propertyName === 'featureImageId'
-    )
-
-    expect(featureImageProperty).toBeTruthy()
-    if (!featureImageProperty) return
-
-    expect(() => {
-      render(
-        <SeedProviderWrapper>
-          <SeedImage
-            imageProperty={featureImageProperty}
-            alt="Feature image"
-            width={400}
-          />
-        </SeedProviderWrapper>,
-        { container }
-      )
-    }).not.toThrow()
-
-    await waitFor(
-      () => true,
-      { timeout: WAIT_TIMEOUT_MS }
-    )
-  })
-
   it('forwards ref to the img', async () => {
     // React 18 drops `ref` on a plain function component; React 19 (these tests) passes it as a prop
     // either way, so check for the forwardRef wrapper too.

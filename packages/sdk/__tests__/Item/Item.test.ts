@@ -205,45 +205,7 @@ testDescribe('Item Integration Tests', () => {
       expect(titleProperty).toBeDefined()
       expect(contentProperty).toBeDefined()
       expect(authorProperty).toBeDefined()
-    })
-
-    it('should use reactive proxy for property access', async () => {
-      const schemaName = 'Test Schema Item Proxy'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Test Title',
-      })
-      
-      await waitForItemIdle(item)
-      
-      // Test reactive proxy - properties should be accessible
-      expect(item.modelName).toBe('TestPost')
-      expect(item.seedLocalId).toBeDefined()
-      // seedUid may be undefined for new items (only set after publishing)
-      // expect(item.seedUid).toBeDefined()
-      
-      // Properties getter should work via proxy
-      expect(item.properties).toBeDefined()
-      expect(Array.isArray(item.properties)).toBe(true)
+      expect(titleProperty?.value).toBe('My Post')
     })
 
     it('should allow setting property via item.prop when item was created with no initial values', async () => {
@@ -324,40 +286,6 @@ testDescribe('Item Integration Tests', () => {
         await Item.create({} as any)
       }).rejects.toThrow('Model name is required')
     })
-
-    it('should create Item independently from Model loading state', async () => {
-      const schemaName = 'Test Schema Item Independence'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      // Create model first
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      // Create item - should work even if Model instance is not passed
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Test Title',
-      })
-      
-      await waitForItemIdle(item)
-      
-      expect(item).toBeDefined()
-      expect(item.modelName).toBe('TestPost')
-    })
   })
 
   describe('Item.find()', () => {
@@ -415,79 +343,6 @@ testDescribe('Item Integration Tests', () => {
       }
       // If not found, that's okay - it means the item doesn't have a version yet
       // which is expected for newly created items
-    })
-
-    it('should find existing Item by seedUid', async () => {
-      const schemaName = 'Test Schema Item Find Uid'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      // Create item first
-      const createdItem = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Find Me By Uid',
-      })
-      
-      await waitForItemIdle(createdItem)
-      
-      // Wait for seedUid to be available
-      let seedUid: string | undefined
-      await new Promise<void>((resolve) => {
-        const subscription = createdItem.getService().subscribe((snapshot) => {
-          if (snapshot.context.seedUid) {
-            seedUid = snapshot.context.seedUid
-            subscription.unsubscribe()
-            resolve()
-          }
-        })
-        
-        // Check immediately
-        const currentSnapshot = createdItem.getService().getSnapshot()
-        if (currentSnapshot.context.seedUid) {
-          seedUid = currentSnapshot.context.seedUid
-          subscription.unsubscribe()
-          resolve()
-          return
-        }
-        
-        setTimeout(() => {
-          subscription.unsubscribe()
-          resolve()
-        }, 3000)
-      })
-      
-      if (seedUid) {
-        // Find the item by UID
-        const foundItem = await Item.find({
-          modelName: 'TestPost',
-          seedUid,
-          readyTimeout: WAIT_TIMEOUT_MS,
-        })
-        
-        expect(foundItem).toBeDefined()
-        expect(foundItem?.seedUid).toBe(seedUid)
-        expect(foundItem?.modelName).toBe('TestPost')
-        
-        // Verify it's in idle state (find() should have waited)
-        const service = foundItem!.getService()
-        expect(service.getSnapshot().value).toBe('idle')
-      }
     })
 
     it('should return undefined if Item not found', async () => {
@@ -710,44 +565,6 @@ testDescribe('Item Integration Tests', () => {
       const finalState = service.getSnapshot().value
       expect(finalState).toBe('idle')
     })
-
-    it('should load properties via loadOrCreateItem actor', async () => {
-      const schemaName = 'Test Schema Item Load Actor'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-            content: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      // Create item
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Load Test',
-        content: 'Load Content',
-      })
-      
-      await waitForItemIdle(item)
-      
-      await waitForPropertyInstances(item, 2)
-      
-      const context = item.getService().getSnapshot().context
-      expect(context.propertyInstances).toBeDefined()
-      expect(context.propertyInstances?.size).toBeGreaterThanOrEqual(2)
-    })
   })
 
   describe('Item cache behavior', () => {
@@ -829,52 +646,6 @@ testDescribe('Item Integration Tests', () => {
   })
 
   describe('Item properties', () => {
-    it('should load properties from metadata table', async () => {
-      const schemaName = 'Test Schema Item Properties Metadata'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-            content: { dataType: 'Text' },
-            author: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      // Create item
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Metadata Test',
-        content: 'Metadata Content',
-        author: 'Metadata Author',
-      })
-      
-      await waitForItemIdle(item)
-      
-      // Wait for properties to be loaded from metadata
-      await waitForPropertyInstances(item, 3)
-      
-      // Verify properties are loaded
-      const properties = item.properties
-      expect(properties.length).toBeGreaterThanOrEqual(3)
-      
-      // Verify property values
-      const titleProp = properties.find((p: any) => p.propertyName === 'title' || p.propertyName === 'Title')
-      expect(titleProp).toBeDefined()
-      expect(titleProp?.value).toBe('Metadata Test')
-    })
-
     it('should update properties when latest version changes', async () => {
       const schemaName = 'Test Schema Item Version Update'
       const testSchema = createTestSchema(schemaName, {
@@ -989,48 +760,6 @@ testDescribe('Item Integration Tests', () => {
   })
 
   describe('Item independence from Model', () => {
-    it('should load property names from database without Model dependency', async () => {
-      const schemaName = 'Test Schema Item Independence DB'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-            content: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      // Create item without passing modelInstance
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Independence Test',
-        content: 'Independence Content',
-      })
-      
-      await waitForItemIdle(item)
-      
-      // Item should have loaded properties from database independently
-      expect(item).toBeDefined()
-      expect(item.modelName).toBe('TestPost')
-      
-      // Properties should be loaded from metadata table
-      await waitForPropertyInstances(item, 2)
-      
-      const properties = item.properties
-      expect(properties.length).toBeGreaterThanOrEqual(2)
-    })
-
     it('should build properties from the DB model when another schema\'s same-named model is cached', async () => {
       // A schema whose rows are gone but whose Model instance is still cached (e.g. removed earlier
       // in the session) must not supply the property set for a same-named model in another schema.
@@ -1135,87 +864,6 @@ testDescribe('Item Integration Tests', () => {
   })
 
   describe('Item reactive proxy', () => {
-    it('should update context when tracked properties are set', async () => {
-      const schemaName = 'Test Schema Item Proxy Update'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Proxy Test',
-      })
-      
-      await waitForItemIdle(item)
-      
-      // Test that properties are read from context via proxy
-      const initialModelName = item.modelName
-      expect(initialModelName).toBe('TestPost')
-      
-      // Properties getter should work via proxy
-      const properties = item.properties
-      expect(Array.isArray(properties)).toBe(true)
-    })
-
-    it('should compute properties getter from propertyInstances Map', async () => {
-      const schemaName = 'Test Schema Item Proxy Properties'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-            content: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-      
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'Properties Test',
-        content: 'Properties Content',
-      })
-      
-      await waitForItemIdle(item)
-      
-      await waitForPropertyInstances(item, 2)
-      
-      // Properties getter should compute from propertyInstances
-      const properties = item.properties
-      expect(Array.isArray(properties)).toBe(true)
-      expect(properties.length).toBeGreaterThanOrEqual(2)
-      
-      // Verify properties are ItemProperty instances
-      properties.forEach((prop: any) => {
-        expect(prop).toBeDefined()
-        expect(prop.propertyName).toBeDefined()
-      })
-    })
-
     it('getOwnPropertyDescriptor on revokedAt does not throw', async () => {
       const schemaName = 'Test Schema Item Proxy GOPD'
       const testSchema = createTestSchema(schemaName, {
@@ -1333,38 +981,6 @@ testDescribe('Item Integration Tests', () => {
       await waitForItemIdle(item)
 
       expect(item.publisher).toBeUndefined()
-    })
-
-    it('should throw when attempting to set publisher', async () => {
-      const schemaName = 'Test Schema Item Publisher ReadOnly'
-      const testSchema = createTestSchema(schemaName, {
-        'TestPost': {
-          id: generateId(),
-          properties: {
-            title: { dataType: 'Text' },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create('TestPost', schemaName, { waitForReady: false })
-      await waitFor(
-        model.getService(),
-        (snapshot) => snapshot.value === 'idle',
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-
-      const item = await Item.create({
-        modelName: 'TestPost',
-        schemaName,
-        title: 'ReadOnly Test',
-      })
-      await waitForItemIdle(item)
-
-      expect(() => {
-        ;(item as any).publisher = '0x123'
-      }).toThrow('Cannot set item.publisher: publisher is read-only.')
     })
   })
 

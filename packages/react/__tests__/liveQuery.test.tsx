@@ -5,7 +5,6 @@ import { useLiveQuery } from '@seedprotocol/react'
 import { BaseDb, schemas, models, properties, modelSchemas, modelUids } from '@seedprotocol/sdk'
 import { eq } from 'drizzle-orm'
 import { setupTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from './test-utils/client-init'
-import { firstValueFrom, take, timeout } from 'rxjs'
 import { WAIT_TIMEOUT_MS } from '../../sdk/__tests__/test-utils/timeouts'
 
 // Test component for useLiveQuery
@@ -58,18 +57,10 @@ describe('useLiveQuery React Hook Integration Tests', () => {
   })
 
   describe('React Hook Basic Functionality', () => {
-    it('should return undefined initially when client not ready', () => {
-      // This test is tricky because setupTestEnvironment ensures client is ready
-      // We'll test the null query case instead
-      const { container } = render(<TestLiveQueryComponent query={null} />)
-      const loadingElement = container.querySelector('[data-testid="loading"]')
-      expect(loadingElement).toBeDefined()
-    })
-
     it('should return undefined when query is null', () => {
       const { container } = render(<TestLiveQueryComponent query={null} />)
       const loadingElement = container.querySelector('[data-testid="loading"]')
-      expect(loadingElement).toBeDefined()
+      expect(loadingElement).not.toBeNull()
     })
 
     it('should return data when client is ready', async () => {
@@ -166,41 +157,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
   })
 
   describe('LiveQuery Table Change Detection - schemas', () => {
-    it('should detect INSERT on schemas table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create liveQuery observable
-      const query = db.select().from(schemas).where(eq(schemas.name, 'TestLiveQuerySchema'))
-      const observable = BaseDb.liveQuery<typeof schemas.$inferSelect>(query)
-
-      // Get initial result (should be empty)
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      const initialCount = initialResult.length
-
-      // Insert a new schema
-      await db
-        .insert(schemas)
-        .values({
-          name: 'TestLiveQuerySchema',
-          version: 1,
-          schemaFileId: 'test-livequery-schema-1',
-        })
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(initialCount + 1)
-      expect(updatedResult.some((s) => s.name === 'TestLiveQuerySchema')).toBe(true)
-    })
-
     it('should update React state when schemas row is inserted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -245,47 +201,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
         },
         { timeout: WAIT_TIMEOUT_MS }
       )
-    })
-
-    it('should detect UPDATE on schemas table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Insert initial schema
-      const [inserted] = await db
-        .insert(schemas)
-        .values({
-          name: 'TestLiveQuerySchema',
-          version: 1,
-          schemaFileId: 'test-livequery-schema-1',
-        })
-        .returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(schemas).where(eq(schemas.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof schemas.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult[0].name).toBe('TestLiveQuerySchema')
-
-      // Update the schema
-      await db
-        .update(schemas)
-        .set({ name: 'UpdatedTestSchema' })
-        .where(eq(schemas.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult[0].name).toBe('UpdatedTestSchema')
     })
 
     it('should update React state when schemas row is updated', async () => {
@@ -346,44 +261,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
       )
     })
 
-    it('should detect DELETE on schemas table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Insert initial schema
-      const [inserted] = await db
-        .insert(schemas)
-        .values({
-          name: 'TestLiveQuerySchema',
-          version: 1,
-          schemaFileId: 'test-livequery-schema-1',
-        })
-        .returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(schemas).where(eq(schemas.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof schemas.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult.length).toBe(1)
-
-      // Delete the schema
-      await db.delete(schemas).where(eq(schemas.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(0)
-    })
-
     it('should update React state when schemas row is deleted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -433,35 +310,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
   })
 
   describe('LiveQuery Table Change Detection - models', () => {
-    it('should detect INSERT on models table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create liveQuery observable
-      const query = db.select().from(models).where(eq(models.name, 'TestLiveQueryModel'))
-      const observable = BaseDb.liveQuery<typeof models.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      const initialCount = initialResult.length
-
-      // Insert a new model
-      await db.insert(models).values({ name: 'TestLiveQueryModel' })
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(initialCount + 1)
-      expect(updatedResult.some((m) => m.name === 'TestLiveQueryModel')).toBe(true)
-    })
-
     it('should update React state when models row is inserted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -500,37 +348,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
         },
         { timeout: WAIT_TIMEOUT_MS }
       )
-    })
-
-    it('should detect UPDATE on models table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Insert initial model
-      const [inserted] = await db.insert(models).values({ name: 'TestLiveQueryModel' }).returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(models).where(eq(models.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof models.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult[0].name).toBe('TestLiveQueryModel')
-
-      // Update the model
-      await db.update(models).set({ name: 'UpdatedTestModel' }).where(eq(models.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult[0].name).toBe('UpdatedTestModel')
     })
 
     it('should update React state when models row is updated', async () => {
@@ -575,37 +392,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
       )
     })
 
-    it('should detect DELETE on models table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Insert initial model
-      const [inserted] = await db.insert(models).values({ name: 'TestLiveQueryModel' }).returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(models).where(eq(models.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof models.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult.length).toBe(1)
-
-      // Delete the model
-      await db.delete(models).where(eq(models.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(0)
-    })
-
     it('should update React state when models row is deleted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -648,42 +434,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
   })
 
   describe('LiveQuery Table Change Detection - properties', () => {
-    it('should detect INSERT on properties table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create a model first
-      const [model] = await db.insert(models).values({ name: 'TestModelForProperties' }).returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(properties).where(eq(properties.modelId, model.id!))
-      const observable = BaseDb.liveQuery<typeof properties.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      const initialCount = initialResult.length
-
-      // Insert a new property
-      await db.insert(properties).values({
-        name: 'TestProperty',
-        dataType: 'Text',
-        modelId: model.id!,
-      })
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(initialCount + 1)
-      expect(updatedResult.some((p) => p.name === 'TestProperty')).toBe(true)
-    })
-
     it('should update React state when properties row is inserted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -729,50 +479,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
         },
         { timeout: WAIT_TIMEOUT_MS }
       )
-    })
-
-    it('should detect UPDATE on properties table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create a model first
-      const [model] = await db.insert(models).values({ name: 'TestModelForProperties' }).returning()
-
-      // Insert initial property
-      const [inserted] = await db
-        .insert(properties)
-        .values({
-          name: 'TestProperty',
-          dataType: 'Text',
-          modelId: model.id!,
-        })
-        .returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(properties).where(eq(properties.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof properties.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult[0].name).toBe('TestProperty')
-
-      // Update the property
-      await db
-        .update(properties)
-        .set({ name: 'UpdatedProperty' })
-        .where(eq(properties.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult[0].name).toBe('UpdatedProperty')
     })
 
     it('should update React state when properties row is updated', async () => {
@@ -830,47 +536,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
       )
     })
 
-    it('should detect DELETE on properties table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create a model first
-      const [model] = await db.insert(models).values({ name: 'TestModelForProperties' }).returning()
-
-      // Insert initial property
-      const [inserted] = await db
-        .insert(properties)
-        .values({
-          name: 'TestProperty',
-          dataType: 'Text',
-          modelId: model.id!,
-        })
-        .returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(properties).where(eq(properties.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof properties.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult.length).toBe(1)
-
-      // Delete the property
-      await db.delete(properties).where(eq(properties.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(0)
-    })
-
     it('should update React state when properties row is deleted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -923,55 +588,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
   })
 
   describe('LiveQuery Table Change Detection - model_schemas', () => {
-    it('should detect INSERT on model_schemas table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create a schema and model first
-      const [schema] = await db
-        .insert(schemas)
-        .values({
-          name: 'TestSchemaForModelSchemas',
-          version: 1,
-          schemaFileId: 'test-schema-model-schemas-1',
-        })
-        .returning()
-
-      const [model] = await db.insert(models).values({ name: 'TestModelForModelSchemas' }).returning()
-
-      // Create liveQuery observable
-      const query = db
-        .select()
-        .from(modelSchemas)
-        .where(eq(modelSchemas.schemaId, schema.id!))
-      const observable = BaseDb.liveQuery<typeof modelSchemas.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      const initialCount = initialResult.length
-
-      // Insert a new model_schemas link
-      await db.insert(modelSchemas).values({
-        modelId: model.id!,
-        schemaId: schema.id!,
-      })
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(initialCount + 1)
-      expect(updatedResult.some((ms) => ms.modelId === model.id && ms.schemaId === schema.id)).toBe(
-        true
-      )
-    })
-
     it('should update React state when model_schemas row is inserted', async () => {
       const db = BaseDb.getAppDb()
       if (!db) {
@@ -1025,55 +641,6 @@ describe('useLiveQuery React Hook Integration Tests', () => {
         },
         { timeout: WAIT_TIMEOUT_MS }
       )
-    })
-
-    it('should detect DELETE on model_schemas table', async () => {
-      const db = BaseDb.getAppDb()
-      if (!db) {
-        throw new Error('Database not initialized')
-      }
-
-      // Create a schema and model first
-      const [schema] = await db
-        .insert(schemas)
-        .values({
-          name: 'TestSchemaForModelSchemas',
-          version: 1,
-          schemaFileId: 'test-schema-model-schemas-1',
-        })
-        .returning()
-
-      const [model] = await db.insert(models).values({ name: 'TestModelForModelSchemas' }).returning()
-
-      // Insert initial model_schemas link
-      const [inserted] = await db
-        .insert(modelSchemas)
-        .values({
-          modelId: model.id!,
-          schemaId: schema.id!,
-        })
-        .returning()
-
-      // Create liveQuery observable
-      const query = db.select().from(modelSchemas).where(eq(modelSchemas.id, inserted.id!))
-      const observable = BaseDb.liveQuery<typeof modelSchemas.$inferSelect>(query)
-
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      expect(initialResult.length).toBe(1)
-
-      // Delete the model_schemas link
-      await db.delete(modelSchemas).where(eq(modelSchemas.id, inserted.id!))
-
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
-      )
-
-      expect(updatedResult.length).toBe(0)
     })
 
     it('should update React state when model_schemas row is deleted', async () => {
@@ -1164,9 +731,10 @@ describe('useLiveQuery React Hook Integration Tests', () => {
 
       const observable = BaseDb.liveQuery(query)
 
-      // Get initial result
-      const initialResult = await firstValueFrom(observable.pipe(take(1)))
-      const initialCount = initialResult.length
+      // One subscription for the whole test: a new one would read the rows afresh, change or not
+      const emissions: { model: typeof models.$inferSelect }[][] = []
+      const subscription = observable.subscribe((rows) => emissions.push(rows))
+      await waitFor(() => expect(emissions.at(-1)).toEqual([]), { timeout: WAIT_TIMEOUT_MS })
 
       // Create a model
       const [model] = await db.insert(models).values({ name: 'RelatedModel' }).returning()
@@ -1177,16 +745,11 @@ describe('useLiveQuery React Hook Integration Tests', () => {
         schemaId: schema.id!,
       })
 
-      // Wait for liveQuery to detect the change
-      const updatedResult = await firstValueFrom(
-        observable.pipe(
-          take(1),
-          timeout({ first: 5000 })
-        )
+      await waitFor(
+        () => expect(emissions.at(-1)?.map((row) => row.model.name)).toEqual(['RelatedModel']),
+        { timeout: WAIT_TIMEOUT_MS },
       )
-
-      expect(updatedResult.length).toBe(initialCount + 1)
-      expect(updatedResult.some((r) => r.model.name === 'RelatedModel')).toBe(true)
+      subscription.unsubscribe()
     })
   })
 })

@@ -410,6 +410,8 @@ export default defineConfig({
             'packages/sdk/__tests__/browser/db/importSingleWrite.test.ts',
             'packages/sdk/__tests__/browser/db/freshInitSingleWrite.test.ts',
             'packages/sdk/__tests__/browser/db/loadNoPropertyRewrite.test.ts',
+            // The browser's copy of db/read/getPublishPayload.test.ts, which covers Node.
+            'packages/sdk/__tests__/browser/db/read/getPublishPayload.test.ts',
             // Every test in these is skipped without `window`; they run in the `browser` project
             'packages/sdk/__tests__/Item/liveQueryTeardown.test.ts',
             'packages/sdk/__tests__/ItemProperty/liveQueryTeardown.test.ts',

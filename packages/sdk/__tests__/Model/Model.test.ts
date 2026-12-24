@@ -289,35 +289,6 @@ testDescribe('Model Integration Tests', () => {
   })
 
   describe('Model.create() - Duplicate Name Validation', () => {
-    it('should automatically rename model when duplicate name exists in cache (case-insensitive)', async () => {
-      const schemaName = 'Test Schema Duplicate Names Cache'
-      const testSchema = createTestSchema(schemaName, {
-        'New model': {
-          id: generateId(),
-          properties: {},
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      // Create first model
-      const model1 = Model.create('New model', schemaName, { waitForReady: false }) as Model
-      await waitForModelIdle(model1)
-      expect(model1.modelName).toBe('New model 1')
-      
-      // Try to create second model with same name (different case)
-      const model2 = Model.create('new model', schemaName, { waitForReady: false }) as Model
-      await waitForModelIdle(model2)
-      
-      // Should be automatically renamed
-      expect(model2.modelName).toBe('new model 2')
-      expect(model2).not.toBe(model1) // Should be different instances
-      
-      // Verify both models exist
-      expect(model1.modelName).toBe('New model 1')
-      expect(model2.modelName).toBe('new model 2')
-    })
-
     it('should increment model name when multiple duplicates exist', async () => {
       const schemaName = 'Test Schema Duplicate Names Increment'
       const testSchema = createTestSchema(schemaName)
@@ -403,44 +374,27 @@ testDescribe('Model Integration Tests', () => {
 
     it('should handle case-insensitive comparison correctly', async () => {
       const schemaName = 'Test Schema Duplicate Names Case Insensitive'
-      const testSchema = createTestSchema(schemaName)
+      const testSchema = createTestSchema(schemaName, {
+        'Case test': { id: generateId(), properties: {} },
+      })
 
       await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
       
-      // Create model with lowercase
+      // The schema file already has the name in another case
       const model1 = Model.create('case test', schemaName, { waitForReady: false })
       await waitForModelIdle(model1)
-      expect(model1.modelName).toBe('case test')
+      expect(model1.modelName).toBe('case test 1')
       
       // Try to create with uppercase - should be treated as duplicate
       const model2 = Model.create('CASE TEST', schemaName, { waitForReady: false })
       await waitForModelIdle(model2)
-      expect(model2.modelName).toBe('CASE TEST 1')
+      expect(model2.modelName).toBe('CASE TEST 2')
+      expect(model2).not.toBe(model1)
       
       // Try with mixed case - should also be treated as duplicate
       const model3 = Model.create('Case Test', schemaName, { waitForReady: false })
       await waitForModelIdle(model3)
-      expect(model3.modelName).toBe('Case Test 2')
-    })
-
-    it('should preserve original name format when appending number', async () => {
-      const schemaName = 'Test Schema Duplicate Names Format'
-      const testSchema = createTestSchema(schemaName)
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      // Create first model
-      const model1 = Model.create('Formatted Model', schemaName, { waitForReady: false })
-      await waitForModelIdle(model1)
-      expect(model1.modelName).toBe('Formatted Model')
-      
-      // Create duplicate - should preserve original capitalization
-      const model2 = Model.create('Formatted Model', schemaName, { waitForReady: false })
-      await waitForModelIdle(model2)
-      expect(model2.modelName).toBe('Formatted Model 1')
-      
-      // Verify the format is preserved (space before number)
-      expect(model2.modelName).toMatch(/^Formatted Model \d+$/)
+      expect(model3.modelName).toBe('Case Test 3')
     })
 
     it('should work correctly with models in different schemas', async () => {

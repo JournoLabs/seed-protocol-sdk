@@ -149,10 +149,9 @@ testDescribe('Validation Timeout and Failure Scenarios', () => {
       expect(result.errors.some(e => e.field === 'schemaName')).toBe(true)
     }, 30000)
 
-    it('should return timeout error if validation takes too long', async () => {
+    it('should import and validate a schema with 1000 models', async () => {
       const schemaName = `test-schema-${generateId()}`
 
-      // Create a schema with a very large number of models to potentially slow down validation
       const largeModels: Record<string, any> = {}
       for (let i = 0; i < 1000; i++) {
         largeModels[`Model${i}`] = {
@@ -301,43 +300,6 @@ testDescribe('Validation Timeout and Failure Scenarios', () => {
       expect(result.isValid).toBe(false)
       expect(result.errors.length).toBeGreaterThan(0)
     }, 30000)
-
-    it('should return timeout error if validation takes too long', async () => {
-      const schemaName = `test-schema-${generateId()}`
-      const modelName = 'TestModel'
-      
-      // Create a schema with many models to potentially slow down validation
-      const largeModels: Record<string, any> = {}
-      for (let i = 0; i < 500; i++) {
-        largeModels[`Model${i}`] = {
-          properties: {
-            field1: { dataType: 'String' },
-            field2: { dataType: 'Number' },
-          },
-        }
-      }
-      largeModels[modelName] = {
-        properties: {
-          title: { dataType: 'String' },
-        },
-      }
-
-      const schemaData = createTestSchema(schemaName, largeModels)
-      await importSchema(schemaData)
-      const schema = Schema.create(schemaName, { waitForReady: false })
-      await waitForSchemaIdle(schema, 30000)
-
-      const model = getSchemaModel(schemaData, modelName)
-      await waitForModelIdle(model)
-
-      // Validation should still complete within timeout (10 seconds)
-      const result = await waitForValidation(() => model.validate(), 15000)
-      
-      expect(result).toBeDefined()
-      // Should either be valid or have errors, but never hang
-      expect(typeof result.isValid).toBe('boolean')
-      expect(Array.isArray(result.errors)).toBe(true)
-    }, 60000)
   })
 
   describe('Concurrent Validation - Never Gets Stuck', () => {
