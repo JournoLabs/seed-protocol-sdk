@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { eq } from 'drizzle-orm'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { seeds, metadata } from '@/seedSchema'
@@ -40,6 +41,13 @@ describe('local query source readStorageBody', () => {
   }, SETUP_HOOK_TIMEOUT_MS)
 
   afterAll(async () => {
+    // Teardown deletes items by model file id, which these rows don't have. Left behind, the
+    // transaction id makes the next browser file's EAS sync look it up on arweave.net.
+    const db = BaseDb.getAppDb()
+    if (db) {
+      await db.delete(metadata).where(eq(metadata.seedLocalId, STORAGE_SEED_LOCAL_ID))
+      await db.delete(seeds).where(eq(seeds.localId, STORAGE_SEED_LOCAL_ID))
+    }
     await teardownTestEnvironment()
   })
 
