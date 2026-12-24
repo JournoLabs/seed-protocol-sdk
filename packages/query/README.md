@@ -225,6 +225,8 @@ const either = await getSeed('0x...', { source: 'auto' })
 
 Unresolved `source: 'local'` without a registered adapter throws. Local / resolved-local `auto` **bypasses** the query disk/memory cache (SQLite is the store).
 
+An item deleted on this device (`Item.destroy()`) is left out of local `queryBySchema` and `queryBySchemaForMonth` results. Its published record still stands, so `getSeed`, `getSeeds` and `getSeedAttestations` return it from the local source by uid, and seeds that relate to it still expand it. With `'auto'`, a listing with no local results is read from EAS, which knows nothing of local deletes: when every local match was deleted, the listing returns those items again.
+
 From `@seedprotocol/sdk`:
 
 ```ts

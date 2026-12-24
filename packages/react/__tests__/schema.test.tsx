@@ -229,27 +229,6 @@ function UseSchemasTest() {
   )
 }
 
-// Test component for useAllSchemaVersions
-function UseAllSchemaVersionsTest() {
-  const allSchemas = useAllSchemaVersions()
-  const [status, setStatus] = useState<string>('loading')
-
-  useEffect(() => {
-    if (allSchemas !== undefined && allSchemas !== null) {
-      setStatus('loaded')
-    }
-  }, [allSchemas])
-
-  return (
-    <div data-testid="use-all-schema-versions-test">
-      <div data-testid="all-schemas-status">{status}</div>
-      {allSchemas && (
-        <div data-testid="all-schemas-count">{allSchemas.length}</div>
-      )}
-    </div>
-  )
-}
-
 // Test component for useCreateSchema
 function UseCreateSchemaTest() {
   const { createSchema, isLoading, error, resetError } = useCreateSchema()
@@ -1072,19 +1051,33 @@ describe(
   })
 
   describe('useAllSchemaVersions', () => {
-    it('should return all schema versions', async () => {
-      render(<UseAllSchemaVersionsTest />, { container })
+    it('returns one instance per stored schema name, at its latest version', async () => {
+      // A second, older row of Test Schema 1: names aren't unique in the schemas table
+      const olderVersion = testSchema1.version - 1
+      const db = BaseDb.getAppDb()!
+      await db.insert(schemas).values({
+        name: 'Test Schema 1',
+        version: olderVersion,
+        schemaFileId: 'test-schema-1-older-version',
+        isDraft: false,
+        schemaData: JSON.stringify({ ...testSchema1, id: 'test-schema-1-older-version', version: olderVersion }),
+      })
+      const names = (await db.select({ name: schemas.name }).from(schemas)).map((row) => row.name)
+      expect(names.filter((name) => name === 'Test Schema 1')).toHaveLength(2)
+
+      // Loaded from its rows, not taken from the cache
+      Schema.evict('Test Schema 1')
+      const { result } = renderHook(() => useAllSchemaVersions())
 
       await waitFor(
         () => {
-          const status = screen.getByTestId('all-schemas-status')
-          expect(status.textContent).toBe('loaded')
+          const loaded = result.current ?? []
+          expect(loaded.map((schema) => schema.schemaName).sort()).toEqual([...new Set(names)].sort())
+          expect(loaded.find((schema) => schema.schemaName === 'Test Schema 1')?.version).toBe(testSchema1.version)
+          expect(loaded.find((schema) => schema.schemaName === 'Test Schema 2')?.version).toBe(testSchema2.version)
         },
-        { timeout: 15000 }
+        { timeout: WAIT_TIMEOUT_MS },
       )
-
-      const count = screen.getByTestId('all-schemas-count')
-      expect(parseInt(count.textContent || '0')).toBeGreaterThanOrEqual(0)
     })
   })
 

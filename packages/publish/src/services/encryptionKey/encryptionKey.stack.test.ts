@@ -47,7 +47,8 @@ const signDataItems = async (list: { blob: Blob; tags: { name: string; value: st
     }),
   ) as never
 
-const eoaWallet = (label: string) => fromEthersWallet(new Wallet(keyFor(label), new JsonRpcProvider(stack.rpcUrl, optimismSepolia.id, { staticNetwork: true })))
+// No response caching: ethers reuses a nonce it read in the last 250 ms, and the next send comes sooner.
+const eoaWallet = (label: string) => fromEthersWallet(new Wallet(keyFor(label), new JsonRpcProvider(stack.rpcUrl, optimismSepolia.id, { staticNetwork: true, cacheTimeout: -1 })))
 
 async function identityFor(label: string): Promise<{ identity: EncryptionIdentity; manifest: Uint8Array }> {
   const identity = await encryptionIdentityFromSecret(new Uint8Array(Buffer.from(keyFor(label).slice(2), 'hex')))

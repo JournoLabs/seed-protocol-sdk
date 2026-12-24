@@ -17,11 +17,15 @@ export type SeedListFilter = {
 export type QueryDataSource = {
   readonly kind: 'remote' | 'local'
 
+  /**
+   * The seed, or null when the source doesn't have it or it is revoked. A local source also returns
+   * a seed deleted on this device: a delete hides a seed from the listings, not from reads by uid.
+   */
   getSeedByUid(seedUid: string): Promise<AttestationLike | null>
 
   /**
    * Seeds of the schema, newest first, revoked ones left out. `limit` and `skip` apply after the
-   * filters.
+   * filters. A local source also leaves out seeds deleted on this device.
    */
   listSeedsBySchemaName(
     schemaName: string,
@@ -49,6 +53,7 @@ export type QueryDataSource = {
 
   getPropertiesForVersionUids(versionUids: string[]): Promise<AttestationLike[]>
 
+  /** Like `getSeedByUid`, for many seeds. Related seeds are read with it. */
   getSeedsByUids(uids: string[]): Promise<AttestationLike[]>
 
   /**

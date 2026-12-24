@@ -35,9 +35,8 @@ describe('NodeDb lifecycle', () => {
     await expect.poll(() => events.includes('next')).toBe(true)
 
     await nodeDb.close()
-    // Past the next poll tick
-    await new Promise((resolve) => setTimeout(resolve, 1500))
-    expect(events).toContain('complete')
+    // A completed subscription gets nothing more, so there is no later poll to wait for.
+    expect(events.at(-1)).toBe('complete')
     expect(events).not.toContain('error')
     subscription.unsubscribe()
   })

@@ -477,15 +477,18 @@ testDescribe('ItemProperty Integration Tests', () => {
       
       await waitForItemIdle(item)
       
-      // Publish item to get seedUid (if not already published)
-      // For now, we'll use seedLocalId if seedUid is not available
-      const seedUid = item.seedUid || item.seedLocalId
-      
-      // Find property by seedUid
+      // Give the item a uid, as publishing it does, and drop the cached instances loaded without one
+      const seedLocalId = item.seedLocalId
+      const seedUid = `0x${'5f'.repeat(32)}`
+      const db = BaseDb.getAppDb()
+      await db.update(seeds).set({ uid: seedUid }).where(eq(seeds.localId, seedLocalId))
+      await db.update(metadata).set({ seedUid }).where(eq(metadata.seedLocalId, seedLocalId))
+      item.unload()
+      ItemProperty.clearInstanceCacheForItem(seedLocalId)
+
       const property = await ItemProperty.find({
         propertyName: 'content',
-        seedUid: seedUid || undefined,
-        seedLocalId: !seedUid ? item.seedLocalId : undefined,
+        seedUid,
         readyTimeout: WAIT_TIMEOUT_MS,
       })
       
@@ -496,6 +499,7 @@ testDescribe('ItemProperty Integration Tests', () => {
         const service = property.getService()
         expect(service.getSnapshot().value).toBe('idle')
         expect(property.propertyName).toBe('content')
+        expect(property.seedLocalId).toBe(seedLocalId)
         expect(property.value).toBe('Find By Uid')
       }
     })

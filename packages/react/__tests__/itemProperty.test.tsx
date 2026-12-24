@@ -210,38 +210,22 @@ const SeedProviderWrapper = ({ children }: { children: React.ReactNode }) => {
   return <SeedProvider queryClient={client} queryClientRef={queryClientRef}>{children}</SeedProvider>
 }
 
-// Test component that displays ItemProperty dataType (for schema sync tests)
-function ItemPropertyDataTypeDisplayTest({ seedLocalId, propertyName }: { seedLocalId: string; propertyName: string }) {
-  const { property, isLoading } = useItemProperty({ seedLocalId, propertyName })
-  const dataType = property?.propertyDef?.dataType ?? property?.propertyDef?.type ?? ''
-  return (
-    <div data-testid="item-property-datatype-display">
-      <div data-testid="item-property-loading">{isLoading ? 'true' : 'false'}</div>
-      <div data-testid="item-property-datatype">{dataType}</div>
-    </div>
-  )
-}
-
-// Test component for full flow: ModelProperty editor + ItemProperty display
-function ModelPropertyToItemPropertySyncTest({
+// Changes a ModelProperty's dataType, as a schema editor does
+function ModelPropertyEditorTest({
   schemaId,
   modelName,
   propertyName,
-  seedLocalId,
 }: {
   schemaId: string
   modelName: string
   propertyName: string
-  seedLocalId: string
 }) {
   const { model } = useModel(schemaId, modelName)
   const { modelProperties } = useModelProperties(schemaId, modelName)
-  const { property } = useItemProperty({ seedLocalId, propertyName })
   const queryClient = useQueryClient()
 
   const modelProp = modelProperties?.find((p) => p.name === propertyName)
   const modelDataType = modelProp?.dataType ?? (modelProp as any)?.propertyDef?.dataType ?? ''
-  const itemDataType = property?.propertyDef?.dataType ?? property?.propertyDef?.type ?? ''
 
   const handleChangeDataType = () => {
     if (modelProp && model?.id) {
@@ -251,9 +235,8 @@ function ModelPropertyToItemPropertySyncTest({
   }
 
   return (
-    <div data-testid="model-to-item-property-sync-test">
+    <div>
       <div data-testid="model-property-datatype">{modelDataType}</div>
-      <div data-testid="item-property-datatype">{itemDataType}</div>
       <button onClick={handleChangeDataType} data-testid="change-model-datatype-button">
         Change dataType to Number
       </button>
@@ -1370,146 +1353,98 @@ describe('React ItemProperty Hooks Integration Tests', () => {
   })
 
   describe('Image property - existing file reference', () => {
-    // Skipped: test env has schema/model setup issues (addModelsToDb errors).
-    // Implementation in saveImage.ts handles existing file references - see pathExists check.
     const TEST_IMAGE_FILENAME = 'test-existing-image-ref.png'
     // Minimal 1x1 PNG (valid image bytes)
     const MINIMAL_PNG_BASE64 =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
 
-    it.skip('sets Image property value to existing filename from images folder', async () => {
-      if (!testItem) return
-
-      // Create a file in the images folder (simulating an already-uploaded image)
+    it('sets Image property value to existing filename from images folder', async () => {
+      // A file in the images folder, as an already-uploaded image is
       await BaseFileManager.createDirIfNotExists(BaseFileManager.getFilesPath('images'))
       const imagePath = BaseFileManager.getFilesPath('images', TEST_IMAGE_FILENAME)
-      const binaryString = atob(MINIMAL_PNG_BASE64)
-      const binaryArray = new Uint8Array(binaryString.length)
-      for (let i = 0; i < binaryString.length; i++) {
-        binaryArray[i] = binaryString.charCodeAt(i)
+      const bytes = Uint8Array.from(atob(MINIMAL_PNG_BASE64), (char) => char.charCodeAt(0))
+      await BaseFileManager.saveFile(imagePath, bytes.buffer)
+      const imageFiles = async () => {
+        const fs = await BaseFileManager.getFs()
+        return ((await fs.promises.readdir(BaseFileManager.getFilesPath('images'))) as string[]).sort()
       }
-      await BaseFileManager.saveFile(imagePath, binaryArray.buffer)
+      const filesBefore = await imageFiles()
 
-      const coverImageProperty = testItem.properties.find(
-        (p) => p.propertyName === 'coverImage' || p.propertyName === 'coverImageId'
-      ) as ItemProperty<any> | undefined
-      expect(coverImageProperty).toBeTruthy()
-      if (!coverImageProperty) return
+      const coverImage = testItem!.properties.find((p) => p.propertyName === 'coverImage') as ItemProperty<any>
+      expect(coverImage).toBeTruthy()
+      coverImage.value = TEST_IMAGE_FILENAME
+      await coverImage.save()
 
-      coverImageProperty.value = TEST_IMAGE_FILENAME
-
-      // Wait for save to complete - refResolvedValue is set when metadata is created
-      let savedProp: ItemProperty<any> | undefined
-      await waitFor(
-        () => {
-          const prop = testItem!.properties.find(
-            (p) => p.propertyName === 'coverImage' || p.propertyName === 'coverImageId'
-          ) as ItemProperty<any> | undefined
-          expect(prop?.refResolvedValue).toBe(TEST_IMAGE_FILENAME)
-          savedProp = prop
-        },
-        { timeout: 20000 }
-      )
-
-      expect(savedProp).toBeTruthy()
-      expect(savedProp!.refResolvedValue).toBe(TEST_IMAGE_FILENAME)
-      // For Image type, value returns refResolvedValue (filename) when set from existing file
-      expect(savedProp!.value).toBe(TEST_IMAGE_FILENAME)
+      expect(coverImage.refResolvedValue).toBe(TEST_IMAGE_FILENAME)
+      const rows = await BaseDb.getAppDb()!
+        .select({ propertyName: metadata.propertyName, refResolvedValue: metadata.refResolvedValue })
+        .from(metadata)
+        .where(eq(metadata.seedLocalId, testItem!.seedLocalId))
+      expect(rows.filter((row) => row.refResolvedValue)).toEqual([
+        { propertyName: 'coverImageId', refResolvedValue: TEST_IMAGE_FILENAME },
+      ])
+      // The row points at the file that was there: nothing was copied
+      expect(await imageFiles()).toEqual(filesBefore)
     })
   })
 
-  // Schema sync: ItemProperty subscribes to properties table via liveQuery; when ModelProperty
-  // dataType changes in DB, ItemProperty should update. Tests skipped: SQLocal reactive query
-  // may not emit on direct Drizzle updates in test env; ModelProperty persistence can be flaky.
+  // A loaded ItemProperty watches its row in the properties table. These change Article, which no
+  // other test here uses. They read the ItemProperty itself: useItemProperty doesn't re-render an idle
+  // property whose definition changed.
   describe('ModelProperty-to-ItemProperty schema sync', () => {
-    it.skip('ItemProperty dataType updates when properties table changes (direct DB update)', async () => {
-      if (!testItem) return
+    let article: Item<any> | undefined
+    // Each test sets only the property it changes to Number: a later one couldn't store text in it
+    const createArticle = async (values: { headline: string } | { body: string }) => {
+      article = await Item.create({ modelName: 'Article', schemaName: 'Test Schema Items', ...values })
+      await waitForItemIdle(article)
+      return article
+    }
 
-      render(
-        <ItemPropertyDataTypeDisplayTest seedLocalId={testItem.seedLocalId} propertyName="title" />,
-        { container, wrapper: SeedProviderWrapper }
-      )
+    const itemDataType = (propertyName: string) =>
+      article!.properties.find((p) => p.propertyName === propertyName)?.propertyDef?.dataType
 
-      await waitFor(
-        () => {
-          expect(screen.getByTestId('item-property-loading').textContent).toBe('false')
-        },
-        { timeout: WAIT_TIMEOUT_MS }
-      )
-
-      await waitFor(
-        () => {
-          expect(screen.getByTestId('item-property-datatype').textContent).toBe('Text')
-        },
-        { timeout: 15000 }
-      )
-
-      expect(screen.getByTestId('item-property-datatype').textContent).toBe('Text')
-
-      const db = BaseDb.getAppDb()
-      expect(db).toBeTruthy()
-      if (!db) return
-
-      const modelRows = await db
-        .select({ id: modelsTable.id })
-        .from(modelsTable)
-        .where(eq(modelsTable.name, 'Post'))
-        .limit(1)
-
-      expect(modelRows.length).toBeGreaterThan(0)
-      const modelId = modelRows[0].id
-
-      await db
-        .update(propertiesTable)
-        .set({ dataType: 'Number' })
-        .where(and(eq(propertiesTable.modelId, modelId), eq(propertiesTable.name, 'title')))
-
-      // Allow time for reactive liveQuery to detect the DB change and emit
-      await new Promise((r) => setTimeout(r, 500))
-
-      await waitFor(
-        () => {
-          expect(screen.getByTestId('item-property-datatype').textContent).toBe('Number')
-        },
-        { timeout: 15000 }
-      )
-
-      expect(screen.getByTestId('item-property-datatype').textContent).toBe('Number')
+    afterEach(() => {
+      article?.unload()
+      article = undefined
     })
 
-    it.skip('ItemProperty dataType updates when ModelProperty is edited via UI (full flow)', async () => {
-      if (!testItem) return
+    it('ItemProperty dataType updates when properties table changes (direct DB update)', async () => {
+      await createArticle({ headline: 'Headline' })
+      await waitFor(() => expect(itemDataType('headline')).toBe('Text'), { timeout: WAIT_TIMEOUT_MS })
 
+      // Twice: the property keeps following its row
+      for (const dataType of ['Number', 'Boolean']) {
+        await BaseDb.getAppDb()!
+          .update(propertiesTable)
+          .set({ dataType })
+          .where(eq(propertiesTable.schemaFileId, 'headline-prop-items-id'))
+        await waitFor(() => expect(itemDataType('headline')).toBe(dataType), { timeout: WAIT_TIMEOUT_MS })
+      }
+    })
+
+    it('ItemProperty dataType updates when ModelProperty is edited via UI (full flow)', async () => {
+      await createArticle({ body: 'Body' })
       render(
-        <ModelPropertyToItemPropertySyncTest
-          schemaId="Test Schema Items"
-          modelName="Post"
-          propertyName="title"
-          seedLocalId={testItem.seedLocalId}
-        />,
-        { container, wrapper: SeedProviderWrapper }
+        <ModelPropertyEditorTest schemaId="Test Schema Items" modelName="Article" propertyName="body" />,
+        { container, wrapper: SeedProviderWrapper },
       )
-
       await waitFor(
         () => {
-          const modelDataTypeEl = screen.getByTestId('model-property-datatype')
-          const itemDataTypeEl = screen.getByTestId('item-property-datatype')
-          expect(modelDataTypeEl.textContent === 'Text' && itemDataTypeEl.textContent === 'Text').toBe(true)
+          expect(screen.getByTestId('model-property-datatype').textContent).toBe('Text')
+          expect(itemDataType('body')).toBe('Text')
         },
-        { timeout: 15000 }
+        { timeout: WAIT_TIMEOUT_MS },
       )
 
       screen.getByTestId('change-model-datatype-button').click()
 
       await waitFor(
         () => {
-          expect(screen.getByTestId('item-property-datatype').textContent).toBe('Number')
+          expect(screen.getByTestId('model-property-datatype').textContent).toBe('Number')
+          expect(itemDataType('body')).toBe('Number')
         },
-        { timeout: 15000 }
+        { timeout: WAIT_TIMEOUT_MS },
       )
-
-      expect(screen.getByTestId('model-property-datatype').textContent).toBe('Number')
-      expect(screen.getByTestId('item-property-datatype').textContent).toBe('Number')
     })
   })
 })

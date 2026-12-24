@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, beforeAll, afterAll, vi } from 'vitest'
 import { waitFor } from 'xstate'
 import { Schema } from '@/Schema/Schema'
 import { Model } from '@/Model/Model'
@@ -449,29 +449,16 @@ testDescribe('Item Integration Tests', () => {
       // Get all items
       const allItems = await Item.all('TestPost', undefined, { schemaName })
       
-      expect(allItems).toBeDefined()
-      expect(Array.isArray(allItems)).toBe(true)
-      
-      // Items might not be immediately available via Item.all() if they're not fully persisted
-      // But we can verify the items were created
-      expect(item1.seedLocalId).toBeDefined()
-      expect(item2.seedLocalId).toBeDefined()
-      expect(item3.seedLocalId).toBeDefined()
-      
-      // If items are found, verify they're correct
-      if (allItems.length >= 3) {
-        const titles = allItems.map(item => {
-          const titleProp = item.properties.find((p: any) => p.propertyName === 'title' || p.propertyName === 'Title')
-          return titleProp?.value
-        }).filter(Boolean)
-        
-        expect(titles).toContain('Post 1')
-        expect(titles).toContain('Post 2')
-        expect(titles).toContain('Post 3')
-      } else {
-        // If not all items are found, at least verify the created items exist
-        expect(allItems.length).toBeGreaterThanOrEqual(0)
-      }
+      expect(allItems.map((item) => item.seedLocalId).sort()).toEqual(
+        [item1, item2, item3].map((item) => item.seedLocalId).sort(),
+      )
+      await vi.waitFor(
+        () =>
+          expect(
+            allItems.map((item) => item.properties.find((p: any) => p.propertyName === 'title')?.value).sort(),
+          ).toEqual(['Post 1', 'Post 2', 'Post 3']),
+        { timeout: WAIT_TIMEOUT_MS },
+      )
     })
 
     it('should return empty array if no items exist', async () => {
@@ -675,20 +662,41 @@ testDescribe('Item Integration Tests', () => {
       
       await waitForItemIdle(item)
       
-      // Get initial version
+      const seedLocalId = item.seedLocalId
       const initialVersion = item.latestVersionLocalId
       expect(initialVersion).toBeDefined()
-      
-      // Update the item (this should create a new version)
-      const titleProp = item.properties.find((p: any) => p.propertyName === 'title' || p.propertyName === 'Title')
-      if (titleProp) {
-        titleProp.value = 'Version 2'
-        await titleProp.save()
+
+      // A newer version with its own title, as another tab or a sync writes it
+      const db = BaseDb.getAppDb()
+      const newVersion = generateId()
+      const at = Date.now() + 10_000
+      await db.insert(versions).values({ localId: newVersion, seedLocalId, seedType: 'test_post', createdAt: at })
+      await db.insert(metadata).values({
+        localId: generateId(),
+        seedLocalId,
+        versionLocalId: newVersion,
+        propertyName: 'title',
+        propertyValue: 'Version 2',
+        modelType: 'test_post',
+        createdAt: at,
+        updatedAt: at,
+      })
+
+      // In the browser the loaded item follows the change feed. Node has no feed: load it again.
+      let current = item
+      if (typeof window === 'undefined') {
+        item.unload()
+        ItemProperty.clearInstanceCacheForItem(seedLocalId)
+        current = (await Item.find({ modelName: 'TestPost', seedLocalId })) as typeof item
+        await waitForItemIdle(current)
       }
-      
-      // Item should detect the new version via liveQuery
-      // Note: This test verifies the liveQuery subscription is set up correctly
-      expect(item.latestVersionLocalId).toBeDefined()
+      await vi.waitFor(
+        () => {
+          expect(current.latestVersionLocalId).toBe(newVersion)
+          expect(current.properties.find((p: any) => p.propertyName === 'title')?.value).toBe('Version 2')
+        },
+        { timeout: WAIT_TIMEOUT_MS },
+      )
     })
 
     it('hydrates metadata tied to a non-latest version_local_id when that row is latest per property_name', async () => {

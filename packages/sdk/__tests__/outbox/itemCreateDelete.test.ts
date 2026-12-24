@@ -13,6 +13,7 @@ import { OutboxSaveTimeoutError, outboxIdleForTests, pauseOutboxDrainForTests } 
 import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { waitForIdle } from '../test-utils/waitForIdle'
+import { waitUntilOrThrow } from '../test-utils/waitUntil'
 import { getPublishGraph } from '@/db/read/publishGraph'
 
 /**
@@ -269,17 +270,28 @@ testDescribe('item lifecycle through the outbox', () => {
     it('warns when a save has waited 10 s', async () => {
       const post = await createPost()
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const slowSaveWarnings = () => warn.mock.calls.filter(([message]) => String(message).includes('has waited 10 s'))
       pauseOutboxDrainForTests(true)
+      // The fake clock also runs with real time, so other code's timers still fire.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+      const setTimer = vi.spyOn(globalThis, 'setTimeout')
       try {
         post.title = 'slow'
         const saving = titleOf(post).save()
-        await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining('has waited 10 s')), {
-          timeout: 13000,
-          interval: 250,
-        })
+        await waitUntilOrThrow(
+          () => setTimer.mock.calls.some(([, ms]) => ms === 10_000),
+          'save() to start its 10 s warning timer',
+        )
+        await vi.advanceTimersByTimeAsync(9_000)
+        expect(slowSaveWarnings()).toHaveLength(0)
+        await vi.advanceTimersByTimeAsync(1_000)
+        expect(slowSaveWarnings()).toHaveLength(1)
+        vi.useRealTimers()
         pauseOutboxDrainForTests(false)
         await saving
       } finally {
+        setTimer.mockRestore()
+        vi.useRealTimers()
         pauseOutboxDrainForTests(false)
         warn.mockRestore()
       }
