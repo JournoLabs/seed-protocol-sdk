@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { BaseArweaveClient } from '@seedprotocol/arweave'
 import { client } from '@/client'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
@@ -78,6 +79,24 @@ describe('client.resetLocalData()', () => {
     expect(await opfsDir()).toBeUndefined()
     await client.init(options)
     expect(await BaseDb.getAppDb()!.select().from(seeds)).toEqual([])
+  }, 60_000)
+
+  it('deletes endpoints.files when an init that set only that failed in its first step', async () => {
+    await initWithData()
+    await client.stop()
+    vi.spyOn(BaseArweaveClient, 'setHost').mockImplementationOnce(() => {
+      throw new Error('first step failed (test)')
+    })
+    const endpoints = { filePaths: '/files', files: filesDir }
+    const { filesDir: _, ...config } = options.config
+    await expect(client.init({ ...options, config: { ...config, endpoints } })).rejects.toThrow('first step failed (test)')
+    expect(client.getService().getSnapshot().context.filesDir).toBeUndefined()
+
+    const result = await client.resetLocalData()
+
+    expect(result.failed).toEqual([])
+    expect(result.deleted.at(-1)).toBe(filesDir)
+    expect(await opfsDir()).toBeUndefined()
   }, 60_000)
 
   it("reports a file a tab that doesn't close keeps open, and deletes the rest", async () => {

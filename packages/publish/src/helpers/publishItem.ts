@@ -4,19 +4,8 @@ import type { CreatePublishOptions } from '../config'
 import { PublishManager } from '../services/publishManager'
 import { PublishMachineStates } from './constants'
 import { ensureWalletThenPublish } from './ensureWalletThenPublish'
+import { describePublishRun } from './publishDisplayHelpers'
 import { PublishRetractionError, PublishWalletMissingError, UploadNeedsConfirmError, UploadTooLargeError } from '../errors'
-
-/**
- * States where attestation failed but the actor stays alive waiting for a `retry`
- * event (PublishManager.retryAttestations). They are not final, so a waiter has to
- * treat them as failure or it would hang.
- */
-const RECOVERABLE_FAILURE_STATES = new Set([
-  'attestationFailureRecoverable',
-  'attestationFailureRecoverableDirectToEas',
-  'attestationOutcomeUnknown',
-  'retractionFailureRecoverable',
-])
 
 function errorMessage(error: unknown): string | undefined {
   if (!error) return undefined
@@ -65,24 +54,15 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
     }
 
     const check = (snapshot: PublishSnapshot) => {
-      const value = snapshot.value as string
-      // The failures a part can cause say how much of the publish is already on chain.
-      if (
-        value === PublishMachineStates.FAILURE ||
-        value === 'attestationOutcomeUnknown' ||
-        RECOVERABLE_FAILURE_STATES.has(value)
-      ) {
-        if (settled) return
-        finishFailure(snapshot, partsOnChainNote(snapshot.context))
-        return
-      }
-      finishFailure(snapshot, '')
-    }
-
-    const finishFailure = (snapshot: PublishSnapshot, partsNote: string) => {
+      if (settled) return
       const value = snapshot.value as string
       const cause = snapshot.context?.error
       const detail = errorMessage(cause)
+      // Not final, so a waiter has to treat it as failure or it would hang.
+      const { awaitingRetry } = describePublishRun(value)
+      // The failures a part can cause say how much of the publish is already on chain.
+      const partsNote =
+        value === PublishMachineStates.FAILURE || awaitingRetry ? partsOnChainNote(snapshot.context) : ''
       if (value === PublishMachineStates.SUCCESS) {
         finish()
       } else if (value === PublishMachineStates.FAILURE) {
@@ -120,7 +100,7 @@ export function waitForPublishActor(actor: ActorRef<any, any>, seedLocalId: stri
             { cause },
           ),
         )
-      } else if (RECOVERABLE_FAILURE_STATES.has(value)) {
+      } else if (awaitingRetry) {
         finish(
           new Error(
             `Creating attestations for ${seedLocalId} failed: ${detail ?? 'unknown error'}. ` +

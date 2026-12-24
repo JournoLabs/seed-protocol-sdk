@@ -250,7 +250,7 @@ SEED_LIVE_NETWORK_TESTS=1 bunx vitest run --project NodeJS packages/sdk/__tests_
 
 ## Large schema imports
 
-`validation-timeout.test.ts` imports schemas with 1000 models, 500 models, and one model with 1000
+`validation-timeout.test.ts` imports a schema with 1000 models and one with a model of 1000
 properties. Each import runs about 20,000 SQLite queries, so under heavy machine load these tests
 can still time out. If they fail, check machine load before looking for a regression.
 

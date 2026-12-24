@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import { client } from '@/client'
 import { CLIENT_ALREADY_STOPPED_WARNING } from '@/client/ClientManager'
+import { ClientManagerState } from '@/client/constants'
 import { ClientNotInitializedError } from '@/client/errors'
+import { BaseDb } from '@/db/Db/BaseDb'
 import { setupTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 
 /**
@@ -38,6 +40,39 @@ describe('client after stop()', () => {
     await client.init(options)
     expect(client.isInitialized()).toBe(true)
     expect(await client.getAddresses()).toBeDefined()
+  }, 60000)
+
+  it('onReady registered after stop waits for the next init', async () => {
+    await client.stop()
+    const ready = vi.fn(() => client.isInitialized())
+    const cancelled = vi.fn()
+    client.onReady(ready)
+    client.onReady(cancelled)()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(ready).not.toHaveBeenCalled()
+
+    await client.init(options)
+    await vi.waitFor(() => expect(ready).toHaveBeenCalledTimes(1))
+    expect(ready).toHaveReturnedWith(true)
+    expect(cancelled).not.toHaveBeenCalled()
+  }, 60000)
+
+  it('an init that passes its deadline fails for good, and the next one runs', async () => {
+    await client.stop()
+    const prepareDb = vi.spyOn(BaseDb, 'prepareDb').mockImplementation(() => new Promise(() => {}))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const timedOut = expect(client.init(options)).rejects.toThrow(/time/i)
+      await vi.advanceTimersByTimeAsync(120_000)
+      await timedOut
+    } finally {
+      vi.useRealTimers()
+      prepareDb.mockRestore()
+    }
+    expect(client.getService().getSnapshot().value).toBe(ClientManagerState.INIT_FAILED)
+
+    await client.init(options)
+    expect(client.isInitialized()).toBe(true)
   }, 60000)
 
   it('a stop on a running client does not warn', async () => {

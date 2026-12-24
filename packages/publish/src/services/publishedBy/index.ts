@@ -4,21 +4,12 @@ import {
   hashPublishedByBatch,
   encodeEasData,
   seedSchemaUid,
-  NO_EXPIRATION,
   ZERO_BYTES32,
 } from '@seedprotocol/eas'
-import { prepareEasAttest, prepareEasMultiRevoke, ZERO_ADDRESS } from '~/helpers/easDirect'
-import { getSchemaRecord, registerSchema } from '~/helpers/schemaRegistry'
-import { prepareNameSchemaAttestation } from '~/helpers/nameSchemaAttestation'
+import { prepareEasMultiRevoke, ZERO_ADDRESS } from '~/helpers/easDirect'
+import { attestRecord, ensureSchema, senderOf } from '~/helpers/easRecords'
 import { waitForPublishReceipt } from '~/helpers/chainClient'
-import { getPublishConfig } from '~/config'
-import {
-  isPublishWallet,
-  isSeedTxSender,
-  type PublishWallet,
-  type SeedTxSender,
-} from '~/helpers/seedSigner'
-import { getAttestationUidFromReceipt } from '~/helpers/easDirect'
+import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 import { normalizeBytes32Hex, isValidEasAttestationUid } from '@seedprotocol/eas'
 
 export {
@@ -26,9 +17,6 @@ export {
   PUBLISHED_BY_SCHEMA_NAME,
   hashPublishedByBatch,
 } from '@seedprotocol/eas'
-
-const RESOLVER_ADDRESS = '0x0000000000000000000000000000000000000000'
-const REVOCABLE = true
 
 export type PublishedBatchResult = {
   seedUid: `0x${string}`
@@ -80,14 +68,6 @@ export type AttestPublishedByResult = {
   attestationUids: `0x${string}`[]
 }
 
-function resolveTxSender(account: PublishWallet | SeedTxSender): SeedTxSender {
-  if (isPublishWallet(account)) return account.txSender
-  if (isSeedTxSender(account)) return account
-  throw new Error(
-    '@seedprotocol/publish: attestPublishedBy / revokePublishedBy require a PublishWallet or SeedTxSender',
-  )
-}
-
 async function sendAndWait(txSender: SeedTxSender, tx: Parameters<SeedTxSender['sendTransaction']>[0]) {
   const result = await txSender.sendTransaction(tx)
   return waitForPublishReceipt(result.transactionHash)
@@ -104,27 +84,7 @@ export function getPublishedBySchemaUid(): `0x${string}` {
 export async function ensurePublishedBySchema(
   account: PublishWallet | SeedTxSender,
 ): Promise<`0x${string}`> {
-  const sender = resolveTxSender(account)
-  const schemaUid = getPublishedBySchemaUid()
-  const onChain = await getSchemaRecord(schemaUid)
-  if (!onChain) {
-    await sendAndWait(
-      sender,
-      registerSchema({
-        schema: PUBLISHED_BY_SCHEMA_DEF,
-        resolverAddress: RESOLVER_ADDRESS,
-        revocable: REVOCABLE,
-      }),
-    )
-    await sendAndWait(
-      sender,
-      prepareNameSchemaAttestation({
-        schemaUid,
-        schemaName: PUBLISHED_BY_SCHEMA_NAME,
-      }),
-    )
-  }
-  return schemaUid
+  return ensureSchema(account, PUBLISHED_BY_SCHEMA_DEF, getPublishedBySchemaUid(), PUBLISHED_BY_SCHEMA_NAME, 'ensurePublishedBySchema')
 }
 
 export function encodePublishedByAttestationData(params: {
@@ -166,7 +126,7 @@ export function encodePublishedByAttestationData(params: {
 export async function attestPublishedBy(
   params: AttestPublishedByParams,
 ): Promise<AttestPublishedByResult> {
-  const sender = resolveTxSender(params.wallet)
+  const sender = senderOf(params.wallet, 'attestPublishedBy')
 
   let attestationUids: `0x${string}`[] = []
   let batchHash: `0x${string}`
@@ -209,30 +169,10 @@ export async function attestPublishedBy(
     toolVersion: params.toolVersion,
   })
 
-  const tx = prepareEasAttest({
-    schema: schemaUid,
-    data: {
-      recipient: ZERO_ADDRESS as `0x${string}`,
-      expirationTime: BigInt(NO_EXPIRATION),
-      revocable: true,
-      refUID: seedUid,
-      data,
-      value: 0n,
-    },
-  })
-
-  const receipt = await sendAndWait(sender, tx)
-  if (!receipt) {
-    throw new Error('@seedprotocol/publish: attestPublishedBy failed — no receipt')
-  }
-  const { easContractAddress } = getPublishConfig()
-  const uid = getAttestationUidFromReceipt(receipt, easContractAddress, sender.address)
-  if (!uid || !isValidEasAttestationUid(uid)) {
-    throw new Error('@seedprotocol/publish: attestPublishedBy failed — could not parse attestation UID')
-  }
+  const uid = await attestRecord(sender, schemaUid, ZERO_ADDRESS as `0x${string}`, seedUid, data)
 
   return {
-    uid: uid as `0x${string}`,
+    uid,
     schemaUid,
     batchHash,
     attestationUids,
@@ -247,7 +187,7 @@ export async function revokePublishedBy(params: {
   uid: string
   schemaUid?: string
 }): Promise<void> {
-  const sender = resolveTxSender(params.wallet)
+  const sender = senderOf(params.wallet, 'revokePublishedBy')
   const schemaUid = (params.schemaUid ?? getPublishedBySchemaUid()) as `0x${string}`
   const uid = normalizeBytes32Hex(params.uid) as `0x${string}`
   if (!isValidEasAttestationUid(uid)) {

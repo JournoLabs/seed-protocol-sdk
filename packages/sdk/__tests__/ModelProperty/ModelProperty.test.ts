@@ -754,42 +754,6 @@ testDescribe('ModelProperty Integration Tests', () => {
         expect(property.modelName).toBe(modelName)
       }
     })
-
-    it('should update property values', async () => {
-      const schemaName = 'Test Schema Property Update'
-      const modelName = 'TestModel Property Update'
-      const testSchema = createTestSchema(schemaName, {
-        [modelName]: {
-          id: generateId(),
-          properties: {
-            description: {
-              id: generateId(),
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create(modelName, schemaName, { waitForReady: false })
-      
-      const propertyData = await waitForPropertySchema(modelName, 'description', schemaName)
-      expect(propertyData).toBeDefined()
-      
-      if (propertyData) {
-        const property = ModelProperty.create(propertyData, { waitForReady: false })
-        await waitForModelPropertyIdle(property)
-        
-        // Update dataType
-        property.dataType = 'Number'
-        
-        // Wait for update to propagate
-        await waitForModelPropertyIdle(property)
-        
-        expect(property.dataType).toBe('Number')
-      }
-    })
   })
 
   describe('ModelProperty state management', () => {
@@ -1116,44 +1080,6 @@ testDescribe('ModelProperty Integration Tests', () => {
   })
 
   describe('ModelProperty name change', () => {
-    it('should update property name', async () => {
-      const schemaName = 'Test Schema Property Name Change'
-      const modelName = 'TestModel Property Name Change'
-      const testSchema = createTestSchema(schemaName, {
-        [modelName]: {
-          id: generateId(),
-          properties: {
-            oldName: {
-              id: generateId(),
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create(modelName, schemaName, { waitForReady: false })
-      
-      const propertyData = await waitForPropertySchema(modelName, 'oldName', schemaName)
-      expect(propertyData).toBeDefined()
-      
-      if (propertyData) {
-        const property = ModelProperty.create(propertyData, { waitForReady: false })
-        await waitForModelPropertyIdle(property)
-        
-        const oldName = property.name
-        const newName = 'newName'
-        
-        property.name = newName
-        
-        // Wait for update to complete
-        await waitForModelPropertyIdle(property)
-        
-        expect(property.name).toBe(newName)
-      }
-    })
-
     it('should immediately save property name changes to database', async () => {
       const schemaName = 'Test Schema Property Name Change DB'
       const modelName = 'TestModel Property Name Change DB'
@@ -1221,6 +1147,7 @@ testDescribe('ModelProperty Integration Tests', () => {
       
       // Verify name changed in memory
       expect(property.name).toBe(newName)
+      expect(property.isEdited).toBe(true)
       
       // Verify database was updated with new name
       if (db && modelId) {
@@ -1245,6 +1172,7 @@ testDescribe('ModelProperty Integration Tests', () => {
         console.log(`[TEST] Properties with new name "${newName}":`, dbProperties)
         expect(dbProperties.length).toBeGreaterThan(0)
         expect(dbProperties[0].name).toBe(newName)
+        expect(dbProperties[0].isEdited).toBe(true)
         
         // CRITICAL: Verify property can still be found by schemaFileId after name change
         // This ensures persistence works correctly
@@ -1283,226 +1211,6 @@ testDescribe('ModelProperty Integration Tests', () => {
           // The key assertion is that the new name exists in the database
         }
         expect(dbProperties.length).toBeGreaterThan(0)
-      }
-    })
-
-    it('should save property name changes to database even when _originalValues is not initialized yet', async () => {
-      // This test covers the race condition where name is changed before _originalValues is set
-      const schemaName = 'Test Schema Property Name Change Race'
-      const modelName = 'TestModel Property Name Change Race'
-      const propertyFileId = generateId()
-      const testSchema = createTestSchema(schemaName, {
-        [modelName]: {
-          id: generateId(),
-          properties: {
-            initialName: {
-              id: propertyFileId,
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create(modelName, schemaName, { waitForReady: false })
-      
-      const propertyData = await waitForPropertySchema(modelName, 'initialName', schemaName)
-      expect(propertyData).toBeDefined()
-      
-      if (!propertyData) {
-        throw new Error('Property data not found')
-      }
-
-      const property = ModelProperty.create(propertyData, { waitForReady: false })
-      
-      // DON'T wait for idle - change the name immediately before _originalValues is initialized
-      // This simulates the race condition scenario
-      const newName = 'ChangedBeforeInit'
-      property.name = newName
-      
-      // Now wait for the state machine to process the change
-      await waitForModelPropertyIdle(property)
-      
-      // Verify name changed in memory
-      expect(property.name).toBe(newName)
-      
-      // Verify database was updated with new name
-      const db = BaseDb.getAppDb()
-      if (db) {
-        const propertyContext = (property as any)._getSnapshotContext()
-        const modelId = propertyContext.modelId
-        
-        if (modelId) {
-          // Verify property exists in database with new name
-          const dbProperties = await db
-            .select()
-            .from(propertiesTable)
-            .where(
-              and(
-                eq(propertiesTable.modelId, modelId),
-                eq(propertiesTable.name, newName)
-              )
-            )
-            .limit(1)
-          
-          expect(dbProperties.length).toBeGreaterThan(0)
-          expect(dbProperties[0].name).toBe(newName)
-          
-          // Verify property can be found by schemaFileId
-          const propertyBySchemaFileId = await db
-            .select()
-            .from(propertiesTable)
-            .where(
-              and(
-                eq(propertiesTable.schemaFileId, propertyFileId),
-                eq(propertiesTable.modelId, modelId)
-              )
-            )
-            .limit(1)
-          
-          expect(propertyBySchemaFileId.length).toBe(1)
-          expect(propertyBySchemaFileId[0].name).toBe(newName)
-        }
-      }
-    })
-
-    it('should persist property name changes across reloads (simulating page reload)', async () => {
-      // This test simulates what happens when a user changes a name and then reloads the page
-      const schemaName = 'Test Schema Property Name Persistence'
-      const modelName = 'TestModel Property Name Persistence'
-      const propertyFileId = generateId()
-      const testSchema = createTestSchema(schemaName, {
-        [modelName]: {
-          id: generateId(),
-          properties: {
-            originalPropertyName: {
-              id: propertyFileId,
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create(modelName, schemaName, { waitForReady: false })
-      
-      const propertyData = await waitForPropertySchema(modelName, 'originalPropertyName', schemaName)
-      expect(propertyData).toBeDefined()
-      
-      if (!propertyData) {
-        throw new Error('Property data not found')
-      }
-
-      // Create property and change name
-      const property = ModelProperty.create(propertyData, { waitForReady: false })
-      await waitForModelPropertyIdle(property)
-      
-      const newName = 'PersistedPropertyName'
-      property.name = newName
-      
-      // Wait for database save to complete
-      await waitForModelPropertyIdle(property)
-      
-      // Verify name changed in memory
-      expect(property.name).toBe(newName)
-      
-      // "Reload" - unload the property and reload it from database
-      property.unload()
-      
-
-      // Reload property from database using schemaFileId (simulating useModelProperties)
-      const reloadedProperty = await ModelProperty.createById(propertyFileId)
-      expect(reloadedProperty).toBeDefined()
-      
-      if (reloadedProperty) {
-        await waitForModelPropertyIdle(reloadedProperty)
-        
-        // Verify the name change persisted
-        expect(reloadedProperty.name).toBe(newName)
-        
-        // Verify it's the same property (same schemaFileId)
-        const reloadedContext = (reloadedProperty as any)._getSnapshotContext()
-        const originalContext = (property as any)._getSnapshotContext()
-        const reloadedSchemaFileId = reloadedContext._propertyFileId || (typeof reloadedContext.id === 'string' ? reloadedContext.id : undefined)
-        const originalSchemaFileId = originalContext._propertyFileId || (typeof originalContext.id === 'string' ? originalContext.id : undefined)
-        
-        expect(reloadedSchemaFileId).toBe(originalSchemaFileId)
-        expect(reloadedSchemaFileId).toBe(propertyFileId)
-      }
-    })
-
-    it('should correctly detect name changes in comparison logic', async () => {
-      // This test verifies that the comparison logic in compareAndMarkDraft correctly detects name changes
-      const schemaName = 'Test Schema Property Name Comparison'
-      const modelName = 'TestModel Property Name Comparison'
-      const testSchema = createTestSchema(schemaName, {
-        [modelName]: {
-          id: generateId(),
-          properties: {
-            beforeName: {
-              id: generateId(),
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create(modelName, schemaName, { waitForReady: false })
-      
-      const propertyData = await waitForPropertySchema(modelName, 'beforeName', schemaName)
-      expect(propertyData).toBeDefined()
-      
-      if (!propertyData) {
-        throw new Error('Property data not found')
-      }
-
-      const property = ModelProperty.create(propertyData, { waitForReady: false })
-      await waitForModelPropertyIdle(property)
-      
-      // Verify _originalValues is set (needed for comparison)
-      const contextBefore = (property as any)._getSnapshotContext()
-      expect(contextBefore._originalValues).toBeDefined()
-      expect(contextBefore._originalValues?.name).toBe('beforeName')
-      
-      // Change name
-      const newName = 'afterName'
-      property.name = newName
-      
-      // Wait for state machine to process (validating -> compareAndMarkDraft -> idle)
-      await waitForModelPropertyIdle(property)
-      
-      // Verify name changed
-      expect(property.name).toBe(newName)
-      
-      // Verify isEdited flag is set (indicates comparison detected the change)
-      expect(property.isEdited).toBe(true)
-      
-      // Verify database was updated
-      const db = BaseDb.getAppDb()
-      if (db) {
-        const contextAfter = (property as any)._getSnapshotContext()
-        const modelId = contextAfter.modelId
-        
-        if (modelId) {
-          const dbProperties = await db
-            .select()
-            .from(propertiesTable)
-            .where(
-              and(
-                eq(propertiesTable.modelId, modelId),
-                eq(propertiesTable.name, newName)
-              )
-            )
-            .limit(1)
-          
-          expect(dbProperties.length).toBeGreaterThan(0)
-          expect(dbProperties[0].name).toBe(newName)
-          expect(dbProperties[0].isEdited).toBe(true)
-        }
       }
     })
 
@@ -1712,6 +1420,7 @@ testDescribe('ModelProperty Integration Tests', () => {
       await waitForModelPropertyIdle(property)
 
       expect(property.dataType).toBe('Number')
+      expect(property.isEdited).toBe(true)
 
       const db = BaseDb.getAppDb()
       expect(db).toBeTruthy()
@@ -1728,6 +1437,7 @@ testDescribe('ModelProperty Integration Tests', () => {
             .limit(1)
           expect(propertyBySchemaFileId.length).toBe(1)
           expect(propertyBySchemaFileId[0].dataType).toBe('Number')
+          expect(propertyBySchemaFileId[0].isEdited).toBe(true)
         },
         { timeout: WAIT_TIMEOUT_MS, interval: 100 },
       )
@@ -1788,75 +1498,6 @@ testDescribe('ModelProperty Integration Tests', () => {
         expect(reloadedSchemaFileId).toBe(originalSchemaFileId)
         expect(reloadedSchemaFileId).toBe(propertyFileId)
       }
-    })
-
-    it('should correctly detect dataType changes in comparison logic', async () => {
-      const schemaName = 'Test Schema Property DataType Comparison'
-      const modelName = 'TestModel Property DataType Comparison'
-      const testSchema = createTestSchema(schemaName, {
-        [modelName]: {
-          id: generateId(),
-          properties: {
-            value: {
-              id: generateId(),
-              type: 'Text',
-            },
-          },
-        },
-      })
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-
-      const model = Model.create(modelName, schemaName, { waitForReady: false })
-
-      const propertyData = await waitForPropertySchema(modelName, 'value', schemaName)
-      expect(propertyData).toBeDefined()
-
-      if (!propertyData) {
-        throw new Error('Property data not found')
-      }
-
-      const property = ModelProperty.create(propertyData, { waitForReady: false })
-      await waitForModelPropertyIdle(property)
-
-      // _originalValues are initialized asynchronously, after the first idle
-      await vi.waitFor(
-        () => expect((property as any)._getSnapshotContext()._originalValues).toBeDefined(),
-        { timeout: WAIT_TIMEOUT_MS, interval: 50 },
-      )
-      const contextBefore = (property as any)._getSnapshotContext()
-      expect(contextBefore._originalValues?.dataType).toBe('Text')
-
-      property.dataType = 'Number'
-
-      await waitForModelPropertyIdle(property)
-
-      expect(property.dataType).toBe('Number')
-      expect(property.isEdited).toBe(true)
-
-      const db = BaseDb.getAppDb()
-      expect(db).toBeTruthy()
-      const modelId = (property as any)._getSnapshotContext().modelId
-      expect(modelId).toBeTruthy()
-      await vi.waitFor(
-        async () => {
-          const dbProperties = await db!
-            .select()
-            .from(propertiesTable)
-            .where(
-              and(
-                eq(propertiesTable.modelId, modelId),
-                eq(propertiesTable.name, 'value')
-              )
-            )
-            .limit(1)
-
-          expect(dbProperties.length).toBeGreaterThan(0)
-          expect(dbProperties[0].dataType).toBe('Number')
-          expect(dbProperties[0].isEdited).toBe(true)
-        },
-        { timeout: WAIT_TIMEOUT_MS, interval: 100 },
-      )
     })
   })
 

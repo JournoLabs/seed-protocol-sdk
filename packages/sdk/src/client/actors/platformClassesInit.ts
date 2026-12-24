@@ -78,8 +78,7 @@ export async function platformClassesInit({ event }: { event: InitEvent }): Prom
   setResolvedSeedGatewayEndpoints(resolvedGateway)
   BaseArweaveClient.setHost(`${resolvedGateway.arweaveProtocol}://${resolvedGateway.arweaveHost}`)
 
-  // filesDir falls back to endpoints.files (applySeedConfigDefaults fills both)
-  let normalizedFilesDir = filesDir || endpoints?.files
+  let normalizedFilesDir = filesDir
   // jsdom (and any env with both Node + window) is "browser" for SDK: filesDir is an OPFS path.
   // Do not run real fs against those paths (e.g. mkdir '/.seed').
   if (isNode() && !isBrowser() && normalizedFilesDir) {

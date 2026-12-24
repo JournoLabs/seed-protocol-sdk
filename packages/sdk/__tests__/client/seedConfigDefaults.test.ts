@@ -32,7 +32,14 @@ describe('applySeedConfigDefaults', () => {
     expect(normalized?.endpoints).toEqual({ filePaths: '/data', files: '/data' })
   })
 
-  it('leaves a complete endpoints object unchanged', () => {
+  it('takes filesDir from endpoints.files when both endpoints are set', () => {
+    const endpoints = { filePaths: '/files', files: '/data' }
+    const normalized = applySeedConfigDefaults({ endpoints } as SeedConfig)
+    expect(normalized?.filesDir).toBe('/data')
+    expect(normalized?.endpoints).toEqual(endpoints)
+  })
+
+  it('leaves a complete config unchanged', () => {
     const config = {
       filesDir: '.seed',
       endpoints: { filePaths: '/files', files: '/data' },

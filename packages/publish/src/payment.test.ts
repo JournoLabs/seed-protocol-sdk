@@ -76,7 +76,6 @@ describe('resolvePublishPayment', () => {
   test('storage: operator by default, data items through the upload API', () => {
     const operator = { payer: 'operator', path: 'bundler', uploadTo: 'upload-api' } as const
     expect(resolvePublishPayment({}).storage).toEqual(operator)
-    expect(resolvePublishPayment({ useArweaveBundler: true }).storage).toEqual(operator)
   })
   test("storage 'user' uploads data items to Turbo (default endpoints)", () => {
     expect(resolvePublishPayment({ payment: { storage: 'user' } }).storage).toEqual({
@@ -122,11 +121,6 @@ describe('assertPublishPaymentConfig', () => {
     expect(() => assertPublishPaymentConfig({ useModularExecutor: true, payment: { gas: 'sponsored' } })).not.toThrow()
     expect(() => assertPublishPaymentConfig({ bundlerUrl: 'https://b', payment: { gas: 'user' } })).not.toThrow()
     expect(() => assertPublishPaymentConfig({ payment: { gas: 'user', storage: 'operator' } })).not.toThrow()
-  })
-  test('useArweaveBundler false is refused: the L1 upload path is gone', () => {
-    rejects({ useArweaveBundler: false }, 'useArweaveBundler: false is no longer supported')
-    rejects({ useArweaveBundler: false, payment: { storage: 'user' } }, 'useArweaveBundler: false is no longer supported')
-    expect(() => assertPublishPaymentConfig({ useArweaveBundler: true })).not.toThrow()
   })
   test("userStorage needs storage 'user'", () => {
     rejects({ payment: { userStorage: { provider: 'turbo' } } }, "payment.storage is not 'user'")

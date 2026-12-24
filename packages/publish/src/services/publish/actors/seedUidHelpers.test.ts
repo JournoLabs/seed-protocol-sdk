@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { encodeAbiParameters, encodeEventTopics, zeroAddress } from 'viem'
 import { easAbi } from '../../../helpers/abi/eas'
 import { EAS_CONTRACT_ADDRESS } from '../../../helpers/constants'
-import { getAttestationUidFromReceipt, getAttestedUidsFromReceipt } from '../../../helpers/easDirect'
+import { getAttestedUidsFromReceipt } from '../../../helpers/easDirect'
 
 const SCHEMA_TITLE = `0x${'2'.repeat(64)}` as `0x${string}`
 const UID_TITLE = `0x${'b'.repeat(64)}` as `0x${string}`
@@ -47,7 +47,6 @@ describe('getAttestedUidsFromReceipt', () => {
     expect(getAttestedUidsFromReceipt(receipt, EAS_CONTRACT_ADDRESS, PUBLISHER)).toEqual([
       { schemaUid: SCHEMA_TITLE, uid: UID_TITLE },
     ])
-    expect(getAttestationUidFromReceipt(receipt, EAS_CONTRACT_ADDRESS, PUBLISHER)).toBe(UID_TITLE)
   })
 
   test('returns empty when logs are missing', () => {

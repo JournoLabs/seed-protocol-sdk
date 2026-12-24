@@ -12,6 +12,8 @@ import { TEST_TIMEOUT_MS, waitUntilOrThrow } from '../../../../test-utils/waitUn
  */
 const harness = {
   unpublished: [] as UnpublishedRelatedItem[],
+  isItemOwned: async () => true,
+  assertLocalDbChain: async () => {},
 }
 const ensureEasSchemasForItem = mock(async () => {})
 const validateItemForPublish = mock(async () => ({ isValid: true, errors: [], payload: [] }))
@@ -19,8 +21,8 @@ const validateItemForPublish = mock(async () => ({ isValid: true, errors: [], pa
 const realConfig = await import('~/config')
 const realChainClient = await import('~/helpers/chainClient')
 mock.module('@seedprotocol/sdk', () => ({
-  assertLocalDbChain: async () => {},
-  isItemOwned: async () => true,
+  assertLocalDbChain: () => harness.assertLocalDbChain(),
+  isItemOwned: () => harness.isItemOwned(),
   validateItemForPublish,
   summarizePublishUploads: async () => ({ uploadCount: 0, uploadBytes: 0, uploadSizes: [], unpublishedRelatedItems: harness.unpublished, uploadTargets: [] }),
   RelatedItemUnpublishedError,
@@ -37,7 +39,7 @@ mock.module('~/helpers/publishWalletRegistry', () => ({ getPublishWallet: () => 
 mock.module('../../../helpers/chainConfig', () => ({ getPublishChainName: () => 'test chain' }))
 mock.module('../../../helpers/verifyPublishChain', () => ({ verifyPublishChain: async () => {} }))
 
-const runChecking = async (seedLocalId: string) => {
+const startChecking = async (seedLocalId: string) => {
   const { checking } = await import('./checking')
   const events: { type: string; errors?: { field?: string; message: string; code?: string }[] }[] = []
   const machine = createMachine({
@@ -54,7 +56,11 @@ const runChecking = async (seedLocalId: string) => {
     },
     on: { '*': { actions: ({ event }) => events.push(event as any) } },
   })
-  const actor = createActor(machine).start()
+  return { actor: createActor(machine).start(), events }
+}
+
+const runChecking = async (seedLocalId: string) => {
+  const { actor, events } = await startChecking(seedLocalId)
   try {
     // checking sends exactly one event (its verdict) and then finishes.
     await waitUntilOrThrow(() => events.length > 0, `the checking actor's verdict for ${seedLocalId}`)
@@ -85,5 +91,41 @@ describe('checking: references to unpublished items', () => {
     const events = await runChecking('postLocal02')
     expect(events.map((e) => e.type)).toEqual(['skipArweave'])
     expect(ensureEasSchemasForItem).toHaveBeenCalled()
+  }, TEST_TIMEOUT_MS)
+})
+
+describe('checking: one run per seed', () => {
+  test('a refused run leaves the seed held by the run still checking it', async () => {
+    harness.unpublished = []
+    let release = () => {}
+    harness.assertLocalDbChain = () => new Promise<void>((resolve) => (release = resolve))
+    const first = await startChecking('postLocal03')
+    await Bun.sleep(0)
+    harness.assertLocalDbChain = async () => {}
+    try {
+      expect((await runChecking('postLocal03')).map((e) => e.type)).toEqual(['redundantPublishProcess'])
+      expect((await runChecking('postLocal03')).map((e) => e.type)).toEqual(['redundantPublishProcess'])
+      release()
+      await waitUntilOrThrow(() => first.events.length > 0, 'the first run')
+      expect(first.events.map((e) => e.type)).toEqual(['skipArweave'])
+    } finally {
+      first.actor.stop()
+    }
+    expect((await runChecking('postLocal03')).map((e) => e.type)).toEqual(['skipArweave'])
+  }, TEST_TIMEOUT_MS)
+
+  test('a run stopped while its ownership is read does not hold the seed', async () => {
+    harness.unpublished = []
+    let owned = (_: boolean) => {}
+    harness.isItemOwned = () => new Promise<boolean>((resolve) => (owned = resolve))
+    // Never settles: the stopped run gets no further, whatever it holds
+    harness.assertLocalDbChain = () => new Promise<void>(() => {})
+    const stopped = await startChecking('postLocal04')
+    stopped.actor.stop()
+    owned(true)
+    await Bun.sleep(0)
+    harness.isItemOwned = async () => true
+    harness.assertLocalDbChain = async () => {}
+    expect((await runChecking('postLocal04')).map((e) => e.type)).toEqual(['skipArweave'])
   }, TEST_TIMEOUT_MS)
 })

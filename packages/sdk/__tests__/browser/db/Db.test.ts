@@ -371,13 +371,4 @@ describe('Browser Db Integration Tests', () => {
       expect(a).not.toBe(b)
     })
   })
-
-  describe('Error Handling', () => {
-    it('should throw error if database is not initialized when calling liveQuery', () => {
-      // This test verifies the error handling in liveQuery
-      // Since we have a properly initialized DB, we can't easily test this
-      // without breaking the test environment, so we'll skip this test
-      // The error handling is tested in the existing liveQuery.test.ts
-    })
-  })
 })

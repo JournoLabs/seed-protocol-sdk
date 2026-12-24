@@ -7,10 +7,18 @@ All notable changes to this package are documented in this file.
 #### Features
 
 - `beforeDbClose(hook)`: runs an async hook each time the client stops, while the database is still open, and closes the database once the hook settles. `@seedprotocol/publish` finishes its queued `publish_processes` writes in one. A hook that rejects doesn't keep the client from stopping. Returns a function that removes the hook.
+- `isDbOpenState(state)`: whether the app database is open in a clientManager state. A stopped client keeps its last state, so check `snapshot.status` too.
+
+#### Changes
+
+- `client.init` no longer copies the endpoints, `arweaveDomain`, `uploadApiBaseUrl` and gateway settings into the `app_state` table, where nothing read them. Rows saved by earlier versions stay and are ignored.
 
 #### Fixes
 
 - `client.stop()` while a property was reloading from the database raised an unhandled rejection (`CLIENT_CLOSED` in Node), which ends a Node process that has no handler for it.
+- `client.resetLocalData()` deletes `endpoints.files` when the config sets both endpoints and no `filesDir`, and init had not got far enough to record the folder. It deleted `.seed` and left the real one.
+- `client.onReady` registered after `client.stop()` waits for the next `init`. It ran at once, on a stopped client. A callback registered before an `init` that follows a stop now fires; it was attached to the stopped one.
+- `client.init` has one 120 s deadline. When it passes, `init` rejects naming the step it was in, and the client ends in `initFailed`, so the next `init` runs. The client could go on to finish an init that had already rejected, and a later `init` with another config then resolved without applying it.
 
 ## 0.8.5 (2026-12-11)
 

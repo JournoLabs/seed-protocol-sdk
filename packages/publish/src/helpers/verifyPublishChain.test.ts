@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
+import { HttpRequestError } from 'viem'
 import { sepolia } from 'viem/chains'
 
 const state = {
   rpcChainId: 11155420,
   deployed: new Set<string>(),
   getChainIdCalls: 0,
+  rpcError: undefined as Error | undefined,
 }
 
 const chainClientActual = await import('./chainClient')
@@ -13,6 +15,7 @@ mock.module('./chainClient', () => ({
   getPublishPublicClient: () => ({
     getChainId: async () => {
       state.getChainIdCalls++
+      if (state.rpcError) throw state.rpcError
       return state.rpcChainId
     },
   }),
@@ -31,6 +34,7 @@ beforeEach(() => {
   state.rpcChainId = 11155420
   state.deployed = new Set([OP_EAS, OP_REGISTRY, OP_FACTORY])
   state.getChainIdCalls = 0
+  state.rpcError = undefined
   setConfigRef({ uploadApiBaseUrl: 'https://example.com', rpcUrl: 'https://rpc.example/key123' })
 })
 
@@ -77,6 +81,15 @@ describe('verifyPublishChain', () => {
   test('does not leak RPC keys into errors', async () => {
     state.rpcChainId = 1
     const err = await verifyPublishChain().catch((e) => e)
+    expect(err.message).not.toContain('key123')
+  })
+
+  test('does not leak RPC keys when the RPC cannot be reached', async () => {
+    // viem puts the full request URL in the error's message
+    state.rpcError = new HttpRequestError({ url: 'https://rpc.example/key123', status: 401, body: {} })
+    const err = await verifyPublishChain().catch((e) => e)
+    expect(err).toBeInstanceOf(PublishChainConfigError)
+    expect(err.message).toContain('could not reach the RPC (https://rpc.example): HTTP request failed. Status: 401')
     expect(err.message).not.toContain('key123')
   })
 })

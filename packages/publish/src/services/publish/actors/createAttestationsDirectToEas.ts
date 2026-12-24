@@ -18,7 +18,13 @@ import { sendAttested, waitForAttemptReceipt } from './sendAttested'
 import { waitForItem } from './utils'
 import { verifyAttestations } from '../helpers/verifyAttestations'
 import { AttestationVerificationError, ManagedAccountPublishError } from '../../../errors'
-import { findPropertiesToUpdateTargetingEarlierRequest } from './publishRequestNormalize'
+import {
+  findPropertiesToUpdateTargetingEarlierRequest,
+  normalizePublishRequest,
+  toBytesHex,
+  toHex32,
+  type NormalizedPublishRequest,
+} from './publishRequestNormalize'
 import { getBlobStore } from '~/blobStore'
 import { enqueueArweaveL1FinalizeJobsFromPublishContext } from '../../arweaveL1Finalize/enqueue'
 import { assertPublishFits } from '~/helpers/publishSize'
@@ -35,35 +41,6 @@ import type { ArweaveTransactionInfo } from '../../../types'
 import debug from 'debug'
 
 const logger = debug('seedProtocol:services:publish:createAttestationsDirectToEas')
-
-const BYTES32_LEN = 64
-const toHex32 = (v: unknown): string => {
-  if (v == null) return '0x' + '0'.repeat(BYTES32_LEN)
-  if (typeof v === 'string') {
-    const raw = v.startsWith('0x') ? v.slice(2) : v
-    const hex = raw.replace(/[^0-9a-fA-F]/g, '0').padStart(BYTES32_LEN, '0').slice(-BYTES32_LEN)
-    return '0x' + hex
-  }
-  if (v instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer)) {
-    const arr = v instanceof Uint8Array ? v : new Uint8Array(v)
-    const hex = Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('')
-    return '0x' + hex.padStart(BYTES32_LEN, '0').slice(-BYTES32_LEN)
-  }
-  return '0x' + '0'.repeat(BYTES32_LEN)
-}
-const toBytesHex = (v: unknown): string => {
-  if (v == null || (typeof v === 'string' && (v === '' || v === '0x'))) return '0x'
-  if (typeof v === 'string') {
-    const raw = v.startsWith('0x') ? v.slice(2) : v
-    const hex = raw.replace(/[^0-9a-fA-F]/g, '0')
-    return '0x' + (hex.length % 2 === 1 ? '0' + hex : hex)
-  }
-  if (v instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer)) {
-    const arr = v instanceof Uint8Array ? v : new Uint8Array(v)
-    return '0x' + Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('')
-  }
-  return '0x'
-}
 
 type RawAttestation = {
   data?: Array<{ data?: unknown }> | { data?: unknown }
@@ -108,35 +85,13 @@ async function applyResolvedRefs(
 
 type PublishInput = { input: { context: PublishMachineContext; event: unknown } }
 
-type NormalizedRequest = {
-  localId: string
-  /** The version row this request's Version attestation is recorded on. */
-  versionLocalId?: string
-  seedUid: string
-  seedSchemaUid: string
-  versionUid: string
-  versionSchemaUid: string
-  seedIsRevocable: boolean
-  listOfAttestations: Array<{
-    schema: string
-    data: Array<{
-      recipient: string
-      expirationTime: bigint
-      revocable: boolean
-      refUID: string
-      data: string
-      value: bigint
-    }>
-    _propertyName?: string
-    /** Metadata row the attested value was read from; the uid is recorded on it. */
-    _metadataLocalId?: string
-    /** A value the attestation carries that the row doesn't hold yet; recorded with the uid. */
-    _attestedValue?: string
-    _propertyNameForSchema?: string
-    /** A List (bytes32[]) attestation: filled by resolving its slots, never by propertiesToUpdate. */
-    _isList?: boolean
-  }>
-  propertiesToUpdate: Array<{ publishLocalId: string; propertySchemaUid: string }>
+type NormalizedRequest = Omit<NormalizedPublishRequest, 'listOfAttestations'> & {
+  listOfAttestations: Array<
+    NormalizedPublishRequest['listOfAttestations'][number] & {
+      /** A List (bytes32[]) attestation: filled by resolving its slots, never by propertiesToUpdate. */
+      _isList?: boolean
+    }
+  >
 }
 
 type CreateAttestationsDirectToEasResult = {
@@ -218,41 +173,14 @@ async function executeCreateAttestationsDirectToEas(
     )(uploadDataWithTxIds, { publishMode: context.publishMode ?? 'patch' })
     const reqs = Array.isArray(requestData) ? requestData : [requestData]
 
-    const normalizedRequests: NormalizedRequest[] = reqs.map((req: any) => {
-      const listOfAttestations = (req?.listOfAttestations ?? []).map((att: any) => {
-        const dataArr = Array.isArray(att?.data) ? att.data : []
-        return {
-          schema: toHex32(att?.schema),
-          data: dataArr.map((d: any) => ({
-            ...d,
-            refUID: toHex32(d?.refUID),
-            data: toBytesHex(d?.data),
-          })),
-          ...(typeof att?._propertyName === 'string' && att._propertyName !== ''
-            ? { _propertyName: att._propertyName }
-            : {}),
-          ...(typeof att?._metadataLocalId === 'string' && att._metadataLocalId !== ''
-            ? { _metadataLocalId: att._metadataLocalId }
-            : {}),
-          ...(typeof att?._attestedValue === 'string' ? { _attestedValue: att._attestedValue } : {}),
-          ...(typeof att?._propertyNameForSchema === 'string' && att._propertyNameForSchema !== ''
-            ? { _propertyNameForSchema: att._propertyNameForSchema }
-            : {}),
-          ...(isListAttestation(att) ? { _isList: true } : {}),
-        }
-      })
-      const propertiesToUpdate = (req?.propertiesToUpdate ?? []).map((p: any) => ({
-        ...p,
-        propertySchemaUid: toHex32(p?.propertySchemaUid),
-      }))
+    const normalizedRequests: NormalizedRequest[] = reqs.map((req) => {
+      const normalized = normalizePublishRequest(req)
+      const rawAttestations = (req as { listOfAttestations?: RawAttestation[] }).listOfAttestations
       return {
-        ...req,
-        seedUid: toHex32(req?.seedUid),
-        seedSchemaUid: toHex32(req?.seedSchemaUid),
-        versionUid: toHex32(req?.versionUid),
-        versionSchemaUid: toHex32(req?.versionSchemaUid),
-        listOfAttestations,
-        propertiesToUpdate,
+        ...normalized,
+        listOfAttestations: normalized.listOfAttestations.map((att, j) =>
+          isListAttestation(rawAttestations?.[j]) ? { ...att, _isList: true } : att,
+        ),
       }
     })
 
@@ -275,7 +203,7 @@ async function executeCreateAttestationsDirectToEas(
 
     const byLocalId = new Map(normalizedRequests.map((r) => [r.localId, r]))
     const placeholderData = {
-      recipient: ZERO_ADDRESS,
+      recipient: ZERO_ADDRESS as `0x${string}`,
       expirationTime: BigInt(0),
       revocable: true,
       refUID: ZERO_BYTES32,
@@ -354,7 +282,7 @@ async function executeCreateAttestationsDirectToEas(
     }
 
     for (let i = 0; i < normalizedRequests.length; i++) {
-      const request = normalizedRequests[i] as NormalizedRequest
+      const request = normalizedRequests[i]!
       let newSeedUid = request.seedUid
       let newVersionUid = request.versionUid
 
@@ -369,7 +297,7 @@ async function executeCreateAttestationsDirectToEas(
         })
         const recorded = await attest('seed', { localId: request.localId }, attestTx)
         lastAttestationMs = recorded.attestationMs
-        const seedUidFromReceipt = recorded.uids[0]!
+        const seedUidFromReceipt = recorded.uids[0] as `0x${string}`
         newSeedUid = seedUidFromReceipt
         request.seedUid = seedUidFromReceipt
         if (request.localId) {
@@ -398,7 +326,7 @@ async function executeCreateAttestationsDirectToEas(
           attestTx,
         )
         lastAttestationMs = recorded.attestationMs
-        const versionUidFromReceipt = recorded.uids[0]!
+        const versionUidFromReceipt = recorded.uids[0] as `0x${string}`
         newVersionUid = versionUidFromReceipt
         request.versionUid = versionUidFromReceipt
         batchExtraUids.push(versionUidFromReceipt)

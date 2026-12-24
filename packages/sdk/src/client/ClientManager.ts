@@ -13,7 +13,7 @@ import { clientManagerMachine }   from '@/client/clientManagerMachine'
 // import { appState }               from '@/seedSchema'
 // import { eq }                     from 'drizzle-orm'
 import { ClientNotInitializedError, ResetLocalDataBrowserOnlyError } from '@/client/errors'
-import { ClientManagerState } from '@/client/constants'
+import { ClientManagerEvents, INIT_TIMEOUT_MS } from '@/client/constants'
 import { createCoalescedAsync } from '@/client/coalesceInit'
 import { BaseDb }           from '@/db/Db/BaseDb'
 import { inDefinitionsTransaction, insertModelStubs } from '@/db/write/definitions'
@@ -43,7 +43,7 @@ import {
 import { claimUnpublishedDrafts } from '@/db/write/claimUnpublishedDrafts'
 import { Item } from '@/Item/Item'
 import { cancelAllRetriesWhenOnline } from '@/helpers/retryWhenOnline'
-import { registerClientActor } from '@/client/readiness'
+import { isClientReadySnapshot, registerClientActor } from '@/client/readiness'
 import { runBeforeDbCloseHooks } from '@/client/beforeDbClose'
 import { setEntityUnloadGraceMs } from '@/helpers/entity/entityCache'
 import { evictAllEntities } from '@/helpers/entity/entityLifecycle'
@@ -111,9 +111,7 @@ export const INIT_CONFIG_CONFLICT_MESSAGE =
   'To change addresses, use client.setAddresses().'
 
 const ensureInitialized = () => {
-  const snapshot = clientManager.getSnapshot()
-  // After stop() the stopped actor's context still says isInitialized, so check its status too.
-  if (snapshot.status !== 'active' || !snapshot.context.isInitialized) {
+  if (!isClientReadySnapshot(clientManager.getSnapshot())) {
     throw new ClientNotInitializedError();
   }
 }
@@ -270,41 +268,30 @@ const coalescedInit = createCoalescedAsync(async (options: any) => {
   // send() returns; the platformClassesInit step fills the context from options.
   clientManager.send({ type: 'init', options });
   
+  // The one deadline for init. The machine moves to INIT_FAILED, so a late step can't finish it.
+  const service = clientManager
+  const deadline = setTimeout(() => service.send({ type: ClientManagerEvents.INIT_TIMED_OUT }), INIT_TIMEOUT_MS)
   try {
-    await waitFor(clientManager, (snapshot) => {
-      return snapshot.context.isInitialized || snapshot.context.initError != null
-    }, { timeout: 120000 });
-    const initError = clientManager.getSnapshot().context.initError
+    await waitFor(service, (snapshot) => snapshot.context.isInitialized || snapshot.context.initError != null)
+    const initError = service.getSnapshot().context.initError
     if (initError) {
       throw initError instanceof Error ? initError : new Error(String(initError))
     }
-  } catch (error: any) {
-    // Ensure we never throw undefined
-    if (error === undefined || error === null) {
-      throw new Error('Initialization failed with undefined error')
-    }
-    throw error
+  } finally {
+    clearTimeout(deadline)
   }
   // Wire `@seedprotocol/query` local source once DB is ready
   registerSeedQueryLocalSource({ force: true })
 }, () => {
   const snapshot = clientManager.getSnapshot()
   // A stopped client keeps its last state and context: init must run again, not be skipped.
-  return (
-    snapshot.status === 'active' &&
-    snapshot.value === ClientManagerState.IDLE &&
-    snapshot.context.isInitialized === true &&
-    !snapshot.context.initError
-  )
+  return isClientReadySnapshot(snapshot) && !snapshot.context.initError
 })
 
 // Singleton instance - created once at module load time
 // ES modules cache exports, ensuring all imports get the same instance
 const clientInstance = {
-  isInitialized: () => {
-    const snapshot = clientManager.getSnapshot()
-    return snapshot.status === 'active' && snapshot.context.isInitialized
-  },
+  isInitialized: () => isClientReadySnapshot(clientManager.getSnapshot()),
   getService: () => {
     // ensureInitialized();
     return clientManager;
@@ -433,25 +420,31 @@ const clientInstance = {
   },
   /**
    * Calls `callback` once the client is initialised, or on the next microtask if it already
-   * is. Returns a function that cancels the callback.
+   * is. On a stopped client it waits for the next `init`. Returns a function that cancels the
+   * callback.
    */
   onReady: (callback: () => void): (() => void) => {
-    if (clientManager.getSnapshot().context.isInitialized) {
-      let cancelled = false
-      queueMicrotask(() => {
-        if (!cancelled) callback()
-      })
-      return () => {
-        cancelled = true
-      }
+    let subscription: { unsubscribe(): void } | undefined
+    let done = false
+    const cancel = () => {
+      done = true
+      subscription?.unsubscribe()
+      serviceListeners.delete(follow)
     }
-    const subscription = clientManager.subscribe((snapshot) => {
-      if (snapshot.context.isInitialized) {
-        subscription.unsubscribe()
-        callback();
-      }
-    });
-    return () => subscription.unsubscribe()
+    const check = () => {
+      if (done || !isClientReadySnapshot(clientManager.getSnapshot())) return
+      cancel()
+      callback()
+    }
+    // init after stop() replaces the actor
+    const follow = (service: ClientService) => {
+      subscription?.unsubscribe()
+      subscription = service.subscribe(check)
+    }
+    serviceListeners.add(follow)
+    follow(clientManager)
+    queueMicrotask(check)
+    return cancel
   },
   /**
    * Stops the client, from any state (a failed init too), and closes the database. Resolves once

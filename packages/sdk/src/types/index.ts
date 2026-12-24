@@ -43,8 +43,8 @@ export interface DbConfig {
 
 export interface SeedConfig {
   /**
-   * Persisted file path labels, saved in `app_state`. Both fields default to `filesDir`, and
-   * `files` is the fallback for `filesDir`. Nothing else reads them, so most apps leave them out.
+   * File path labels. Both fields default to `filesDir`, and `files` is the fallback for
+   * `filesDir`. Nothing else reads them, so most apps leave them out.
    */
   readonly endpoints?: Endpoints
   models?: Record<string, Model>

@@ -108,7 +108,8 @@ function setSession(next: PublishWalletSession | null): void {
   }
 }
 
-function waitUntilSeedInitialized(): Promise<void> {
+/** Resolves once `client.init` has finished, which `client.setAddresses` requires. */
+export function waitUntilSeedInitialized(): Promise<void> {
   if (seedClient.isInitialized()) return Promise.resolve()
   return new Promise((resolve) => {
     seedClient.onReady(() => resolve())

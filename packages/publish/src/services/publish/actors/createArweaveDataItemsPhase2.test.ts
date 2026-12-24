@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as getPublishUploadDataModule from '../helpers/getPublishUploadData'
-import { executeCreateArweaveDataItemsPhase2 } from './createArweaveDataItemsPhase2'
+import { executeCreateArweaveDataItems } from './createArweaveDataItems'
 import type { PublishMachineContext } from '../../../types'
 
 vi.mock('~/config', () => ({
@@ -15,7 +15,7 @@ vi.mock('~/config', () => ({
   })),
 }))
 
-describe('executeCreateArweaveDataItemsPhase2', () => {
+describe('executeCreateArweaveDataItems, phase 2', () => {
   beforeEach(() => {
     vi.spyOn(getPublishUploadDataModule, 'getPublishUploadData').mockResolvedValue([])
   })
@@ -30,10 +30,10 @@ describe('executeCreateArweaveDataItemsPhase2', () => {
       getPublishUploads: () => [],
     } as unknown as PublishMachineContext['item']
 
-    await executeCreateArweaveDataItemsPhase2({
+    await executeCreateArweaveDataItems({
       item,
       htmlEmbeddedDeferredHtmlSeedLocalIds: ['htmlSeedA', 'htmlSeedB'],
-    } as PublishMachineContext)
+    } as PublishMachineContext, 2)
 
     expect(getPublishUploadDataModule.getPublishUploadData).toHaveBeenCalledWith(
       item,
@@ -49,11 +49,11 @@ describe('executeCreateArweaveDataItemsPhase2', () => {
       getPublishUploads: () => [],
     } as unknown as PublishMachineContext['item']
 
-    await executeCreateArweaveDataItemsPhase2({
+    await executeCreateArweaveDataItems({
       item,
       htmlEmbeddedDeferredHtmlSeedLocalIds: ['h1'],
       arweaveUploadTags: [{ name: 'App-Name', value: 'Test' }],
-    } as PublishMachineContext)
+    } as PublishMachineContext, 2)
 
     expect(getPublishUploadDataModule.getPublishUploadData).toHaveBeenCalledWith(
       item,
@@ -69,14 +69,15 @@ describe('executeCreateArweaveDataItemsPhase2', () => {
       getPublishUploads: () => [],
     } as unknown as PublishMachineContext['item']
 
-    const out = await executeCreateArweaveDataItemsPhase2({
+    const out = await executeCreateArweaveDataItems({
       item,
       htmlEmbeddedDeferredHtmlSeedLocalIds: ['h1'],
-    } as PublishMachineContext)
+    } as PublishMachineContext, 2)
 
     expect(out.arweaveTransactions).toEqual([])
     expect(out.publishUploads).toEqual([])
     expect(out.signedDataItems).toBeUndefined()
+    expect(out.bundlerUploadNotNeeded).toBe(true)
   })
 
   it('signs non-empty upload list via signDataItems from config', async () => {
@@ -96,10 +97,10 @@ describe('executeCreateArweaveDataItemsPhase2', () => {
       getPublishUploads: () => [],
     } as unknown as PublishMachineContext['item']
 
-    const out = await executeCreateArweaveDataItemsPhase2({
+    const out = await executeCreateArweaveDataItems({
       item,
       htmlEmbeddedDeferredHtmlSeedLocalIds: ['h1'],
-    } as PublishMachineContext)
+    } as PublishMachineContext, 2)
 
     expect(out.arweaveTransactions).toHaveLength(1)
     expect(out.arweaveTransactions[0]!.transaction.id).toBe('tx-v1')
