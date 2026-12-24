@@ -122,7 +122,7 @@ testDescribe('schemaFile init', () => {
       return createActor(
         clientManagerMachine.provide({
           actors: {
-            platformClassesInit: succeed(),
+            platformClassesInit: fromPromise(async () => ({ filesDir, ...config })),
             fileSystemInit: succeed(),
             dbInit: succeed(),
             saveConfig: succeed(),
@@ -132,11 +132,8 @@ testDescribe('schemaFile init', () => {
         {
           input: {
             isInitialized: false,
-            addressesSet: false,
             isSaving: false,
             syncFromEasOnAddressChange: false,
-            filesDir,
-            ...config,
           },
         },
       )

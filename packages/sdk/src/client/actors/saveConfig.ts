@@ -33,11 +33,10 @@ export function resetKeptStoredAddressesWarning(): void {
 export async function persistInitAddresses(
   appDb: NonNullable<ReturnType<typeof BaseDb.getAppDb>>,
   {
-    addresses,
     addressesProvided,
     ownedAddresses,
     watchedAddresses,
-  }: Pick<ClientManagerContext, 'addresses' | 'addressesProvided' | 'ownedAddresses' | 'watchedAddresses'>,
+  }: Pick<ClientManagerContext, 'addressesProvided' | 'ownedAddresses' | 'watchedAddresses'>,
   { keepStoredWhenEmpty }: { keepStoredWhenEmpty: boolean },
 ): Promise<void> {
   if (addressesProvided === false) {
@@ -54,7 +53,7 @@ export async function persistInitAddresses(
     }
     return
   }
-  const owned = normalizeAddressList(ownedAddresses ?? addresses ?? [])
+  const owned = normalizeAddressList(ownedAddresses ?? [])
   const watched = normalizeAddressList(watchedAddresses ?? [])
   if (owned.length === 0 && watched.length === 0 && keepStoredWhenEmpty) return
 

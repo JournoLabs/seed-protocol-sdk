@@ -15,18 +15,15 @@ export type ClientStopReason = 'stop' | 'reset'
 
 export type ClientManagerContext = {
   isInitialized: boolean
-  addressesSet: boolean
   isSaving: boolean
   /** When true, successful save of app_state key `addresses` triggers an EAS sync via the orchestrator. */
   syncFromEasOnAddressChange?: boolean
   endpoints?: Endpoints
-  addresses?: string[]
   /** False when init was called without `addresses`: stored addresses are kept. */
   addressesProvided?: boolean
   ownedAddresses?: string[]
   watchedAddresses?: string[]
   models?: { [key: string]: Model }
-  schemas?: { [schemaName: string]: SchemaFileFormat }
   arweaveDomain?: string
   uploadApiBaseUrl?: string
   gatewayTransport?: import('@seedprotocol/arweave').SeedGatewayTransportMode

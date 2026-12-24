@@ -157,6 +157,9 @@ export const clientManagerMachine = setup({
         isInitialized: false,
         initError: undefined,
         saveError: undefined,
+        // Set again by the first step. If that step fails, client.resetLocalData() must not find
+        // the folder of an earlier init here.
+        filesDir: undefined,
       }),
     },
   },
@@ -276,7 +279,6 @@ export const clientManagerMachine = setup({
                 },
               })
               return {
-                addresses: normalized.owned,
                 ownedAddresses: normalized.owned,
                 watchedAddresses: normalized.watched,
                 isSaving: true,

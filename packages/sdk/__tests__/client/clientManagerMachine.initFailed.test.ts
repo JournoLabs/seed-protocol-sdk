@@ -6,7 +6,6 @@ import type { ClientManagerContext } from '@/types/machines'
 
 const baseContext: ClientManagerContext = {
   isInitialized: false,
-  addressesSet: false,
   isSaving: false,
   syncFromEasOnAddressChange: false,
 }

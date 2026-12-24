@@ -56,7 +56,6 @@ const createClientManager = () => {
   const actor = createActor(clientManagerMachine, {
     input: {
       isInitialized: false,
-      addressesSet: false,
       isSaving: false,
       syncFromEasOnAddressChange: false,
     }
@@ -213,43 +212,13 @@ const coalescedInit = createCoalescedAsync(async (options: any) => {
   if (stopping) await stopping
   if (resetting) await resetting
 
-  // If the actor is stopped (e.g., from a previous failed test), restart it
-  const snapshot = clientManager.getSnapshot()
-  const currentState = snapshot.value as string
-  const isStopped = snapshot.status === 'stopped'
-  
-  if (isStopped) {
-    // stop() (or a failed test) stopped it: start over with a new actor and a clean context.
+  if (clientManager.getSnapshot().status === 'stopped') {
+    // A stopped actor can't be started again.
     logger('Client manager was stopped, creating a new one')
     ;({ actor: clientManager, actorSubscription: subscription } = createClientManager())
     notifyServiceListeners()
   }
 
-  // Clear any stale context from previous failed initializations
-  // This ensures we start with a clean slate before the new init updates it
-  if (!isStopped && currentState !== 'uninitialized') {
-    logger(`Client manager is in state ${currentState}, clearing stale context before re-init...`)
-    clientManager.send({ 
-      type: 'updateContext', 
-      context: {
-        isInitialized: false,
-        addressesSet: false,
-        isSaving: false,
-        syncFromEasOnAddressChange: false,
-        endpoints: undefined,
-        addresses: undefined,
-        ownedAddresses: undefined,
-        watchedAddresses: undefined,
-        models: undefined,
-        arweaveDomain: undefined,
-        filesDir: undefined,
-        dbConfig: undefined,
-        initError: undefined,
-        saveError: undefined,
-      }
-    })
-  }
-  
   setEntityUnloadGraceMs(options?.config?.entityCache?.unloadGraceMs)
 
   // The root-level init handler moves to PLATFORM_CLASSES_INIT (stopping any running step) as

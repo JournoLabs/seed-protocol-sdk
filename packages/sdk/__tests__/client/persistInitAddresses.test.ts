@@ -36,7 +36,7 @@ describe('persistInitAddresses', () => {
   })
 
   const connected = JSON.stringify({ owned: ['0xabc'], watched: [] })
-  const none = { addresses: [], ownedAddresses: [], watchedAddresses: [] }
+  const none = { ownedAddresses: [], watchedAddresses: [] }
 
   it("keeps another tab's addresses when a second tab inits with none", async () => {
     await store(connected)
@@ -44,7 +44,7 @@ describe('persistInitAddresses', () => {
     await persistInitAddresses(BaseDb.getAppDb()!, none, { keepStoredWhenEmpty: true })
     expect(await stored()).toBe(connected)
 
-    await persistInitAddresses(BaseDb.getAppDb()!, { addresses: undefined }, { keepStoredWhenEmpty: true })
+    await persistInitAddresses(BaseDb.getAppDb()!, { ownedAddresses: undefined }, { keepStoredWhenEmpty: true })
     expect(await stored()).toBe(connected)
   })
 
@@ -71,7 +71,7 @@ describe('persistInitAddresses', () => {
     resetKeptStoredAddressesWarning()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
-      const omitted = { addresses: [], ownedAddresses: [], watchedAddresses: [], addressesProvided: false }
+      const omitted = { ownedAddresses: [], watchedAddresses: [], addressesProvided: false }
       await persistInitAddresses(BaseDb.getAppDb()!, omitted, { keepStoredWhenEmpty: false })
       await persistInitAddresses(BaseDb.getAppDb()!, omitted, { keepStoredWhenEmpty: false })
       expect(await stored()).toBe(connected)

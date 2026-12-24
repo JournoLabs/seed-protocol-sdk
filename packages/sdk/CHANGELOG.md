@@ -14,6 +14,7 @@ All notable changes to this package are documented in this file.
 - **Breaking:** The `claimUnpublishedDrafts` export is removed. Use `client.claimUnpublishedDrafts(publisher)`, which also updates loaded Items.
 - **Breaking:** `client.addModel` is removed. It saved the model's name and ignored its properties. Use `Model.create`.
 - **Breaking:** `MachineIds` keeps only `CLIENT_MANAGER`, `EAS_SYNC_MANAGER` and `ITEM`. No machine used the other ids.
+- **Breaking:** The client context (`ClientManagerContext`, read from `client.getService()`) has no `addressesSet`, `schemas` or `addresses`. The first two were never set. `ownedAddresses` holds what `addresses` did.
 
 #### Features
 
