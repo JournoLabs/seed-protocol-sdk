@@ -9,14 +9,10 @@ import { isEqual } from 'lodash-es'
 import debug                      from 'debug'
 import { createActor, waitFor }   from 'xstate'
 import { clientManagerMachine }   from '@/client/clientManagerMachine'
-// import { BaseDb }                 from '@/db/Db/BaseDb'
-// import { appState }               from '@/seedSchema'
-// import { eq }                     from 'drizzle-orm'
 import { ClientNotInitializedError, ResetLocalDataBrowserOnlyError } from '@/client/errors'
 import { ClientManagerEvents, INIT_TIMEOUT_MS } from '@/client/constants'
 import { createCoalescedAsync } from '@/client/coalesceInit'
 import { BaseDb }           from '@/db/Db/BaseDb'
-import { inDefinitionsTransaction, insertModelStubs } from '@/db/write/definitions'
 import {
   getOwnedAddressesFromDb,
   getWatchedAddressesFromDb,
@@ -55,14 +51,6 @@ import { applySeedConfigDefaults, DEFAULT_FILES_DIR } from '@/client/seedConfigD
 import { whenCanonicalizeModelTypesSettled } from '@/db/canonicalizeModelTypes'
 
 const logger               = debug('seedSdk:client')
-
-type ModelDefObj = {
-  name: string
-  type: string
-  properties: {
-    [key: string]: any
-  }
-}
 
 const createClientManager = () => {
   const actor = createActor(clientManagerMachine, {
@@ -288,12 +276,10 @@ const coalescedInit = createCoalescedAsync(async (options: any) => {
   return isClientReadySnapshot(snapshot) && !snapshot.context.initError
 })
 
-// Singleton instance - created once at module load time
-// ES modules cache exports, ensuring all imports get the same instance
-const clientInstance = {
+/** The one client in this page or process. */
+export const client = {
   isInitialized: () => isClientReadySnapshot(clientManager.getSnapshot()),
   getService: () => {
-    // ensureInitialized();
     return clientManager;
   },
   /**
@@ -412,12 +398,6 @@ const clientInstance = {
       throw new Error(snap.context.lastFinishedError ?? 'EAS sync failed');
     }
   },
-  addModel: async (modelDef: ModelDefObj) => {
-    if (!BaseDb.getAppDb()) throw new Error('Database not found');
-    await inDefinitionsTransaction((tx) => insertModelStubs(tx, [modelDef.name]));
-    // Global service removed - model registration is now handled by ClientManager
-    // Models are added to DB during the ADD_MODELS_TO_DB state
-  },
   /**
    * Calls `callback` once the client is initialised, or on the next microtask if it already
    * is. On a stopped client it waits for the next `init`. Returns a function that cancels the
@@ -473,10 +453,4 @@ const clientInstance = {
   },
 }
 
-// Export the singleton instance
-// This ensures all imports across different files get the same instance
-export const ClientManager = clientInstance
-
-export const getClient = () => {
-  return clientInstance
-}
+export const getClient = () => client

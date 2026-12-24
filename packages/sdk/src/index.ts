@@ -110,12 +110,9 @@ export {
 } from './db/read/resolveModelForSyncedSeed'
 export { ModelProperty } from './ModelProperty/ModelProperty'
 export { Schema } from './Schema/Schema'
-// Note: SchemaAllOptions type is available from './Schema/Schema'
-// Type-only exports cause issues with Rollup's parser. Import directly if needed:
-// import type { SchemaAllOptions } from '@seedprotocol/sdk/Schema/Schema'
+export type { SchemaAllOptions } from './Schema/Schema'
 export { Model } from './Model/Model'
 
-export { BaseFileManager as FileManager } from './helpers'
 export { BaseEasClient as EasClient } from '@seedprotocol/eas'
 export {
   setSchemaUidForSchemaDefinition,
@@ -206,7 +203,6 @@ export {
   publisherIsInOwnedSet,
   isSeedRowOwned,
   publisherInAddressListSql,
-  ownedPublisherSql,
   ownedSeedsSql,
   localUnsealedDraftSql,
   placeholderUidSql,
@@ -217,7 +213,6 @@ export {
   INTERNAL_DATA_TYPES,
   VERSION_SCHEMA_UID,
   VERSION_SCHEMA_DEF,
-  VERSION_SCHEMA_UID_OPTIMISM_SEPOLIA,
   DEFAULT_ARWEAVE_HOST,
   DEFAULT_SEED_FEED_HYPER_KEY,
   DEFAULT_SEED_GATEWAY_HYPER_KEY,
@@ -256,7 +251,6 @@ export { markPropertyAttestationsRetracted } from './db/write/markPropertyAttest
 export { getPendingRetractions, type PendingRetraction } from './db/read/getPropertyClear'
 
 export { getAddressesForItemsFilter } from './helpers/db'
-export { claimUnpublishedDrafts } from './db/write/claimUnpublishedDrafts'
 export {
   normalizeHexAddress,
   normalizeAddressList,
@@ -330,8 +324,6 @@ export {
   setPublishExecutor,
   getPublishExecutor,
   PUBLISH_NOT_CONFIGURED_MESSAGE,
-  setUploadExecutor,
-  getUploadExecutor,
   setGetPublisherForNewSeeds,
   getGetPublisherForNewSeeds,
   setRevokeExecutor,
@@ -343,7 +335,6 @@ export type {
   GetPublisherForNewSeeds,
   ItemPublishOptions,
   PublishExecutor,
-  UploadExecutor,
   RevokeExecutor,
   GetAdditionalSyncAddresses,
 } from './helpers/publishConfig'
@@ -467,9 +458,7 @@ export {
   updateModelProperties,
   renameModelProperty,
 } from './helpers/updateSchema'
-// Types - Type-only exports cause issues with Rollup's parser
-// SchemaPropertyUpdate and SchemaModelUpdate types are available from './helpers/updateSchema'
-// Import directly if needed: import type { SchemaPropertyUpdate, SchemaModelUpdate } from '@seedprotocol/sdk/helpers/updateSchema'
+export type { SchemaPropertyUpdate, SchemaModelUpdate } from './helpers/updateSchema'
 
 export {
   importJsonSchema,

@@ -3,13 +3,7 @@ const MACHINE_ID_SCOPE = '@seedSdk'
 export enum MachineIds {
   CLIENT_MANAGER = `${MACHINE_ID_SCOPE}/clientManager`,
   EAS_SYNC_MANAGER = `${MACHINE_ID_SCOPE}/easSyncManager`,
-  GLOBAL      = `${MACHINE_ID_SCOPE}/global`,
-  INTERNAL    = `${MACHINE_ID_SCOPE}/internal`,
-  EAS         = `${MACHINE_ID_SCOPE}/eas`,
-  ITEM        = `${MACHINE_ID_SCOPE}/item`,
-  ALL_ITEMS   = `${MACHINE_ID_SCOPE}/allItems`,
-  MODEL       = `${MACHINE_ID_SCOPE}/model`,
-  FILE_SYSTEM = `${MACHINE_ID_SCOPE}/fileSystem`,
+  ITEM = `${MACHINE_ID_SCOPE}/item`,
 }
 
 export enum ClientManagerState {

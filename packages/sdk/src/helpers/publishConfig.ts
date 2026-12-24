@@ -1,4 +1,3 @@
-import type { PublishUpload } from '@/types/publish'
 import type { IItem } from '@/interfaces/IItem'
 
 /**
@@ -98,27 +97,6 @@ export function getPublishExecutor(): PublishExecutor | null {
 
 export const PUBLISH_NOT_CONFIGURED_MESSAGE =
   'Publishing is not configured. item.publish() needs @seedprotocol/publish: call initPublish() from it, or mount <PublishProvider config={...}>, before publishing.'
-
-/**
- * @deprecated Nothing calls this executor. `item.publish()` delegates the whole
- * publish, uploads included, to the PublishExecutor that @seedprotocol/publish
- * registers. Kept so existing imports compile; it will be removed.
- */
-export type UploadExecutor = (
-  upload: PublishUpload,
-) => Promise<{ txId: string }>
-
-let uploadExecutor: UploadExecutor | null = null
-
-/** @deprecated See UploadExecutor. */
-export function setUploadExecutor(executor: UploadExecutor | null): void {
-  uploadExecutor = executor
-}
-
-/** @deprecated See UploadExecutor. */
-export function getUploadExecutor(): UploadExecutor | null {
-  return uploadExecutor
-}
 
 /**
  * Executor for revoking attestations (unpublish).

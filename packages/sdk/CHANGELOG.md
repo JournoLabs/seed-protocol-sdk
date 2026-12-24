@@ -4,8 +4,20 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** `setUploadExecutor`, `getUploadExecutor` and the `UploadExecutor` type are removed. Nothing called a registered upload executor; `item.publish()` runs the publish executor.
+- **Breaking:** `VERSION_SCHEMA_UID_OPTIMISM_SEPOLIA` is removed. Use `VERSION_SCHEMA_UID`, the same value.
+- **Breaking:** The `FileManager` export is removed. Use `BaseFileManager`, the same class.
+- **Breaking:** The `ModelClassType` type is removed. Use `Model`.
+- **Breaking:** `ownedPublisherSql` is removed. Use `ownedSeedsSql`, which matches the rows `isSeedRowOwned` accepts, or `publisherInAddressListSql(seeds.publisher, addresses)` for the publisher column alone.
+- **Breaking:** The `claimUnpublishedDrafts` export is removed. Use `client.claimUnpublishedDrafts(publisher)`, which also updates loaded Items.
+- **Breaking:** `client.addModel` is removed. It saved the model's name and ignored its properties. Use `Model.create`.
+- **Breaking:** `MachineIds` keeps only `CLIENT_MANAGER`, `EAS_SYNC_MANAGER` and `ITEM`. No machine used the other ids.
+
 #### Features
 
+- The types `SchemaAllOptions`, `SchemaPropertyUpdate` and `SchemaModelUpdate` are exported from the package entry.
 - `beforeDbClose(hook)`: runs an async hook each time the client stops, while the database is still open, and closes the database once the hook settles. `@seedprotocol/publish` finishes its queued `publish_processes` writes in one. A hook that rejects doesn't keep the client from stopping. Returns a function that removes the hook.
 - `isDbOpenState(state)`: whether the app database is open in a clientManager state. A stopped client keeps its last state, so check `snapshot.status` too.
 

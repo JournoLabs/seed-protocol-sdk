@@ -2,9 +2,6 @@ import { Endpoints } from './index'
 import { SchemaFileFormat } from './import'
 import type { Model } from '@/Model/Model'
 
-// InternalMachineContext removed - functionality moved to ClientManager
-// DbServiceContext removed - dbMachine and db service have been removed
-
 export type FromCallbackInput<T, P = undefined> = {
   context: T
   event?: P
