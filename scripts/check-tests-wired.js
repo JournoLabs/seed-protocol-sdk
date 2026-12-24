@@ -7,8 +7,8 @@
  *   vite.config.js already includes its __tests__ or the script runs that
  *   config. arweave, feed-hyper, gateway-hyper, publish and webpack went
  *   unrun this way.
- * - publish tests use two runners: bun:test files are listed one by one in
- *   the package's `test` script (separate `bun test` runs, because bun's
+ * - publish tests use two runners: bun:test files are listed in TEST_GROUPS in
+ *   packages/publish/scripts/run-tests.js (separate `bun test` runs, because bun's
  *   mock.module leaks across files in one run), and a few vitest files are
  *   listed in the root vite.config.js. A new file in neither list is silently
  *   never run, which is how savePublish.test.ts went unrun.
@@ -19,6 +19,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { TEST_GROUPS } from '../packages/publish/scripts/run-tests.js'
 import { PACKAGE_TESTS } from './test-all.js'
 
 const rootDir = path.join(fileURLToPath(new URL('.', import.meta.url)), '..')
@@ -37,8 +38,7 @@ function* walkTestFiles(dir) {
 }
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
-const bunScript = readJson(path.join(publishDir, 'package.json')).scripts.test
-const bunListed = new Set(bunScript.match(/\S+\.test\.tsx?/g) ?? [])
+const bunListed = new Set(TEST_GROUPS.flat())
 const viteConfig = readFileSync(path.join(rootDir, 'vite.config.js'), 'utf8')
 
 let hadViolation = false
@@ -68,7 +68,7 @@ for (const file of walkTestFiles(path.join(publishDir, 'src'))) {
   const source = readFileSync(file, 'utf8')
   if (/from ['"]bun:test['"]/.test(source)) {
     if (!bunListed.has(fromPublish)) {
-      console.error(`[check-tests-wired] ${fromRoot} uses bun:test but is not in packages/publish "test"`)
+      console.error(`[check-tests-wired] ${fromRoot} uses bun:test but is not in TEST_GROUPS (packages/publish/scripts/run-tests.js)`)
       hadViolation = true
     }
   } else if (!viteConfig.includes(`'${fromRoot}'`)) {
