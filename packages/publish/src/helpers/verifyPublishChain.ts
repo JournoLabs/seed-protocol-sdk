@@ -1,3 +1,4 @@
+import { BaseError, HttpRequestError } from 'viem'
 import { getPublishConfig } from '../config'
 import { getPublishPublicClient, isContractDeployed } from './chainClient'
 import { getPublishRpcUrl } from './chainConfig'
@@ -41,7 +42,7 @@ async function runChecks(): Promise<void> {
     rpcChainId = await getPublishPublicClient().getChainId()
   } catch (cause) {
     throw new PublishChainConfigError(chain.id, [
-      `could not reach the RPC (${redactRpcUrl(getPublishRpcUrl())}): ${cause instanceof Error ? cause.message : String(cause)}`,
+      `could not reach the RPC (${redactRpcUrl(getPublishRpcUrl())}): ${rpcFailure(cause)}`,
     ])
   }
   if (rpcChainId !== chain.id) {
@@ -75,6 +76,13 @@ async function runChecks(): Promise<void> {
   for (const r of results) if (r) problems.push(r)
 
   if (problems.length > 0) throw new PublishChainConfigError(chain.id, problems)
+}
+
+/** What went wrong, without the request: viem's `message` holds the full RPC URL, `shortMessage` doesn't. */
+function rpcFailure(cause: unknown): string {
+  if (cause instanceof HttpRequestError && cause.status) return `${cause.shortMessage} Status: ${cause.status}`
+  if (cause instanceof BaseError) return cause.shortMessage
+  return cause instanceof Error ? cause.message : String(cause)
 }
 
 /** Hide API keys embedded in RPC URLs (e.g. Thirdweb client ids) from error messages. */
