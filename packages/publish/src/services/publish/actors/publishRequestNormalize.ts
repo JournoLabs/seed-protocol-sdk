@@ -1,30 +1,31 @@
+import type { MultiPublishRequest } from '~/helpers/contracts'
 const BYTES32_LEN = 64
 
-export const toHex32 = (v: unknown): string => {
-  if (v == null) return '0x' + '0'.repeat(BYTES32_LEN)
+export const toHex32 = (v: unknown): `0x${string}` => {
+  if (v == null) return `0x${'0'.repeat(BYTES32_LEN)}`
   if (typeof v === 'string') {
     const raw = v.startsWith('0x') ? v.slice(2) : v
     const hex = raw.replace(/[^0-9a-fA-F]/g, '0').padStart(BYTES32_LEN, '0').slice(-BYTES32_LEN)
-    return '0x' + hex
+    return `0x${hex}`
   }
   if (v instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer)) {
     const arr = v instanceof Uint8Array ? v : new Uint8Array(v)
     const hex = Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('')
-    return '0x' + hex.padStart(BYTES32_LEN, '0').slice(-BYTES32_LEN)
+    return `0x${hex.padStart(BYTES32_LEN, '0').slice(-BYTES32_LEN)}`
   }
-  return '0x' + '0'.repeat(BYTES32_LEN)
+  return `0x${'0'.repeat(BYTES32_LEN)}`
 }
 
-export const toBytesHex = (v: unknown): string => {
+export const toBytesHex = (v: unknown): `0x${string}` => {
   if (v == null || (typeof v === 'string' && (v === '' || v === '0x'))) return '0x'
   if (typeof v === 'string') {
     const raw = v.startsWith('0x') ? v.slice(2) : v
     const hex = raw.replace(/[^0-9a-fA-F]/g, '0')
-    return '0x' + (hex.length % 2 === 1 ? '0' + hex : hex)
+    return `0x${hex.length % 2 === 1 ? '0' + hex : hex}`
   }
   if (v instanceof Uint8Array || (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer)) {
     const arr = v instanceof Uint8Array ? v : new Uint8Array(v)
-    return '0x' + Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('')
+    return `0x${Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('')}`
   }
   return '0x'
 }
@@ -73,8 +74,23 @@ export function findPropertiesToUpdateTargetingEarlierRequest(
   return undefined
 }
 
-/** Normalize one publish request for SeedProtocol multiPublish (same rules as createAttestations). */
-export function normalizePublishRequest(req: any): any {
+export type NormalizedPublishRequest = Omit<MultiPublishRequest, 'listOfAttestations'> & {
+  /** The version row this request's Version attestation is recorded on. */
+  versionLocalId?: string
+  listOfAttestations: Array<
+    MultiPublishRequest['listOfAttestations'][number] & {
+      _propertyName?: string
+      /** Metadata row the attested value was read from; the uid is recorded on it. */
+      _metadataLocalId?: string
+      /** A value the attestation carries that the row doesn't hold yet; recorded with the uid. */
+      _attestedValue?: string
+      _propertyNameForSchema?: string
+    }
+  >
+}
+
+/** One publish request with its uids, data and amounts in the form both attestation routes send. */
+export function normalizePublishRequest(req: any): NormalizedPublishRequest {
   const listOfAttestations = (req?.listOfAttestations ?? []).map((att: any) => {
     const dataArr = Array.isArray(att?.data) ? att.data : []
     return {
