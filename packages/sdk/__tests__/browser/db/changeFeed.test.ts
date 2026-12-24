@@ -46,8 +46,6 @@ function schemaFile(): SchemaFileFormat {
 
 const db = () => BaseDb.getAppDb()
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-/** Longer than SQLocal's effects debounce (32 ms, 180 ms at most) plus the log read. */
-const SETTLE_MS = 400
 
 const insertSeed = async (uid?: string) => {
   const localId = generateId()
@@ -56,6 +54,21 @@ const insertSeed = async (uid?: string) => {
 }
 const touchSeed = (localId: string) =>
   db().update(seeds).set({ updatedAt: Date.now() }).where(eq(seeds.localId, localId))
+/**
+ * Resolves once the feed has dispatched every write committed before the call: it dispatches in log
+ * order, so it has when a seed inserted now reaches its own watcher.
+ */
+const feedCaughtUp = async () => {
+  const localId = generateId()
+  const listener = vi.fn()
+  const stop = watchEntityChanges({ seedLocalId: localId, tables: ['seeds'] }, listener)
+  try {
+    await db().insert(seeds).values({ localId, type: 'feed_marker', createdAt: Date.now() })
+    await vi.waitFor(() => expect(listener).toHaveBeenCalled(), { timeout: WAIT_TIMEOUT_MS, interval: 10 })
+  } finally {
+    stop()
+  }
+}
 
 describe.skipIf(typeof window === 'undefined')('change feed', () => {
   let restoreEasClient: (() => void) | undefined
@@ -91,7 +104,7 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
     const uid = `0x${'Ab'.repeat(32)}`
     const watched = await insertSeed(uid)
     const other = await insertSeed()
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     const byLocalId = watch({ seedLocalId: watched, tables: ['seeds'] })
     const byUid = watch({ seedUid: uid.toLowerCase(), tables: ['seeds'] })
     const versionsOnly = watch({ seedLocalId: watched, tables: ['versions'] })
@@ -100,7 +113,7 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
     await touchSeed(watched)
     await vi.waitFor(() => expect(byLocalId).toHaveBeenCalledTimes(1), { timeout: WAIT_TIMEOUT_MS })
     await vi.waitFor(() => expect(byUid).toHaveBeenCalledTimes(1), { timeout: WAIT_TIMEOUT_MS })
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     expect(versionsOnly).not.toHaveBeenCalled()
     expect(otherSeed).not.toHaveBeenCalled()
   })
@@ -109,7 +122,7 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
     const { seedLocalId } = await createNewItem({ modelName: MODEL, title: 't', summary: 's' } as never)
     const logged = await db().select().from(entityChanges).where(eq(entityChanges.seedLocalId, seedLocalId))
     expect(logged.length).toBeGreaterThan(3)
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
 
     const listener = watch({ seedLocalId, tables: ['seeds', 'versions', 'metadata'] })
     await BaseDb.transaction(async (tx) => {
@@ -117,13 +130,13 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
       await tx.update(metadata).set({ updatedAt: Date.now() }).where(eq(metadata.seedLocalId, seedLocalId))
     })
     await vi.waitFor(() => expect(listener).toHaveBeenCalled(), { timeout: WAIT_TIMEOUT_MS })
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
   it('filters metadata rows by property name', async () => {
     const { seedLocalId } = await createNewItem({ modelName: MODEL, title: 't', summary: 's' } as never)
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     const title = watch({ seedLocalId, tables: ['metadata'], propertyNames: ['title'] })
     const summary = watch({ seedLocalId, tables: ['metadata'], propertyNames: ['summary'] })
 
@@ -132,13 +145,13 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
       .set({ propertyValue: 'edited' })
       .where(sql`${metadata.seedLocalId} = ${seedLocalId} AND ${metadata.propertyName} = 'summary'`)
     await vi.waitFor(() => expect(summary).toHaveBeenCalledTimes(1), { timeout: WAIT_TIMEOUT_MS })
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     expect(title).not.toHaveBeenCalled()
   })
 
   it('drops a read that finishes after a newer one', async () => {
     const localId = await insertSeed()
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     const resolvers: Array<(value: number) => void> = []
     const results: number[] = []
     const subscription = watchEntityRows(
@@ -162,7 +175,7 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
   it('calls every watcher when log rows it had not read were pruned', async () => {
     const a = await insertSeed()
     const b = await insertSeed()
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     const unrelated = watch({ seedLocalId: generateId(), tables: ['metadata'] })
 
     // A tab that slept through pruning: the first row after its cursor is gone.
@@ -176,7 +189,7 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
 
   it('prunes rows older than the retention, at most once a minute', async () => {
     const localId = await insertSeed()
-    await sleep(SETTLE_MS)
+    await feedCaughtUp()
     const insertOld = async () => {
       await db()
         .insert(entityChanges)
@@ -194,7 +207,10 @@ describe.skipIf(typeof window === 'undefined')('change feed', () => {
 
     const second = await insertOld()
     await touchSeed(localId)
-    await sleep(SETTLE_MS)
+    // A read prunes after it dispatches, and the feed reads once at a time: when the second marker
+    // arrives, the read that dispatched the touch has finished pruning.
+    await feedCaughtUp()
+    await feedCaughtUp()
     expect(await exists(second)).toBe(true)
   })
 })

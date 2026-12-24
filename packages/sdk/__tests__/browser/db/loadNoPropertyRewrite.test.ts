@@ -10,6 +10,7 @@ import { SEED_PROTOCOL_SCHEMA_NAME } from '@/helpers/constants'
 import { properties as propertiesTable } from '@/seedSchema/ModelSchema'
 import internalSchema from '@/seedSchema/SEEDPROTOCOL_Seed_Protocol_v1.json'
 import { createTestConfig, initializeTestClient, SETUP_HOOK_TIMEOUT_MS } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
 
 type Driver = (sql: string, params: unknown[], method: string) => Promise<unknown>
 
@@ -32,8 +33,22 @@ describe('loading models does not rewrite property rows', () => {
     const client = session.client
     session.client = async (sql, params, method) => {
       if (/^(insert into|update|delete from) /.test(sql)) writes.push({ sql, params })
-      return client(sql, params, method)
+      running++
+      try {
+        return await client(sql, params, method)
+      } finally {
+        running--
+        lastStatementAt = performance.now()
+      }
     }
+  }
+
+  let running = 0
+  let lastStatementAt = 0
+  /** Writes can trail the models becoming ready: waits until no statement has run for a while. */
+  const databaseQuiet = (quietMs = 300) => {
+    lastStatementAt = performance.now()
+    return waitUntilOrThrow(() => running === 0 && performance.now() - lastStatementAt >= quietMs, 'the database to go quiet')
   }
 
   const propertyUpdates = (fileIds: string[]) =>
@@ -85,8 +100,7 @@ describe('loading models does not rewrite property rows', () => {
     for (const [modelName, { id }] of models) {
       await Model.create(modelName, SEED_PROTOCOL_SCHEMA_NAME, { modelFileId: id })
     }
-    // Writes can trail the models becoming ready
-    await new Promise((resolve) => setTimeout(resolve, 1000))
+    await databaseQuiet()
     const edited = propertyIds[0]
     await setEdited(edited)
 
@@ -100,7 +114,7 @@ describe('loading models does not rewrite property rows', () => {
     for (const [modelName, { id }] of models) {
       await Model.create(modelName, SEED_PROTOCOL_SCHEMA_NAME, { modelFileId: id })
     }
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await databaseQuiet()
 
     expect(propertyUpdates(propertyIds)).toEqual([])
     expect(await isEdited(edited)).toBe(true)
@@ -124,13 +138,13 @@ describe('loading models does not rewrite property rows', () => {
     }
     await importJsonSchema({ contents: JSON.stringify(schemaFile) }, schemaFile.version)
     await Model.create('Note', schemaName, { modelFileId: noteId })
-    await new Promise((resolve) => setTimeout(resolve, 500))
+    await databaseQuiet()
     await setEdited(titleId)
 
     evictSchema(schemaName)
     writes.length = 0
     expect(await Model.createById(noteId)).toBeDefined()
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    await databaseQuiet()
 
     expect(propertyUpdates([titleId, bodyId])).toEqual([])
     expect(await isEdited(titleId)).toBe(true)

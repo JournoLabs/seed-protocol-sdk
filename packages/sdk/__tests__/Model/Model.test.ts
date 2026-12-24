@@ -1331,294 +1331,66 @@ testDescribe('Model Integration Tests', () => {
   })
 
   describe('Model.create() - Subscription Infinite Loop Prevention', () => {
-    it('should not cause infinite loop when subscribing immediately after Model.create() without options', async () => {
-      const schemaName = 'Test Schema Subscription No Loop 1'
-      const testSchema = createTestSchema(schemaName)
+    const properties = { title: { dataType: 'Text' }, content: { dataType: 'Text' } }
 
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const newModel = Model.create('New model', schemaName, { waitForReady: false }) as Model
-      
-      // Track subscription callbacks
-      let callbackCount = 0
-      const callbackHistory: Array<{ value: string; timestamp: number }> = []
-      const maxExpectedCallbacks = 10 // Should stabilize after initial loading
-      
-      const subscription = newModel.getService().subscribe((snapshot) => {
-        callbackCount++
-        callbackHistory.push({
-          value: snapshot.value as string,
-          timestamp: Date.now(),
-        })
-        
-        // Access snapshot properties to ensure they don't trigger loops
-        const value = snapshot.value
-        const context = snapshot.context
-        
-        // Verify we can access properties without causing loops
-        expect(value).toBeDefined()
-        expect(context).toBeDefined()
-        expect(context.modelName).toBe('New model')
-        
-        // Fail if we get too many callbacks (indicates infinite loop)
-        if (callbackCount > maxExpectedCallbacks) {
-          subscription.unsubscribe()
-          throw new Error(
-            `Infinite loop detected: subscription fired ${callbackCount} times. ` +
-            `History: ${callbackHistory.map(h => `${h.value}@${h.timestamp}`).join(', ')}`
-          )
-        }
-      })
-      
-      // Wait for model to stabilize, including its write
-      await waitForModelSettled(newModel)
-      
-      // Wait a bit more to ensure no additional callbacks
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      
-      // Unsubscribe
-      subscription.unsubscribe()
-      
-      // Verify we didn't get an excessive number of callbacks
-      expect(callbackCount).toBeLessThanOrEqual(maxExpectedCallbacks)
-      
-      // Verify the model eventually reached idle state
-      const finalSnapshot = newModel.getService().getSnapshot()
-      expect(finalSnapshot.value).toBe('idle')
-    })
-
-    it('should not cause infinite loop when subscribing immediately after Model.create() with options', async () => {
-      const schemaName = 'Test Schema Subscription No Loop 2'
-      const testSchema = createTestSchema(schemaName)
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const newModel = Model.create('New model', schemaName, {
-        properties: {
-          title: { dataType: 'Text' },
-          content: { dataType: 'Text' },
+    // Each way of creating a model takes its own path to its write: adopting a row, writing the model
+    // and its properties, and registering with a Schema instance.
+    it.each<[string, (schemaName: string) => Promise<Model>]>([
+      ['a schema name', async (schemaName) => Model.create('New model', schemaName, { waitForReady: false }) as Model],
+      [
+        'a schema name and properties',
+        async (schemaName) => Model.create('New model', schemaName, { properties, waitForReady: false }) as Model,
+      ],
+      [
+        'a Schema instance',
+        async (schemaName) => {
+          const schema = Schema.create(schemaName, { waitForReady: false }) as Schema
+          await waitForSchemaIdle(schema)
+          return Model.create('New model', schema, { properties, waitForReady: false }) as Model
         },
-        waitForReady: false,
-      }) as Model
-      
-      // Track subscription callbacks
-      let callbackCount = 0
-      const callbackHistory: Array<{ value: string; timestamp: number }> = []
-      const maxExpectedCallbacks = 15 // May have more callbacks due to validation
-      
-      const subscription = newModel.getService().subscribe((snapshot) => {
-        callbackCount++
-        callbackHistory.push({
-          value: snapshot.value as string,
-          timestamp: Date.now(),
-        })
-        
-        // Access snapshot properties to ensure they don't trigger loops
-        const value = snapshot.value
-        const context = snapshot.context
-        
-        // Verify we can access properties without causing loops
-        expect(value).toBeDefined()
-        expect(context).toBeDefined()
-        expect(context.modelName).toBe('New model')
-        
-        // Fail if we get too many callbacks (indicates infinite loop)
-        if (callbackCount > maxExpectedCallbacks) {
-          subscription.unsubscribe()
-          throw new Error(
-            `Infinite loop detected: subscription fired ${callbackCount} times. ` +
-            `History: ${callbackHistory.map(h => `${h.value}@${h.timestamp}`).join(', ')}`
-          )
-        }
-      })
-
-      // Wait for model to stabilize, including the property pass after its write
-      await waitForModelSettled(newModel)
-
-      // Wait a bit more to ensure no additional callbacks
-      await new Promise(resolve => setTimeout(resolve, 1000))
-
-      // Unsubscribe
-      subscription.unsubscribe()
-
-      // Verify we didn't get an excessive number of callbacks
-      expect(callbackCount).toBeLessThanOrEqual(maxExpectedCallbacks)
-
-      // Verify the model eventually reached idle state
-      const finalSnapshot = newModel.getService().getSnapshot()
-      expect(finalSnapshot.value).toBe('idle')
-    })
-
-    it('should not cause infinite loop when subscribing after Model.create() with schema instance', async () => {
-      const schemaName = 'Test Schema Subscription No Loop 3'
+      ],
+    ])('stops calling subscribers once a model created with %s settles', async (label, create) => {
+      const schemaName = `Test Schema Subscription No Loop ${label}`
       const testSchema = createTestSchema(schemaName)
-
       await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const schema = Schema.create(schemaName, { waitForReady: false }) as Schema
-      await waitForSchemaIdle(schema)
-      
-      const newModel = Model.create('New model', schema, {
-        properties: {
-          title: { dataType: 'Text' },
-        },
-        waitForReady: false,
-      }) as Model
-      
-      // Track subscription callbacks
-      let callbackCount = 0
-      const callbackHistory: Array<{ value: string; timestamp: number }> = []
-      const maxExpectedCallbacks = 20 // May have more due to schema registration
-      
-      const subscription = newModel.getService().subscribe((snapshot) => {
-        callbackCount++
-        callbackHistory.push({
-          value: snapshot.value as string,
-          timestamp: Date.now(),
-        })
-        
-        // Access snapshot properties to ensure they don't trigger loops
-        const value = snapshot.value
-        const context = snapshot.context
-        
-        // Verify we can access properties without causing loops
-        expect(value).toBeDefined()
-        expect(context).toBeDefined()
-        expect(context.modelName).toBe('New model')
-        
-        // Fail if we get too many callbacks (indicates infinite loop)
-        if (callbackCount > maxExpectedCallbacks) {
-          subscription.unsubscribe()
-          throw new Error(
-            `Infinite loop detected: subscription fired ${callbackCount} times. ` +
-            `History: ${callbackHistory.map(h => `${h.value}@${h.timestamp}`).join(', ')}`
-          )
-        }
-      })
-      
-      // Wait for model to stabilize, including the property pass after its write
-      await waitForModelSettled(newModel)
 
-      // Wait a bit more to ensure no additional callbacks
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      
-      // Unsubscribe
-      subscription.unsubscribe()
-      
-      // Verify we didn't get an excessive number of callbacks
-      expect(callbackCount).toBeLessThanOrEqual(maxExpectedCallbacks)
-      
-      // Verify the model eventually reached idle state
-      const finalSnapshot = newModel.getService().getSnapshot()
-      expect(finalSnapshot.value).toBe('idle')
-    })
+      const newModel = await create(schemaName)
 
-    it('should not cause infinite loop when accessing model properties in subscription callback', async () => {
-      const schemaName = 'Test Schema Subscription No Loop 4'
-      const testSchema = createTestSchema(schemaName)
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const newModel = Model.create('New model', schemaName, {
-        properties: {
-          title: { dataType: 'Text' },
-        },
-        waitForReady: false,
-      }) as Model
-      
-      // Track subscription callbacks
-      let callbackCount = 0
+      // Two subscribers, as React hooks are. One reads the model through its getters, which is what
+      // could start a loop.
+      const calls = { getters: 0, snapshot: 0 }
       const maxExpectedCallbacks = 15
-      
-      const subscription = newModel.getService().subscribe((snapshot) => {
-        callbackCount++
-        
-        // Access model properties through the Proxy (this could trigger getters)
-        // This is the pattern that might cause infinite loops
-        const modelName = newModel.modelName
-        const modelSchemaName = newModel.schemaName
-        const properties = newModel.properties
-        
-        // Verify properties are accessible
-        expect(modelName).toBe('New model')
-        expect(modelSchemaName).toBe(schemaName)
-        expect(properties).toBeDefined()
-        
-        // Fail if we get too many callbacks (indicates infinite loop)
-        if (callbackCount > maxExpectedCallbacks) {
-          subscription.unsubscribe()
-          throw new Error(
-            `Infinite loop detected when accessing model properties: subscription fired ${callbackCount} times`
-          )
-        }
-      })
-      
-      // Wait for model to stabilize, including the property pass after its write
-      await waitForModelSettled(newModel)
-      
-      // Wait a bit more to ensure no additional callbacks
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      
-      // Unsubscribe
-      subscription.unsubscribe()
-      
-      // Verify we didn't get an excessive number of callbacks
-      expect(callbackCount).toBeLessThanOrEqual(maxExpectedCallbacks)
-    })
+      const seen: unknown[] = []
+      let lastCallAt = performance.now()
+      const subscriptions = [
+        newModel.getService().subscribe(() => {
+          lastCallAt = performance.now()
+          if (++calls.getters > maxExpectedCallbacks) subscriptions[0]!.unsubscribe()
+          seen.push([newModel.modelName, newModel.schemaName, Array.isArray(newModel.properties)])
+        }),
+        newModel.getService().subscribe((snapshot) => {
+          if (++calls.snapshot > maxExpectedCallbacks) subscriptions[1]!.unsubscribe()
+          seen.push([snapshot.context.modelName, snapshot.context.schemaName, true])
+        }),
+      ]
+      try {
+        // Including the property pass after its write
+        await waitForModelSettled(newModel)
+        // A loop through the database comes round within SQLocal's 180 ms debounce, so the calls have
+        // stopped after 250 ms without one. A loop never gets there and runs into the maximum.
+        await waitUntilOrThrow(
+          () => performance.now() - lastCallAt >= 250 || calls.getters > maxExpectedCallbacks,
+          'the model to stop calling its subscribers',
+        )
+      } finally {
+        for (const subscription of subscriptions) subscription.unsubscribe()
+      }
 
-    it('should not cause infinite loop when multiple subscriptions are active', async () => {
-      const schemaName = 'Test Schema Subscription No Loop 6'
-      const testSchema = createTestSchema(schemaName)
-
-      await importJsonSchema({ contents: JSON.stringify(testSchema) }, testSchema.version)
-      
-      const newModel = Model.create('New model', schemaName, {
-        properties: {
-          title: { dataType: 'Text' },
-        },
-        waitForReady: false,
-      }) as Model
-      
-      // Create multiple subscriptions (simulating React hooks)
-      let callbackCount1 = 0
-      let callbackCount2 = 0
-      const maxExpectedCallbacks = 15
-      
-      const subscription1 = newModel.getService().subscribe((snapshot) => {
-        callbackCount1++
-        const value = snapshot.value
-        const context = snapshot.context
-        
-        if (callbackCount1 > maxExpectedCallbacks) {
-          subscription1.unsubscribe()
-          throw new Error(`Subscription 1 infinite loop: ${callbackCount1} callbacks`)
-        }
-      })
-      
-      const subscription2 = newModel.getService().subscribe((snapshot) => {
-        callbackCount2++
-        const value = snapshot.value
-        const context = snapshot.context
-        
-        if (callbackCount2 > maxExpectedCallbacks) {
-          subscription2.unsubscribe()
-          throw new Error(`Subscription 2 infinite loop: ${callbackCount2} callbacks`)
-        }
-      })
-      
-      // Wait for model to stabilize, including the property pass after its write
-      await waitForModelSettled(newModel)
-      
-      // Wait a bit more to ensure no additional callbacks
-      await new Promise(resolve => setTimeout(resolve, 1000))
-      
-      // Unsubscribe
-      subscription1.unsubscribe()
-      subscription2.unsubscribe()
-      
-      // Verify we didn't get an excessive number of callbacks
-      expect(callbackCount1).toBeLessThanOrEqual(maxExpectedCallbacks)
-      expect(callbackCount2).toBeLessThanOrEqual(maxExpectedCallbacks)
+      expect(calls.getters).toBeGreaterThan(0)
+      expect(calls.getters).toBeLessThanOrEqual(maxExpectedCallbacks)
+      expect(calls.snapshot).toBeLessThanOrEqual(maxExpectedCallbacks)
+      expect(new Set(seen.map((s) => JSON.stringify(s)))).toEqual(new Set([JSON.stringify(['New model', schemaName, true])]))
+      expect(newModel.getService().getSnapshot().value).toBe('idle')
     })
   })
 

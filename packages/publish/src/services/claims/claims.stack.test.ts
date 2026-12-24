@@ -32,8 +32,9 @@ const SEED_SCHEMA_UID = seedSchemaUid(SEED_SCHEMA_DEF) as `0x${string}`
 
 type Wallet_ = ReturnType<typeof fromEthersWallet>
 let stack: AaStack & { forkMisses: string[] }
+// No response caching: ethers reuses a nonce it read in the last 250 ms, and the next send comes sooner.
 const eoaWallet = (label: string): Wallet_ =>
-  fromEthersWallet(new Wallet(keyFor(label), new JsonRpcProvider(stack.rpcUrl, optimismSepolia.id, { staticNetwork: true })))
+  fromEthersWallet(new Wallet(keyFor(label), new JsonRpcProvider(stack.rpcUrl, optimismSepolia.id, { staticNetwork: true, cacheTimeout: -1 })))
 
 const ATTESTATION_ABI = parseAbi([
   'function getAttestation(bytes32 uid) view returns ((bytes32 uid, bytes32 schema, uint64 time, uint64 expirationTime, uint64 revocationTime, bytes32 refUID, address recipient, address attester, bool revocable, bytes data))',
@@ -66,7 +67,7 @@ const uids = {} as Record<'standIn' | 'identity' | 'ownerIdentity' | 'standIn2',
 
 beforeAll(async () => {
   setSystemTime(new Date('2026-12-05T00:00:00Z'))
-  stack = await startAaStack()
+  stack = await startAaStack({ bundler: false })
   initPublish({ chain: optimismSepolia, rpcUrl: stack.rpcUrl, uploadApiBaseUrl: 'http://127.0.0.1:9' })
   client = makeClient(stack.rpcUrl)
   const rpc = (method: string, params: unknown[]) =>
