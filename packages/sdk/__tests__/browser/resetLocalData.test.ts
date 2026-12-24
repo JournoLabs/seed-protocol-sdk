@@ -99,6 +99,28 @@ describe('client.resetLocalData()', () => {
     expect(await opfsDir()).toBeUndefined()
   }, 60_000)
 
+  it('after a failed init with another folder, deletes that folder and not the previous one', async () => {
+    const otherDir = `${filesDir}-other`
+    const root = await navigator.storage.getDirectory()
+    vi.spyOn(BaseDb, 'prepareDb').mockRejectedValueOnce(new Error('init step failed (test)'))
+    await expect(client.init(options)).rejects.toThrow('init step failed (test)')
+    await root.getDirectoryHandle(filesDir.slice(1), { create: true })
+    await root.getDirectoryHandle(otherDir.slice(1), { create: true })
+    // Fails before its first step records the folder, on the same client: no stop in between.
+    vi.spyOn(BaseArweaveClient, 'setHost').mockImplementationOnce(() => {
+      throw new Error('first step failed (test)')
+    })
+    await expect(
+      client.init({ ...options, config: { ...options.config, filesDir: otherDir } }),
+    ).rejects.toThrow('first step failed (test)')
+
+    const result = await client.resetLocalData()
+
+    expect(result.deleted).toEqual([otherDir])
+    expect(await opfsDir()).toBeDefined()
+    await client.init(options)
+  }, 60_000)
+
   it("reports a file a tab that doesn't close keeps open, and deletes the rest", async () => {
     const notePath = await initWithData()
     await client.stop()

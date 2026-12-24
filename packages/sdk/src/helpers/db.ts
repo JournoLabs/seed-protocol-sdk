@@ -1,6 +1,6 @@
 import { whenDbReady } from '@/client/readiness'
+import { readStoredAddresses } from '@/client/storedAddresses'
 import {
-  appState,
   models as modelsTable,
   NewModelRecord,
   NewPropertyRecord,
@@ -27,7 +27,7 @@ import {
   resolveModelRecordByNameOrType,
   type ModelScope,
 } from '@/db/read/resolveModelRecord'
-import { normalizeAddressConfig, type NormalizedAddressConfig } from '@/helpers/addresses'
+import type { NormalizedAddressConfig } from '@/helpers/addresses'
 import { normalizePropertyRecordSchema } from '@/helpers/property'
 import { propertyDefinitionFromRow } from '@/helpers/propertyDefinition'
 import {
@@ -510,33 +510,12 @@ export const savePropertyToDb = async (
   logger(`Saved property ${property.modelName}:${property.name}`)
 }
 
-function parseAddressConfig(value: string | null): NormalizedAddressConfig | null {
-  if (!value) return null
-  try {
-    const parsed = JSON.parse(value)
-    if (Array.isArray(parsed)) {
-      return normalizeAddressConfig(parsed)
-    }
-    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.owned)) {
-      return normalizeAddressConfig({
-        owned: parsed.owned,
-        watched: Array.isArray(parsed.watched) ? parsed.watched : [],
-      })
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
 export const getOwnedAddressesFromDb = async (): Promise<string[]> => {
-  const config = await getAddressConfigFromDb()
-  return config?.owned ?? []
+  return (await getAddressConfigFromDb()).owned
 }
 
 export const getWatchedAddressesFromDb = async (): Promise<string[]> => {
-  const config = await getAddressConfigFromDb()
-  return config?.watched ?? []
+  return (await getAddressConfigFromDb()).watched
 }
 
 /**
@@ -556,28 +535,14 @@ export const getAddressesForItemsFilter = async (
  * Returns owned + watched addresses. Use for EAS sync and file download.
  */
 export const getAllAddressesFromDb = async (): Promise<string[]> => {
-  const config = await getAddressConfigFromDb()
-  if (!config) return []
-  return [...config.owned, ...config.watched]
+  const { owned, watched } = await getAddressConfigFromDb()
+  return [...owned, ...watched]
 }
 
-async function getAddressConfigFromDb(): Promise<NormalizedAddressConfig | null> {
+async function getAddressConfigFromDb(): Promise<NormalizedAddressConfig> {
   // Before init opens the database (or with no init) there are no stored addresses to read
   const appDb = await whenDbReady()
-  if (!appDb) return null
-
-  const appStatesRecords = await appDb
-    .select()
-    .from(appState)
-    .where(eq(appState.key, 'addresses'))
-    .limit(1)
-
-  if (!appStatesRecords || appStatesRecords.length === 0) {
-    return null
-  }
-
-  const addressArrayString = appStatesRecords[0].value
-  return parseAddressConfig(addressArrayString)
+  return appDb ? readStoredAddresses(appDb) : { owned: [], watched: [] }
 }
 
 /**

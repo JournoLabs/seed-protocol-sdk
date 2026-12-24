@@ -9,14 +9,10 @@ import { isEqual } from 'lodash-es'
 import debug                      from 'debug'
 import { createActor, waitFor }   from 'xstate'
 import { clientManagerMachine }   from '@/client/clientManagerMachine'
-// import { BaseDb }                 from '@/db/Db/BaseDb'
-// import { appState }               from '@/seedSchema'
-// import { eq }                     from 'drizzle-orm'
 import { ClientNotInitializedError, ResetLocalDataBrowserOnlyError } from '@/client/errors'
-import { ClientManagerEvents, INIT_TIMEOUT_MS } from '@/client/constants'
+import { ClientManagerEvents, INIT_TIMEOUT_MS, SET_ADDRESSES_TIMEOUT_MS } from '@/client/constants'
 import { createCoalescedAsync } from '@/client/coalesceInit'
 import { BaseDb }           from '@/db/Db/BaseDb'
-import { inDefinitionsTransaction, insertModelStubs } from '@/db/write/definitions'
 import {
   getOwnedAddressesFromDb,
   getWatchedAddressesFromDb,
@@ -24,6 +20,7 @@ import {
 import type { SyncFromEasOptions } from '@/events/item/syncDbWithEas'
 import {
   easSyncActor,
+  requestEasSyncFromAddressChange,
   sendEasSyncClientRequest,
   startEasSyncActor,
   stopEasSync,
@@ -34,7 +31,9 @@ import {
 } from '@/query/registerSeedQueryLocalSource'
 import { LOCAL_COPIES_REMOVED_EVENT } from '@/client/events'
 import { emitAcrossTabs } from '@/helpers/tabEvents'
-import { resetAddressesPersistedAnnouncement } from '@/client/addressesPersisted'
+import { announceAddressesPersisted, resetAddressesPersistedAnnouncement } from '@/client/addressesPersisted'
+import { writeStoredAddresses } from '@/client/storedAddresses'
+import { normalizeAddressConfig, normalizeAddressList, type NormalizedAddressConfig } from '@/helpers/addresses'
 import {
   findLocalOnchainCopiesForAddresses,
   hardDeleteLocalSeedsByLocalIds,
@@ -56,20 +55,10 @@ import { whenCanonicalizeModelTypesSettled } from '@/db/canonicalizeModelTypes'
 
 const logger               = debug('seedSdk:client')
 
-type ModelDefObj = {
-  name: string
-  type: string
-  properties: {
-    [key: string]: any
-  }
-}
-
 const createClientManager = () => {
   const actor = createActor(clientManagerMachine, {
     input: {
       isInitialized: false,
-      addressesSet: false,
-      isSaving: false,
       syncFromEasOnAddressChange: false,
     }
   })
@@ -220,48 +209,42 @@ const resetLocalData = async (options: ResetLocalDataOptions = {}): Promise<Rese
   })
 }
 
+/** Saves the addresses, then tells the context, EAS sync and the listeners about them. */
+const saveAddresses = async ({ owned, watched }: NormalizedAddressConfig): Promise<void> => {
+  const service = clientManager
+  const appDb = BaseDb.getAppDb()
+  if (!appDb) throw new Error('App DB not found')
+  await writeStoredAddresses(appDb, { owned, watched })
+  // Stopped during the write: the next init reads the addresses from the database.
+  if (service.getSnapshot().status === 'stopped') throw new ClientNotInitializedError()
+
+  service.send({
+    type: ClientManagerEvents.UPDATE_CONTEXT,
+    context: { ownedAddresses: owned, watchedAddresses: watched },
+  })
+  const all = normalizeAddressList([...owned, ...watched])
+  if (service.getSnapshot().context.syncFromEasOnAddressChange && all.length > 0) {
+    try {
+      requestEasSyncFromAddressChange(all)
+    } catch (error) {
+      logger('requesting an EAS sync after setAddresses failed:', error)
+    }
+  }
+  announceAddressesPersisted({ owned, watched })
+}
+
 const coalescedInit = createCoalescedAsync(async (options: any) => {
   // A stop still closing the database, or a reset deleting it: open it again only once that's done.
   if (stopping) await stopping
   if (resetting) await resetting
 
-  // If the actor is stopped (e.g., from a previous failed test), restart it
-  const snapshot = clientManager.getSnapshot()
-  const currentState = snapshot.value as string
-  const isStopped = snapshot.status === 'stopped'
-  
-  if (isStopped) {
-    // stop() (or a failed test) stopped it: start over with a new actor and a clean context.
+  if (clientManager.getSnapshot().status === 'stopped') {
+    // A stopped actor can't be started again.
     logger('Client manager was stopped, creating a new one')
     ;({ actor: clientManager, actorSubscription: subscription } = createClientManager())
     notifyServiceListeners()
   }
 
-  // Clear any stale context from previous failed initializations
-  // This ensures we start with a clean slate before the new init updates it
-  if (!isStopped && currentState !== 'uninitialized') {
-    logger(`Client manager is in state ${currentState}, clearing stale context before re-init...`)
-    clientManager.send({ 
-      type: 'updateContext', 
-      context: {
-        isInitialized: false,
-        addressesSet: false,
-        isSaving: false,
-        syncFromEasOnAddressChange: false,
-        endpoints: undefined,
-        addresses: undefined,
-        ownedAddresses: undefined,
-        watchedAddresses: undefined,
-        models: undefined,
-        arweaveDomain: undefined,
-        filesDir: undefined,
-        dbConfig: undefined,
-        initError: undefined,
-        saveError: undefined,
-      }
-    })
-  }
-  
   setEntityUnloadGraceMs(options?.config?.entityCache?.unloadGraceMs)
 
   // The root-level init handler moves to PLATFORM_CLASSES_INIT (stopping any running step) as
@@ -288,12 +271,10 @@ const coalescedInit = createCoalescedAsync(async (options: any) => {
   return isClientReadySnapshot(snapshot) && !snapshot.context.initError
 })
 
-// Singleton instance - created once at module load time
-// ES modules cache exports, ensuring all imports get the same instance
-const clientInstance = {
+/** The one client in this page or process. */
+export const client = {
   isInitialized: () => isClientReadySnapshot(clientManager.getSnapshot()),
   getService: () => {
-    // ensureInitialized();
     return clientManager;
   },
   /**
@@ -326,14 +307,24 @@ const clientInstance = {
       throw error
     }
   },
+  /**
+   * Replaces the owned and watched addresses. Resolves once they are saved, and rejects when this
+   * call's write fails or takes longer than 10 s. A write that lands after that still takes effect.
+   */
   setAddresses: async (addresses: AddressConfiguration) => {
     ensureInitialized();
     logger('setAddresses', addresses);
-    clientManager.send({ type: 'setAddresses', addresses });
-    await waitFor(clientManager, (snapshot) => !snapshot.context.isSaving, { timeout: 10000 });
-    const saveError = clientManager.getSnapshot().context.saveError
-    if (saveError) {
-      throw saveError instanceof Error ? saveError : new Error(String(saveError))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`client.setAddresses timed out after ${SET_ADDRESSES_TIMEOUT_MS}ms`)),
+        SET_ADDRESSES_TIMEOUT_MS,
+      )
+    })
+    try {
+      await Promise.race([saveAddresses(normalizeAddressConfig(addresses)), timedOut])
+    } finally {
+      clearTimeout(timer)
     }
     logger('setAddresses success', addresses);
   },
@@ -412,12 +403,6 @@ const clientInstance = {
       throw new Error(snap.context.lastFinishedError ?? 'EAS sync failed');
     }
   },
-  addModel: async (modelDef: ModelDefObj) => {
-    if (!BaseDb.getAppDb()) throw new Error('Database not found');
-    await inDefinitionsTransaction((tx) => insertModelStubs(tx, [modelDef.name]));
-    // Global service removed - model registration is now handled by ClientManager
-    // Models are added to DB during the ADD_MODELS_TO_DB state
-  },
   /**
    * Calls `callback` once the client is initialised, or on the next microtask if it already
    * is. On a stopped client it waits for the next `init`. Returns a function that cancels the
@@ -473,10 +458,4 @@ const clientInstance = {
   },
 }
 
-// Export the singleton instance
-// This ensures all imports across different files get the same instance
-export const ClientManager = clientInstance
-
-export const getClient = () => {
-  return clientInstance
-}
+export const getClient = () => client

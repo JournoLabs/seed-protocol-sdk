@@ -100,14 +100,6 @@ export function publisherInAddressListSql(
   return inArray(sql<string>`lower(${column})`, normalized) as SQL
 }
 
-/**
- * @deprecated Matches `seeds.publisher` only. Use {@link ownedSeedsSql}, which agrees
- * with {@link isSeedRowOwned} (empty owned → local unsealed drafts; attester fallback).
- */
-export function ownedPublisherSql(ownedAddresses: readonly string[]): SQL {
-  return publisherInAddressListSql(seeds.publisher, ownedAddresses)
-}
-
 /** SQL form of {@link isPlaceholderUid}: null, `''`, `'NULL'`, or zero bytes32 (trimmed, any case). */
 export function placeholderUidSql(column: AnySQLiteColumn): SQL {
   return or(

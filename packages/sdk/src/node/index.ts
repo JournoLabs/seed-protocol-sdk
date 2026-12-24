@@ -53,11 +53,6 @@ export * from '../imports'
 // Event bus
 export { eventEmitter } from '../eventBus'
 
-// Types
-// Note: PublishUpload type is available from '../db/read/getPublishUploads'
-// Type-only exports cause issues with Rollup's parser. Import directly if needed:
-// import type { PublishUpload } from '@seedprotocol/sdk/db/read/getPublishUploads'
-
 // Client
 export { client } from '../client'
 
