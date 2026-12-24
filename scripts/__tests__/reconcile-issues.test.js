@@ -10,6 +10,10 @@ describe('parseRefs', () => {
   it('separates finishing references from the rest', () => {
     assert.deepEqual(parseRefs('feat: x\n\nRefs #3, #4\nCompletes #5\nFixes #6'), { refs: [3, 4, 5, 6], completes: [5, 6] })
   })
+
+  it('skips the number of a Release workflow run', () => {
+    assert.deepEqual(parseRefs('fix: x\n\nCI failed Release #162, as in Release\n#125.\n\nRefs #93').refs, [93])
+  })
 })
 
 describe('planChanges', () => {
@@ -71,6 +75,20 @@ describe('planChanges', () => {
       1: ev({ onLocalMain: true, onOrigin: true, completedOnOrigin: true, releasedIn: '0.8.3' }),
     })
     assert.deepEqual(reports, [])
+  })
+
+  it('leaves a closed issue alone when its commits are released, though none completes it', () => {
+    const { changes, reports } = plan([issue(1, 'Done', { state: 'CLOSED', release: '0.8.3' })], {
+      1: ev({ onLocalMain: true, onOrigin: true, releasedIn: '0.8.3' }),
+    })
+    assert.deepEqual({ changes, reports }, { changes: [], reports: [] })
+  })
+
+  it('reports a closed, released issue that an unmerged branch still references', () => {
+    const { reports } = plan([issue(1, 'Done', { state: 'CLOSED', release: '0.8.3' })], {
+      1: ev({ onBranch: true, onLocalMain: true, onOrigin: true, releasedIn: '0.8.3' }),
+    })
+    assert.match(reports[0], /#1 is closed/)
   })
 
   it('reports an issue with commits that is not on the board', () => {
