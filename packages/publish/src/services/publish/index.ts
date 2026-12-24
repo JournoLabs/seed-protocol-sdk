@@ -41,13 +41,6 @@ function attestationUsesDirectEas(context: Partial<PublishMachineContext>): bool
   return getPublishConfig().useDirectEas
 }
 
-function attestationUsesMultiPublish(context: Partial<PublishMachineContext>): boolean {
-  const s = context.attestationStrategy
-  if (s === 'multiPublish') return true
-  if (s === 'directEas') return false
-  return !getPublishConfig().useDirectEas
-}
-
 /** Says why a giveUp left the run waiting. Runs before `giveUpFrom` is cleared. */
 function warnGiveUpWaits({ context, event }: { context: Partial<PublishMachineContext>; event: unknown }): void {
   const { attemptId } = (event as { output: GiveUpCheck }).output
@@ -231,7 +224,13 @@ export const publishMachine = setup({
         },
         skipArweave: [
           {
-            guard: ({ context }) => attestationUsesDirectEas(context),
+            // The event's strategy: the context gets it only from the branch taken here.
+            guard: ({ context, event }) =>
+              attestationUsesDirectEas({
+                attestationStrategy:
+                  (event as { attestationStrategy?: PublishMachineContext['attestationStrategy'] })
+                    .attestationStrategy ?? context.attestationStrategy,
+              }),
             target: 'creatingAttestationsDirectToEas',
             actions: assign({
               arweaveTransactions: () => [],
@@ -242,7 +241,6 @@ export const publishMachine = setup({
             }),
           },
           {
-            guard: ({ context }) => attestationUsesMultiPublish(context),
             target: 'creatingAttestations',
             actions: assign({
               arweaveTransactions: () => [],
@@ -325,7 +323,6 @@ export const publishMachine = setup({
             }),
           },
           {
-            guard: ({ context }) => attestationUsesMultiPublish(context),
             target: 'creatingAttestations',
             actions: assign({
               completionPercentage: 100,
@@ -394,7 +391,6 @@ export const publishMachine = setup({
             }),
           },
           {
-            guard: ({ context }) => attestationUsesMultiPublish(context),
             target: 'creatingAttestations',
             actions: assign({
               completionPercentage: 100,

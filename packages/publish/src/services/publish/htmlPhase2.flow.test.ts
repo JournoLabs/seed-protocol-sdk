@@ -64,3 +64,35 @@ describe('Html phase 2, direct EAS', () => {
     ])
   })
 })
+
+describe('nothing to upload', () => {
+  // `checking` decides the route per wallet; `useDirectEas` is only the fallback for old snapshots.
+  test.each([
+    ['directEas', false, 'creatingAttestationsDirectToEas'],
+    ['multiPublish', true, 'creatingAttestations'],
+  ] as const)('%s from checking is taken with useDirectEas: %p', async (attestationStrategy, useDirectEas, expected) => {
+    setConfigRef({ uploadApiBaseUrl: 'http://127.0.0.1:9', useDirectEas } as never)
+    const fromChecking = createMachine(
+      {
+        ...(publishMachine.config as object),
+        initial: 'checking',
+        context: { item: { seedLocalId: 'post-3' } },
+      } as never,
+      publishMachine.implementations as never,
+    )
+    const pending = fromPromise(() => new Promise(() => {})) as never
+    const machine = fromChecking.provide({
+      actors: {
+        checking: fromCallback(({ sendBack }: any) => {
+          sendBack({ type: 'skipArweave', attestationStrategy })
+        }) as never,
+        createAttestations: pending,
+        createAttestationsDirectToEas: pending,
+      },
+    })
+    const actor = createActor(machine).start()
+    const value = actor.getSnapshot().value
+    actor.stop()
+    expect(value).toBe(expected as never)
+  })
+})
