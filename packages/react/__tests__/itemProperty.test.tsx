@@ -1467,10 +1467,11 @@ describe('React ItemProperty Hooks Integration Tests', () => {
     })
   })
 
-  // A loaded ItemProperty watches its row in the properties table. These change Article, which no
-  // other test here uses. They read the ItemProperty itself: useItemProperty doesn't re-render an idle
-  // property whose definition changed.
+  // A loaded ItemProperty watches its row in the properties table. These change Article, not
+  // the Post most tests here use, and check both the ItemProperty and a component showing it.
   describe('ModelProperty-to-ItemProperty schema sync', () => {
+    const PropertyView = definitionProbes.useItemProperty
+    const shownDataType = () => screen.getByTestId('definition-datatype').textContent
     let article: Item<any> | undefined
     // Each test sets only the property it changes to Number: a later one couldn't store text in it
     const createArticle = async (values: { headline: string } | { body: string }) => {
@@ -1489,7 +1490,17 @@ describe('React ItemProperty Hooks Integration Tests', () => {
 
     it('ItemProperty dataType updates when properties table changes (direct DB update)', async () => {
       await createArticle({ headline: 'Headline' })
-      await waitFor(() => expect(itemDataType('headline')).toBe('Text'), { timeout: WAIT_TIMEOUT_MS })
+      render(
+        <PropertyView seedLocalId={article!.seedLocalId} propertyName="headline" renders={[]} />,
+        { container, wrapper: SeedProviderWrapper },
+      )
+      await waitFor(
+        () => {
+          expect(itemDataType('headline')).toBe('Text')
+          expect(shownDataType()).toBe('Text')
+        },
+        { timeout: WAIT_TIMEOUT_MS },
+      )
 
       // Twice: the property keeps following its row
       for (const dataType of ['Number', 'Boolean']) {
@@ -1497,20 +1508,30 @@ describe('React ItemProperty Hooks Integration Tests', () => {
           .update(propertiesTable)
           .set({ dataType })
           .where(eq(propertiesTable.schemaFileId, 'headline-prop-items-id'))
-        await waitFor(() => expect(itemDataType('headline')).toBe(dataType), { timeout: WAIT_TIMEOUT_MS })
+        await waitFor(
+          () => {
+            expect(itemDataType('headline')).toBe(dataType)
+            expect(shownDataType()).toBe(dataType)
+          },
+          { timeout: WAIT_TIMEOUT_MS },
+        )
       }
     })
 
     it('ItemProperty dataType updates when ModelProperty is edited via UI (full flow)', async () => {
       await createArticle({ body: 'Body' })
       render(
-        <ModelPropertyEditorTest schemaId="Test Schema Items" modelName="Article" propertyName="body" />,
+        <>
+          <ModelPropertyEditorTest schemaId="Test Schema Items" modelName="Article" propertyName="body" />
+          <PropertyView seedLocalId={article!.seedLocalId} propertyName="body" renders={[]} />
+        </>,
         { container, wrapper: SeedProviderWrapper },
       )
       await waitFor(
         () => {
           expect(screen.getByTestId('model-property-datatype').textContent).toBe('Text')
           expect(itemDataType('body')).toBe('Text')
+          expect(shownDataType()).toBe('Text')
         },
         { timeout: WAIT_TIMEOUT_MS },
       )
@@ -1521,6 +1542,7 @@ describe('React ItemProperty Hooks Integration Tests', () => {
         () => {
           expect(screen.getByTestId('model-property-datatype').textContent).toBe('Number')
           expect(itemDataType('body')).toBe('Number')
+          expect(shownDataType()).toBe('Number')
         },
         { timeout: WAIT_TIMEOUT_MS },
       )
