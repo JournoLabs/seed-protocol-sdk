@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react'
 import {
   useItemProperty,
   useItemProperties,
+  useDebouncedItemProperty,
   useCreateItemProperty,
   useDestroyItemProperty,
   SeedProvider,
@@ -353,6 +354,38 @@ function ItemPropertiesListTest({
       <div data-testid="properties-count">{properties?.length || 0}</div>
     </div>
   )
+}
+
+// Shows a property's dataType from its definition and records every render, one component per hook
+type DefinitionProbeProps = { seedLocalId: string; propertyName: string; renders: unknown[] }
+
+function DefinitionView({ property, renders }: { property: IItemProperty | undefined; renders: unknown[] }) {
+  const dataType = property?.propertyDef?.dataType
+  renders.push(dataType)
+  return <div data-testid="definition-datatype">{String(dataType)}</div>
+}
+
+const definitionProbes = {
+  useItemProperty: ({ seedLocalId, propertyName, renders }: DefinitionProbeProps) => {
+    const { property } = useItemProperty({ seedLocalId, propertyName })
+    return <DefinitionView property={property} renders={renders} />
+  },
+  useDebouncedItemProperty: ({ seedLocalId, propertyName, renders }: DefinitionProbeProps) => {
+    const { property } = useDebouncedItemProperty({ seedLocalId, propertyName })
+    return <DefinitionView property={property} renders={renders} />
+  },
+  useItemProperties: ({ seedLocalId, propertyName, renders }: DefinitionProbeProps) => {
+    const { properties } = useItemProperties({ seedLocalId })
+    // Memoized on the list, as an app filtering or sorting it does
+    const property = React.useMemo(
+      () => properties.find((p) => p.propertyName === propertyName),
+      [properties, propertyName],
+    )
+    const dataTypes = React.useMemo(() => properties.map((p) => p.propertyDef?.dataType), [properties])
+    const index = property ? properties.indexOf(property) : -1
+    renders.push(dataTypes[index])
+    return <div data-testid="definition-datatype">{String(dataTypes[index])}</div>
+  },
 }
 
 // Test component for useCreateItemProperty (API only - no valid item)
@@ -1366,6 +1399,52 @@ describe('React ItemProperty Hooks Integration Tests', () => {
         },
         { timeout: WAIT_TIMEOUT_MS }
       )
+    })
+  })
+
+  describe('an idle property whose definition changes', () => {
+    const setHeadlineDataType = (dataType: string) =>
+      BaseDb.getAppDb()!
+        .update(propertiesTable)
+        .set({ dataType })
+        .where(eq(propertiesTable.schemaFileId, 'headline-prop-items-id'))
+
+    afterEach(async () => {
+      await setHeadlineDataType('Text')
+    })
+
+    it.each(Object.entries(definitionProbes))('%s re-renders for each change, not for an equal definition', async (_, Probe) => {
+      const article = await Item.create({ modelName: 'Article', schemaName: 'Test Schema Items', headline: 'Headline' })
+      try {
+        await waitForItemIdle(article)
+        const renders: unknown[] = []
+        render(
+          <Probe seedLocalId={article.seedLocalId} propertyName="headline" renders={renders} />,
+          { container, wrapper: SeedProviderWrapper },
+        )
+        const shown = () => within(container).getByTestId('definition-datatype').textContent
+        await waitFor(() => expect(shown()).toBe('Text'), { timeout: WAIT_TIMEOUT_MS })
+
+        // More than once: the first idle snapshot after the hook subscribes always re-rendered
+        for (const dataType of ['Number', 'Boolean']) {
+          await setHeadlineDataType(dataType)
+          await waitFor(() => expect(shown()).toBe(dataType), { timeout: WAIT_TIMEOUT_MS })
+        }
+
+        // The live query sends every row it reads as a new object
+        const headline = article.properties.find((p) => p.propertyName === 'headline')!
+        const rendersBefore = renders.length
+        for (let i = 0; i < 3; i++) {
+          headline.getService().send({
+            type: 'updateContext',
+            propertyRecordSchema: structuredClone(headline.propertyDef),
+          } as never)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        expect(renders.length).toBe(rendersBefore)
+      } finally {
+        article.unload()
+      }
     })
   })
 

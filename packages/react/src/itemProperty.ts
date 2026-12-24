@@ -11,12 +11,15 @@ import { metadata } from '@seedprotocol/sdk'
 import { seeds } from '@seedprotocol/sdk'
 import { and, eq, isNotNull } from 'drizzle-orm'
 import { pickLatestMetadataRowPerProperty } from '@seedprotocol/sdk'
-import { debounce, startCase } from 'lodash-es'
+import { debounce, isEqual, startCase } from 'lodash-es'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 const logger = debug('seedSdk:react:property')
 const propertiesLogger = debug('seedSdk:react:itemProperties')
 
+
+/** By value: the SDK's live query sends an unchanged definition as a new object. */
+const isSameDefinition = (a: unknown, b: unknown): boolean => Object.is(a, b) || isEqual(a, b)
 
 type UseItemPropertyReturn = {
   property: IItemProperty | undefined
@@ -172,6 +175,7 @@ export function useItemProperty(
     let lastPropertyValue: unknown = initialContext?.propertyValue
     let lastConflict: unknown = initialContext?.conflict
     let lastMissingFile: unknown = initialContext?.missingFile
+    let lastDefinition: unknown = initialContext?.propertyRecordSchema
     let wasIdle = false
     let lastVersionAt = 0
     let trailing: ReturnType<typeof setTimeout> | undefined
@@ -192,6 +196,7 @@ export function useItemProperty(
         lastPropertyValue = ctx.propertyValue
         lastConflict = ctx.conflict
         lastMissingFile = ctx.missingFile
+        lastDefinition = ctx.propertyRecordSchema
         wasIdle = snapshot.value === 'idle' && ctx._status === 'ready'
         lastVersionAt = Date.now()
         clearTimeout(trailing)
@@ -202,9 +207,11 @@ export function useItemProperty(
       // Loaded and idle (not hydrating again)
       const isIdle = snapshot.value === 'idle' && ctx._status === 'ready'
       if (isIdle) {
-        // Idle snapshots repeat often; re-render only on arriving there.
-        if (!wasIdle) {
+        // Idle snapshots repeat often; re-render only on arriving there, or when the definition
+        // changed (its row was edited).
+        if (!wasIdle || !isSameDefinition(ctx.propertyRecordSchema, lastDefinition)) {
           wasIdle = true
+          lastDefinition = ctx.propertyRecordSchema
           clearTimeout(trailing)
           trailing = undefined
           bump()
@@ -378,6 +385,31 @@ function useHeldItemProperties(properties: readonly IItemProperty[]): void {
   }, [properties])
 }
 
+/**
+ * The same properties in a new array whenever one's definition changes (its row was edited), so the
+ * component and anything memoized on the list re-render. The instances stay the same.
+ */
+function useListWithCurrentDefinitions(properties: IItemProperty[]): IItemProperty[] {
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const subscriptions = properties.map((property) => {
+      const service = property.getService()
+      let last: unknown = (service.getSnapshot() as any)?.context?.propertyRecordSchema
+      return service.subscribe((snapshot: any) => {
+        const definition = snapshot?.context?.propertyRecordSchema
+        if (isSameDefinition(definition, last)) return
+        last = definition
+        setVersion((prev) => prev + 1)
+      })
+    })
+    return () => {
+      for (const subscription of subscriptions) subscription.unsubscribe()
+    }
+  }, [properties])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- version is what makes the array new
+  return useMemo(() => [...properties], [properties, version])
+}
+
 /** Fetches item properties list for useQuery (shared with useItemProperties). */
 async function fetchItemPropertiesList(
   seedLocalId: string | undefined,
@@ -495,7 +527,8 @@ async function fetchItemPropertiesList(
  * 3. With itemId: useItemProperties(itemId)
  * 
  * Re-reads the item's metadata rows when the SDK's change feed reports a write to them, and
- * updates the returned ItemProperty instances when they change.
+ * updates the returned ItemProperty instances when they change. When a property's definition
+ * changes (its `dataType`, say), `properties` is a new array of the same instances.
  *
  * The list has one entry per model property, including ones the item has no value for yet
  * (their `value` is null), plus a read-only `createdAt` entry built from the item's creation
@@ -561,7 +594,7 @@ export function useItemProperties(
   )
 
   const {
-    data: properties = [],
+    data: loadedProperties = [],
     isLoading,
     error: queryError,
   } = useQuery({
@@ -575,7 +608,8 @@ export function useItemProperties(
     // sharing would keep the old array, and the hook wouldn't re-render.
     structuralSharing: false,
   })
-  useHeldItemProperties(properties)
+  useHeldItemProperties(loadedProperties)
+  const properties = useListWithCurrentDefinitions(loadedProperties)
 
   // Query metadata table directly and filter for latest records in JavaScript
   // Get db inside useMemo to avoid recreating query on each render
