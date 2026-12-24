@@ -151,14 +151,6 @@ export interface PublishConfig {
    */
   uploadApiBaseUrl?: string
   /**
-   * @deprecated Not read by publish. It uses `uploadApiBaseUrl` and `arweaveGraphqlUrl`: resolve
-   * them once at app bootstrap with
-   * `resolveSeedGatewayEndpoints(seedGatewayConfigFromSeedConfig(config))` and pass those instead.
-   */
-  gatewayTransport?: 'http-gateway' | 'hyper' | 'hybrid'
-  /** Operator Gateway Hyper key (z32) — informational; sidecar is configured separately. */
-  gatewayHyperKey?: string
-  /**
    * Optional origin for verifying uploads via `GET /api/upload/arweave/data/:id`.
    * Defaults to {@link uploadApiBaseUrl} (e.g. set `ARWEAVE_UPLOAD_API_BASE_URL` as `uploadApiBaseUrl`).
    */
@@ -180,8 +172,6 @@ export interface PublishConfig {
    * missing; accounts without the extension are skipped.
    */
   modularAccountModuleContract?: string
-  /** @deprecated Not read: `installSeedExecutor()` takes no install data. */
-  modularAccountModuleData?: string
   /**
    * Use the modular executor for multiPublish.
    * Default: false (uses the smart wallet executor).
@@ -211,13 +201,6 @@ export interface PublishConfig {
    * Called when optional wallet setup steps fail after connect (e.g. executor module install).
    */
   onWalletSetupWarning?: (error: unknown) => void
-  /**
-   * @deprecated Publish always uploads signed data items, to the upload API's bundler routes
-   * (`uploadApiBaseUrl`) or, with `payment.storage: 'user'`, to Turbo. `true` is accepted and
-   * ignored; `false` throws {@link PublishPaymentConfigError} from `initPublish`, since the L1
-   * upload path it selected has been removed.
-   */
-  useArweaveBundler?: boolean
   /**
    * Where Image, File, Html and Json bytes go. Default: Arweave, through the upload API's bundler or
    * Turbo (`payment.storage`). The ids it returns are what storage seeds attest.

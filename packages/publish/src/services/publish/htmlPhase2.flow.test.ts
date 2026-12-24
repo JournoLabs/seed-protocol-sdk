@@ -10,7 +10,6 @@ import { publishMachine } from './index'
  */
 describe('Html phase 2, direct EAS', () => {
   test('is uploaded and attested together with phase 1', async () => {
-    // No useArweaveBundler: data items are the only upload path.
     setConfigRef({ uploadApiBaseUrl: 'http://127.0.0.1:9' } as never)
     const calls: string[] = []
     let attestedWith: { publishUploads?: unknown[] } | undefined

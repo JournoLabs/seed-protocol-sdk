@@ -7,6 +7,7 @@ All notable changes to this project will be documented in this file.
 #### Breaking
 
 - **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.sponsorPaymaster` is set on any sender but the EIP-7702 one (`bundlerUrl`). Its deposit is read on EntryPoint v0.8, so on a ManagedAccount (v0.6) or the connected wallet the publish preflight, `getSponsorStatus` and `useSponsorStatus` read the wrong deposit.
+- **Breaking:** `PublishConfig` no longer has `gatewayTransport`, `gatewayHyperKey`, `modularAccountModuleData` or `useArweaveBundler`. Publish read none of them, except that `useArweaveBundler: false` threw. Delete them from the config: uploads go to `uploadApiBaseUrl`, or to Turbo with `payment.storage: 'user'`.
 
 #### Fixes
 
