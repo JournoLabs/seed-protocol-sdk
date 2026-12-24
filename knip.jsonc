@@ -101,6 +101,7 @@
         "src/index.ts",
         "src/thirdweb.ts",
         "src/**/*.test.{ts,tsx}",
+        "scripts/run-tests.js",
         "test-utils/*.bun.ts",
         "test-utils/aaStack/compileAcceptAllPaymaster.ts",
         "test-utils/aaStack/compileSeedDelegate.ts"

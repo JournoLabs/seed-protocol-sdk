@@ -5,16 +5,18 @@ with `bun run test`; see `vite.config.js` for the three projects (NodeJS, browse
 
 ## How the suite is set up
 
-- **Parallel workers.** `vite.config.js` runs 4 NodeJS workers and 3 workers per browser project.
-  Each browser worker gets its own Playwright browser context (separate OPFS and localStorage), and
+- **Parallel workers.** `vite.config.js` runs up to 8 NodeJS workers and up to 5 workers per browser
+  project. `testWorkers` (`scripts/test-workers.js`) lowers the counts on smaller machines: NodeJS
+  gets at most one worker per core, and each browser project one fewer than the core count, so CI's
+  4 vCPUs give 4 and 3. Each browser worker gets its own Playwright browser context (separate OPFS and localStorage), and
   each Node file runs in its own forked process with its own temp project dir, so files on different
   workers don't share storage. Files on the *same* browser worker still run one after another against
   shared OPFS.
 - **Browser teardown clears the database.** `teardownTestEnvironment` (`test-utils/client-init.ts`)
   runs `cleanupTestSchemaData({ items: true })` in the browser, not just the schema-file cleanup, so
   the next file on the worker starts without this file's schemas, models, properties and items.
-- **`TEST_WORKERS`** overrides the per-project worker count. `TEST_WORKERS=1 bun run test` restores
-  one-file-at-a-time runs, which is what you want when chasing an order-dependent failure.
+- **`TEST_WORKERS`** overrides the worker count of every vitest project and of the publish runner
+  below. `TEST_WORKERS=1 bun run test` restores one-file-at-a-time runs, which is what you want when chasing an order-dependent failure.
 - **`sequence.groupOrder`** is required: vitest refuses to run projects with different `maxWorkers`
   in the same group. NodeJS is group 0; both browser projects are group 1 and run concurrently. A new
   vitest project needs a `groupOrder` too.
@@ -32,6 +34,24 @@ with `bun run test`; see `vite.config.js` for the three projects (NodeJS, browse
   package dependencies under `packages/*/node_modules`, so a dependency that isn't hoisted also needs
   a root `devDependencies` entry (as `js-yaml` and `parse5` have). Vite logs "Failed to resolve
   dependency: …, present in client 'optimizeDeps.include'" for entries it can't resolve.
+
+### Publish's bun tests
+
+Most of `packages/publish`'s tests use `bun:test`. Bun's `mock.module` leaks across the files of one
+run, so `packages/publish/scripts/run-tests.js` (the package's `test` script) runs each group in its
+`TEST_GROUPS` as a separate `bun test` process, up to 6 at a time and at most one fewer than the
+core count. The `*.stack.test.ts` files start first because they take the longest. Every group runs
+even after one fails; the failed groups' full output is printed at the end, and the script exits 1.
+
+Add a new bun:test file to `TEST_GROUPS` in its own group. `scripts/check-tests-wired.js` fails when
+a file is in no group. To run one file:
+
+```bash
+cd packages/publish
+bun test src/helpers/arweave.test.ts
+```
+
+Groups compete for cores, so don't assert tight wall-clock bounds in these tests.
 
 ## Test defaults match production
 
@@ -128,6 +148,10 @@ changed:
 cd packages/publish
 SEED_AA_STACK_RECORD=1 SEED_LIVE_NETWORK_TESTS=1 bun test src/services/encryptionKey/encryptionKey.stack.test.ts
 ```
+
+The six stack files share the fixture, so record them one after another. With
+`SEED_AA_STACK_RECORD=1` the package's `test` script runs one group at a time whatever
+`TEST_WORKERS` says.
 
 After changing the pinned block, delete `opSepoliaFork.json` and record each file.
 
