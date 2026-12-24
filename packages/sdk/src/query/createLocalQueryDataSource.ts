@@ -327,6 +327,10 @@ async function listPublishedSeedRows(
  * Revocation follows the local `revoked_at` columns, not the stored `attestation_raw`: rows with
  * `revoked_at` set are left out (as the remote source leaves out revoked attestations) and returned
  * attestations carry `revoked`/`revocationTime` from those columns.
+ *
+ * A local delete (`_markedForDeletion`) hides a seed from the listings only. `getSeedByUid` and
+ * `getSeedsByUids` return it, as `Item.find` does: the published record still stands, and seeds
+ * that relate to it still expand.
  */
 export function createLocalQueryDataSource(): QueryDataSource {
   return {
