@@ -26,8 +26,9 @@ const keyFor = (label: string) => keccak256(toHex(`seed pair halves ${label}`))
 
 type Wallet_ = ReturnType<typeof fromEthersWallet>
 let stack: AaStack & { forkMisses: string[] }
+// No response caching: ethers reuses a nonce it read in the last 250 ms, and the next send comes sooner.
 const eoaWallet = (label: string): Wallet_ =>
-  fromEthersWallet(new Wallet(keyFor(label), new JsonRpcProvider(stack.rpcUrl, optimismSepolia.id, { staticNetwork: true })))
+  fromEthersWallet(new Wallet(keyFor(label), new JsonRpcProvider(stack.rpcUrl, optimismSepolia.id, { staticNetwork: true, cacheTimeout: -1 })))
 
 const ATTESTATION_ABI = parseAbi([
   'function getAttestation(bytes32 uid) view returns ((bytes32 uid, bytes32 schema, uint64 time, uint64 expirationTime, uint64 revocationTime, bytes32 refUID, address recipient, address attester, bool revocable, bytes data))',

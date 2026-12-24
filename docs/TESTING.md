@@ -141,8 +141,16 @@ the tests need no network. Their keys and clock are fixed, because a new address
 state the fixture doesn't hold; replay reports such reads after the run. A test that attests also
 fixes block timestamps (`anvil_setBlockTimestampInterval`), since an attestation's uid, and so the
 EAS storage it writes, includes its block's time. Record again after changing the pinned block or
-adding a test that reaches new state. Recording adds to the fixture, so record only the file that
-changed:
+adding a test that reaches new state.
+
+`rpcUrl` and `bundlerUrl` are proxies that hold a receipt request until the receipt exists (up to
+5 s). viem asks for a receipt right after sending and then waits a poll interval, 1 s on OP Sepolia,
+so without them nearly every send costs a second. In a test file that sends only from EOAs,
+`startAaStack({ bundler: false })` starts anvil without Alto. Give an ethers `JsonRpcProvider`
+`cacheTimeout: -1`: by default it reuses a nonce it read in the last 250 ms, and a send that follows
+sooner fails with "nonce too low" and is retried a second later.
+
+Recording adds to the fixture, so record only the file that changed:
 
 ```bash
 cd packages/publish
@@ -196,6 +204,12 @@ SEED_LIVE_NETWORK_TESTS=1 bunx vitest run --project NodeJS packages/sdk/__tests_
   under heavy local load). A wait that never succeeds still fails before the 30s `testTimeout`,
   with its own message. Don't give a test its own timeout below that default: it only makes the
   test fail sooner on a slow machine.
+- **Prove that something didn't happen with a marker, not a sleep, where the work is ordered.** The
+  change feed dispatches in log order, so once a seed inserted last has reached its watcher, every
+  earlier write has been dispatched (`feedCaughtUp` in `browser/db/changeFeed.test.ts`).
+- **Advance a fake clock past an SDK timer** instead of waiting for it. Fake only the functions the
+  timer uses (`vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })` in
+  `db/liveQuery.test.ts`), so the database keeps running on real ones.
 - **Don't wait for a transient state.** The write process's `success` state returns to `idle` after
   2s, so a test that waits for `success` after doing other work hangs on a slow run: the write
   already finished. Wait on something that stays put (`context.writeStatus`), or start waiting
@@ -220,6 +234,10 @@ SEED_LIVE_NETWORK_TESTS=1 bunx vitest run --project NodeJS packages/sdk/__tests_
   `Model.getByName`, `getPropertySchema`, `ModelProperty.create`, and join raw `models` queries
   through `model_schemas`. Note that the `models` table has no schema column: `dbModel.schemaName`
   on a `models` row is always `undefined`.
+- **Give each sync test file its own attestation and schema uids.** Files on one browser worker share a
+  database, and cleanup keeps the built-in Seed Protocol models with their `model_uids` rows, so a
+  schema uid one file records for a built-in model is still there for the next. Put a prefix for the
+  file in its uids, as `runSyncFromEas.nameMatch.test.ts` does.
 - **Clean up with `cleanupTestSchemaData({ items: true })`** (`packages/sdk/__tests__/test-utils/cleanupTestDb.ts`;
   React tests import it from `../../sdk/__tests__/test-utils/cleanupTestDb`). It evicts the test
   schemas' cached models, waits for writes already running, deletes every test schema with its models,

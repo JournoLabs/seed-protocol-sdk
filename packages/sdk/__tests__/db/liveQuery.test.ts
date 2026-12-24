@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { NodeDb } from '@/node/db/Db'
 import { models } from '@/seedSchema'
@@ -6,6 +6,10 @@ import { eq } from 'drizzle-orm'
 import { firstValueFrom, take, timeout } from 'rxjs'
 import { setupTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { cleanupTestSchemaData } from '../test-utils/cleanupTestDb'
+import { waitUntilOrThrow } from '../test-utils/waitUntil'
+
+/** NodeDb.liveQuery's poll interval; the tests advance a fake interval clock by it. */
+const POLL_MS = 1000
 
 // Node-only: BaseDb.liveQuery in Node is NodeDb's polling stub (re-runs a Drizzle query builder every second
 // and emits when the rows change; SQL tag functions are rejected). The browser's reactive liveQuery is covered
@@ -19,6 +23,7 @@ describe('LiveQuery (Node polling implementation)', () => {
   }, SETUP_HOOK_TIMEOUT_MS)
 
   afterEach(async () => {
+    vi.useRealTimers()
     await cleanupTestSchemaData()
   })
 
@@ -53,31 +58,14 @@ describe('LiveQuery (Node polling implementation)', () => {
     )
 
     const emissions: string[] = []
-    let notify: (() => void) | undefined
-    const subscription = observable.subscribe((rows) => {
-      emissions.push(rows[0]?.name ?? '<none>')
-      notify?.()
-    })
-    const nextEmission = (count: number, ms: number) =>
-      new Promise<void>((resolve, reject) => {
-        if (emissions.length >= count) return resolve()
-        const timer = setTimeout(() => reject(new Error(`no emission #${count} within ${ms}ms`)), ms)
-        notify = () => {
-          if (emissions.length >= count) {
-            clearTimeout(timer)
-            resolve()
-          }
-        }
-      })
-
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const subscription = observable.subscribe((rows) => emissions.push(rows[0]?.name ?? '<none>'))
     try {
-      await nextEmission(1, 1000)
-      expect(emissions).toEqual(['InitialModel'])
-
+      await waitUntilOrThrow(() => emissions.length === 1, 'the initial emission')
       await db.update(models).set({ name: 'UpdatedModel' }).where(eq(models.id, model.id!))
 
-      // Polls every second
-      await nextEmission(2, 3000)
+      vi.advanceTimersByTime(POLL_MS)
+      await waitUntilOrThrow(() => emissions.length === 2, 'an emission after the next poll')
       expect(emissions).toEqual(['InitialModel', 'UpdatedModel'])
     } finally {
       subscription.unsubscribe()
@@ -88,16 +76,30 @@ describe('LiveQuery (Node polling implementation)', () => {
     const db = BaseDb.getAppDb()
     const [model] = await db.insert(models).values({ name: 'StableModel' }).returning()
 
-    const observable = BaseDb.liveQuery<typeof models.$inferSelect>(
-      db.select().from(models).where(eq(models.id, model.id!)),
-    )
+    // Counts finished runs of the query, so the test knows when a poll's result has been handled
+    const query = db.select().from(models).where(eq(models.id, model.id!))
+    let runs = 0
+    const countedQuery = {
+      then: (resolve: (rows: unknown) => void, reject: (error: unknown) => void) =>
+        query.then((rows: unknown) => {
+          resolve(rows)
+          runs++
+        }, reject),
+    }
+
     let emissionCount = 0
-    const subscription = observable.subscribe(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const subscription = BaseDb.liveQuery(countedQuery).subscribe(() => {
       emissionCount++
     })
     try {
-      // Long enough for at least two polls after the initial query
-      await new Promise((resolve) => setTimeout(resolve, 2500))
+      await waitUntilOrThrow(() => runs >= 1 && emissionCount >= 1, 'the initial emission')
+      for (const run of [2, 3]) {
+        vi.advanceTimersByTime(POLL_MS)
+        await waitUntilOrThrow(() => runs >= run, `query run ${run}`)
+      }
+      // The observable handles a finished run in microtasks: let them pass
+      await new Promise((resolve) => setTimeout(resolve, 0))
       expect(emissionCount).toBe(1)
     } finally {
       subscription.unsubscribe()
