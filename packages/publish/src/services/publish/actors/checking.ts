@@ -30,7 +30,8 @@ import { confirmSelfPayIfSponsorLow } from '../../sponsorStatus/sponsorStatus'
 import { assertSeedDelegateEas, sendsThroughSeedDelegate } from '~/helpers/seedDelegate'
 import { sendsAsManagedAccount } from '~/helpers/seedSigner'
 
-const activePublishProcesses = new Set<string>()
+/** Seeds a `checking` run holds, from its ownership check until the state is left. */
+const seedsBeingChecked = new Set<string>()
 
 /**
  * How `publisherAddress` attests. `sender` is the wallet's sender, which decides whether an EOA
@@ -107,21 +108,28 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
   ({ sendBack, input: { context } }) => {
     const { item, account, wallet, publishMode, address, uploadLimits, confirmUpload } = context
 
+    // The cleanup below runs on every exit, since each event sent leaves the state. It releases the
+    // seed only when this run took it: a refused run must not release another run's.
+    let holdsSeed = false
+    let stopped = false
+
     const _check = async () => {
       const owned = await isItemOwned(item)
+      if (stopped) return
       if (!owned) {
         sendBack({ type: 'notOwner' })
         return
       }
 
-      if (activePublishProcesses.has(item.seedLocalId)) {
+      if (seedsBeingChecked.has(item.seedLocalId)) {
         sendBack({
           type: 'redundantPublishProcess',
         })
         return
       }
 
-      activePublishProcesses.add(item.seedLocalId)
+      seedsBeingChecked.add(item.seedLocalId)
+      holdsSeed = true
 
       try {
         // The local DB must hold data from the chain we are about to attest on.
@@ -135,7 +143,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         const uploads = await summarizePublishUploads(item, { publishMode: publishMode ?? 'patch' })
         const { unpublishedRelatedItems } = uploads
         if (unpublishedRelatedItems.length > 0) {
-          activePublishProcesses.delete(item.seedLocalId)
           sendBack({
             type: 'validationFailed',
             errors: new RelatedItemUnpublishedError(unpublishedRelatedItems).validationErrors,
@@ -150,13 +157,11 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
             ? new UploadNeedsConfirmError(upload)
             : null
         if (uploadRefusal) {
-          activePublishProcesses.delete(item.seedLocalId)
           sendBack({ type: 'checkingFailed', error: uploadRefusal })
           return
         }
 
         if (!address || typeof address !== 'string' || !address.trim()) {
-          activePublishProcesses.delete(item.seedLocalId)
           sendBack({
             type: 'validationFailed',
             errors: [{ message: 'No publisher address for publish. Connect a wallet and try again.' }],
@@ -183,7 +188,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           | null
           | undefined
         if (!publishWallet) {
-          activePublishProcesses.delete(item.seedLocalId)
           sendBack({ type: 'checkingFailed', error: new PublishWalletMissingError() })
           return
         }
@@ -191,7 +195,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         // or any model schema is registered.
         const licenseOffer = context.licenseOffer !== undefined ? parseLicenseOffer(context.licenseOffer) : undefined
         if (licenseOffer && !(await getSchemaRecord(LICENSE_OFFER_SCHEMA_UID as `0x${string}`))) {
-          activePublishProcesses.delete(item.seedLocalId)
           sendBack({ type: 'checkingFailed', error: new LicenseOfferSchemaNotRegisteredError() })
           return
         }
@@ -206,7 +209,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         ) {
           const codeKind = await getAccountCodeKind(address.trim())
           if (codeKind !== 'contract') {
-            activePublishProcesses.delete(item.seedLocalId)
             sendBack({ type: 'checkingFailed', error: managedAccountNotDeployed(address.trim()) })
             return
           }
@@ -220,7 +222,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
         try {
           attestationStrategy = await resolveAttestationStrategy(address.trim(), publishWallet.txSender)
         } catch (cause) {
-          activePublishProcesses.delete(item.seedLocalId)
           sendBack({
             type: 'checkingFailed',
             error: new Error(
@@ -255,7 +256,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
             backReferences: attestationStrategy === 'multiPublish' ? 'link' : 'defer',
           })
           if (!validation.isValid) {
-            activePublishProcesses.delete(item.seedLocalId)
             sendBack({ type: 'validationFailed', errors: validation.errors })
             return false
           }
@@ -300,7 +300,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           }
           const refusal = attestationStrategy === 'directEas' ? directEasRefusal(problem, address.trim(), publishWallet) : null
           if (refusal) {
-            activePublishProcesses.delete(item.seedLocalId)
             sendBack({ type: 'checkingFailed', error: refusal })
             return
           }
@@ -353,7 +352,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
           sendBack({ type: 'skipArweave', ...payload })
         }
       } catch (err) {
-        activePublishProcesses.delete(item.seedLocalId)
         console.error('[checking] failed', err)
         if (err instanceof AttestationOutcomeUnknownError) {
           sendBack({ type: 'attestationOutcomeUnknown', error: err })
@@ -367,7 +365,6 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
     }
 
     _check().catch((err) => {
-      activePublishProcesses.delete(item.seedLocalId)
       console.error('[checking] unhandled rejection', err)
       sendBack({
         type: 'checkingFailed',
@@ -376,7 +373,8 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
     })
 
     return () => {
-      activePublishProcesses.delete(item.seedLocalId)
+      stopped = true
+      if (holdsSeed) seedsBeingChecked.delete(item.seedLocalId)
     }
   },
 )
