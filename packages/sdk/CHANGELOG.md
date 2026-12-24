@@ -11,6 +11,7 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - `client.stop()` while a property was reloading from the database raised an unhandled rejection (`CLIENT_CLOSED` in Node), which ends a Node process that has no handler for it.
+- `client.resetLocalData()` deletes `endpoints.files` when the config sets both endpoints and no `filesDir`, and init had not got far enough to record the folder. It deleted `.seed` and left the real one.
 
 ## 0.8.5 (2026-12-11)
 
