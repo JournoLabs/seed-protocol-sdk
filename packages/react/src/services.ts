@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { ActorRef } from 'xstate'
 import pluralize from 'pluralize'
 import debug from 'debug'
-import { ClientManagerState, MachineIds } from '@seedprotocol/sdk'
+import { ClientManagerState, isDbOpenState, MachineIds } from '@seedprotocol/sdk'
 import type { ClientStopReason } from '@seedprotocol/sdk'
-import { isDbReadyState } from './db'
 import { useClientSelector, useClientService } from './client'
 
 const logger = debug('seedSdk:react:services')
@@ -233,11 +232,11 @@ export const useGlobalServiceStatus = (): {
     snapshot.status === 'active' ? (snapshot.value as ClientManagerState) : 'stopped',
   )
 
-  // 'ready' while the app database is open (see isDbReadyState), otherwise the client state.
+  // 'ready' while the app database is open (see isDbOpenState), otherwise the client state.
   const internalStatus = useClientSelector((snapshot): ClientManagerState | 'ready' | 'stopped' =>
     snapshot.status !== 'active'
       ? 'stopped'
-      : isDbReadyState(snapshot.value)
+      : isDbOpenState(snapshot.value)
         ? 'ready'
         : (snapshot.value as ClientManagerState),
   )
