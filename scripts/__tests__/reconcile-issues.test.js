@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseRefs, planChanges, releaseFor } from '../reconcile-issues.js'
+import { closeIssue, parseRefs, planChanges, releaseFor } from '../reconcile-issues.js'
 
 const issue = (number, status, extra = {}) => ({ number, state: 'OPEN', status, release: null, itemId: `item-${number}`, ...extra })
 const ev = (o = {}) => ({ onBranch: false, onLocalMain: false, onOrigin: false, completedOnOrigin: false, releasedIn: null, ...o })
@@ -119,5 +119,40 @@ describe('releaseFor', () => {
   it('compares versions numerically', () => {
     const all = new Map([['p', new Set(['0.10.0', '0.9.0'])]])
     assert.equal(releaseFor(['v0.10.0', 'v0.9.0'], ['p'], all), '0.9.0')
+  })
+})
+
+describe('closeIssue', () => {
+  /** A stand-in for GitHub's side of one issue. `gh issue close` fails unless `closable`. */
+  const github = ({ state, closable }) => {
+    const issue = { state, comments: [] }
+    const gh = (args) => {
+      const [, command] = args
+      if (command === 'comment') issue.comments.push(args[args.indexOf('--body') + 1])
+      else if (command === 'view') return JSON.stringify({ state: issue.state })
+      else if (command === 'close') {
+        if (!closable) throw new Error('GraphQL: Could not close the issue. (closeIssue)')
+        issue.state = 'CLOSED'
+      } else throw new Error(`unexpected gh ${args.join(' ')}`)
+      return ''
+    }
+    return { issue, gh }
+  }
+
+  it('comments on an open issue and closes it', () => {
+    const { issue, gh } = github({ state: 'OPEN', closable: true })
+    closeIssue(91, 'Released in v0.8.5.', gh)
+    assert.deepEqual(issue, { state: 'CLOSED', comments: ['Released in v0.8.5.'] })
+  })
+
+  it("carries on, with the comment posted once, when the board's Auto-close workflow closed the issue first", () => {
+    const { issue, gh } = github({ state: 'CLOSED', closable: false })
+    closeIssue(91, 'Released in v0.8.5.', gh)
+    assert.deepEqual(issue, { state: 'CLOSED', comments: ['Released in v0.8.5.'] })
+  })
+
+  it('throws when closing fails and the issue is still open', () => {
+    const { gh } = github({ state: 'OPEN', closable: false })
+    assert.throws(() => closeIssue(91, 'Released in v0.8.5.', gh), /Could not close the issue/)
   })
 })
