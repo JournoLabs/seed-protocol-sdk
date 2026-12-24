@@ -1,7 +1,6 @@
 export { preparingHtmlEmbedded } from './preparingHtmlEmbedded'
 export { rewritingHtmlEmbedded } from './rewritingHtmlEmbedded'
-export { createArweaveDataItems } from './createArweaveDataItems'
-export { createArweaveDataItemsPhase2 } from './createArweaveDataItemsPhase2'
+export { createArweaveDataItems, createArweaveDataItemsPhase2 } from './createArweaveDataItems'
 export { uploadViaBundler } from './uploadViaBundler'
 export { reconcileAttestations, type ReconcileResult } from './reconcileAttestations'
 export { checkGiveUp } from './checkGiveUp'
