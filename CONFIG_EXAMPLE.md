@@ -47,7 +47,6 @@ To customize database settings, you'll need to pass a `dbConfig` object. The `Db
 ```typescript
 interface DbConfig {
   dbUrl?: string      // Database URL (defaults to `${filesDir}/db/seed.db`)
-  schemaDir?: string  // Deprecated / unused — app models are EAV data, not per-model Drizzle tables
   outDir?: string     // Directory for the SQLite file + applied SDK SQL migrations (defaults to `${filesDir}/db`)
 }
 ```
@@ -70,7 +69,6 @@ await client.init({
     // Database configuration
     dbConfig: {
       dbUrl: '/custom/path/to/database.db',
-      schemaDir: '.seed/schema',
       outDir: '.seed/db'
     }
   },
@@ -104,7 +102,6 @@ await client.init({
     filesDir: '.seed'
     // dbConfig is optional - defaults will be used:
     // - dbUrl: `${filesDir}/db/seed.db`
-    // - schemaDir: `${filesDir}/schema`
     // - outDir: `${filesDir}/db`
   },
   addresses: ['0x...']
@@ -162,7 +159,6 @@ await client.init({
     endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
     dbConfig: {
       dbUrl: '.seed/db/seed.db',      // Previously: `${dotSeedDir}/db/seed.db`
-      schemaDir: '.seed/schema',      // Previously: `${dotSeedDir}/schema`
       outDir: '.seed/db'               // Previously: `${dotSeedDir}/db`
     }
   },

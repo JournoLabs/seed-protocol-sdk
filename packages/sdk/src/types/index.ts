@@ -35,8 +35,6 @@ export type Endpoints = {
 export interface DbConfig {
   /** libsql URL or file path for the database. Default: `<filesDir>/db/seed.db`. */
   dbUrl?: string
-  /** @deprecated Unused — schema is the static SDK seedSchema + prebuilt SQL migrations */
-  schemaDir?: string
   /** Directory the SDK's migration SQL is copied to and run from. Default: `<filesDir>/db`. */
   outDir?: string
 }
