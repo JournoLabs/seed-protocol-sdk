@@ -108,17 +108,23 @@ await client.init({
 })
 ```
 
-## Node.js Specific: Using getAppDb()
+## Querying the Database Directly
 
-If you need to access the database directly in Node.js, you can use `getAppDb()` with configuration:
+`BaseDb.getAppDb()` returns the Drizzle database that `client.init()` opened. It takes no configuration: the location comes from `dbConfig` and `filesDir`. Call it after `init` resolves; before the first `init` it throws.
 
 ```typescript
-import { getAppDb } from '@seedprotocol/sdk/node'
+import { BaseDb, client, seeds } from '@seedprotocol/sdk'
 
-// Must provide dbUrl when calling getAppDb
-const db = getAppDb({
-  dbUrl: '.seed/db/seed.db' // or 'file:.seed/db/seed.db'
+await client.init({
+  config: {
+    filesDir: '.seed',
+    dbConfig: { dbUrl: '.seed/db/seed.db' } // or 'file:.seed/db/seed.db'
+  },
+  addresses: []
 })
+
+const db = BaseDb.getAppDb()
+const rows = await db.select().from(seeds)
 ```
 
 ## Browser Environment
