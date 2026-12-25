@@ -20,6 +20,18 @@ describe('checkCommitMessage', () => {
     assert.equal(r.skipped, false)
   })
 
+  it('rejects a message whose only number is a Release workflow run', () => {
+    const r = checkCommitMessage('fix: deflake the mount test\n\nIt failed Release #162, and Release\n#125 before it.')
+    assert.equal(r.ok, false)
+    assert.deepEqual(r.refs, [])
+  })
+
+  it('accepts an issue reference beside a Release workflow run', () => {
+    const r = checkCommitMessage('fix: deflake the mount test\n\nIt failed Release #162.\n\nRefs #93')
+    assert.equal(r.ok, true)
+    assert.deepEqual(r.refs, [93])
+  })
+
   it('accepts a Refs: none line anywhere in the body', () => {
     assert.equal(checkCommitMessage('test: deflake\n\nMore.\nrefs: NONE\nTrailer: x').ok, true)
   })

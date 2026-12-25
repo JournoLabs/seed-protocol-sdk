@@ -3,7 +3,8 @@
  * commit-msg hook: every commit names the GitHub issue it belongs to, so GitHub links the two.
  *
  * Passes when the message has `#N` (`Refs #N` for work toward an issue, `Completes #N` on the
- * commit that finishes it) or a `Refs: none` line for internal work. Merge, fixup!/squash!/amend!
+ * commit that finishes it) or a `Refs: none` line for internal work. `Release #N` names a run of
+ * the Release workflow and doesn't count. Merge, fixup!/squash!/amend!
  * and release commits (`chore: release X.Y.Z` from scripts/release.js) are skipped. Closing keywords (Fixes #N and the like) pass with a
  * warning: GitHub closes the issue on push, but issues close at release
  * (scripts/reconcile-issues.js does that).
@@ -21,7 +22,8 @@ export const BOARD = { owner: 'JournoLabs', number: 5, id: 'PVT_kwDOC2xOfc4BhlA7
 export const REPO = 'JournoLabs/seed-protocol-sdk'
 
 const SKIP_SUBJECT = /^(Merge |fixup! |squash! |amend! |chore\(release\)|chore: release \d)/
-const REF = /#(\d+)\b/g
+/** Every `#N` but `Release #N`, which names a run of the Release workflow. */
+export const REF = /(?<!\bRelease\s+)#(\d+)\b/g
 const REFS_NONE = /^refs:\s*none\s*$/im
 const CLOSING = /\b(fix(?:es|ed)?|close[sd]?|resolve[sd]?)\b:?\s+#(\d+)/gi
 const SCISSORS = /^# -+ >8 -+$/m

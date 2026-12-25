@@ -23,7 +23,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BOARD, REPO, fetchBoardItems } from './check-commit-message.js'
+import { BOARD, REF, REPO, fetchBoardItems } from './check-commit-message.js'
 
 /** Commits before this date predate issue references and are not read. */
 // With no time, git reads a date as that day at the current time of day.
@@ -32,8 +32,6 @@ const COMMITS_SINCE = '2026-11-19T00:00'
 const STATUSES = ['Backlog', 'Ready', 'In progress', 'In review', 'Done']
 const rank = (status) => STATUSES.indexOf(status)
 
-/** Every `#N` but `Release #N`, which names a run of the Release workflow. */
-const REF = /(?<!\bRelease\s+)#(\d+)\b/g
 const COMPLETES = /\b(?:completes|fix(?:es|ed)?|close[sd]?|resolve[sd]?)\b:?\s+#(\d+)/gi
 
 export function parseRefs(message) {
