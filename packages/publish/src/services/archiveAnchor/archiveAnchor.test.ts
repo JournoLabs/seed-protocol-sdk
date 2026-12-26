@@ -244,6 +244,24 @@ describe('anchorArchive', () => {
     expect(sentDirect).toHaveLength(1)
     expect(sent).toEqual([])
   })
+
+  test("with useDirectEas, refuses a wallet that isn't the Version's attester before any upload", async () => {
+    state.strategy = 'directEas'
+    const other = `0x${'b'.repeat(40)}`
+    const { signer, txSender } = eoa as { signer: object; txSender: object }
+    const wallet = { kind: 'eoa', signer: { ...signer, address: other }, txSender: { ...txSender, address: other } }
+    const error = await anchorArchive(REF, { ...(options as object), wallet } as never).catch((e) => e)
+    expect(error).not.toBeInstanceOf(ArchiveAnchorInterruptedError)
+    expect(error.message).toContain(`sends as ${other}, but only the Version's attester can anchor it, ${ATTESTER}`)
+    expect(uploads).toEqual([])
+    expect(sentDirect).toEqual([])
+  })
+
+  test("a session key's multiPublish anchor isn't compared with the attester", async () => {
+    const wallet = { ...(eoa as object), txSender: { ...(eoa as any).txSender, address: `0x${'c'.repeat(40)}` } }
+    expect((await anchorArchive(REF, { ...(options as object), wallet } as never)).uid).toBe(ANCHOR_UID)
+    expect(sent).toHaveLength(1)
+  })
 })
 
 describe('anchorArchive after a failure', () => {
