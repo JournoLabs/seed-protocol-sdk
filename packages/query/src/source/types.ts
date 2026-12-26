@@ -53,7 +53,7 @@ export type QueryDataSource = {
 
   getPropertiesForVersionUids(versionUids: string[]): Promise<AttestationLike[]>
 
-  /** Like `getSeedByUid`, for many seeds. Related seeds are read with it. */
+  /** Like `getSeedByUid`, for many seeds. `getSeed`, `getSeeds` and related seeds are read with it. */
   getSeedsByUids(uids: string[]): Promise<AttestationLike[]>
 
   /**

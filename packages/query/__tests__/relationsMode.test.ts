@@ -143,8 +143,7 @@ describe("relations: 'uids'", () => {
     const opts = { source: 'local', hydrateStorage: false, relations: 'uids' } as const
 
     expect((await getSeed(POST, opts))?.data.author).toBe(AUTHOR)
-    expect(calls.splice(0)).toEqual(['seed', 'versions', 'properties'])
-    // getSeeds reads the requested seeds themselves with getSeedsByUids.
+    expect(calls.splice(0)).toEqual(['seeds', 'versions', 'properties'])
     expect((await getSeeds([POST], opts)).get(POST)?.data.author).toBe(AUTHOR)
     expect(calls.splice(0)).toEqual(['seeds', 'versions', 'properties'])
     expect((await queryBySchemaForMonth('post', 2026, 10, opts))[0]?.data.author).toBe(AUTHOR)
@@ -263,6 +262,7 @@ describe('unknown relations modes', () => {
     const urls = { source: 'local', relations: 'urls' } as unknown as Parameters<typeof queryBySchema>[1]
     await expect(queryBySchema('post', urls)).rejects.toThrow(TypeError)
     await expect(getSeed(POST, urls)).rejects.toThrow("relations must be 'expand' or 'uids'")
+    await expect(getSeeds([POST], urls)).rejects.toThrow("relations must be 'expand' or 'uids'")
     expect(calls).toEqual([])
   })
 })
