@@ -1,9 +1,10 @@
 import type { Hash, Hex } from 'viem'
-import { ManagedAccountPublishError } from '../../errors'
+import { ManagedAccountPublishError, PublishGasError } from '../../errors'
 import { userOpFailureError } from '../describeRevert'
 import { pinnedNonce } from '../pinnedNonce'
 import type { SeedTxRequest } from '../seedSigner'
-import { unreachableUserOpError, type UserOpPhase } from '../serviceUnreachable'
+import { redactServiceUrl, unreachableUserOpError, type UserOpPhase } from '../serviceUnreachable'
+import { classifySponsorFailure, sameUrl, type SponsorFailure } from './sponsorDecline'
 
 /**
  * Headroom on the bundler's callGasLimit, in basis points (1.2x). The bundler's estimate tracks
@@ -69,6 +70,44 @@ export type UserOpClient = {
   waitForUserOperationReceipt(args: { hash: Hash }): Promise<UserOpReceiptLike>
 }
 
+/** The URLs a UserOp send talks to. `paymasterUrl` only when a paymaster is asked. */
+export type UserOpServices = { bundlerUrl: string; rpcUrl?: string; paymasterUrl?: string }
+
+/**
+ * A `.catch` handler per phase of a send: throws `PublishServiceUnreachableError` when a request to
+ * `services` got no response, saying whether the bundler had taken the UserOp, else the error itself.
+ */
+export function codedUserOpErrors(services: UserOpServices): (phase: UserOpPhase) => (err: unknown) => never {
+  return (phase) => (err) => {
+    throw unreachableUserOpError(err, { ...services, phase }) ?? err
+  }
+}
+
+/**
+ * The error for a sponsored send the paymaster stopped, before the bundler took the UserOp:
+ * `SPONSOR_UNREACHABLE`, or `SPONSOR_DECLINED` with `declinedHint` ending its message.
+ */
+export function sponsorGasError(
+  failure: SponsorFailure,
+  { paymasterUrl, sender, cause, declinedHint }: { paymasterUrl: string; sender: string; cause: unknown; declinedHint?: string },
+): PublishGasError {
+  if (failure === 'unreachable') {
+    return new PublishGasError(
+      `The paymaster at ${redactServiceUrl(paymasterUrl)} couldn't be reached, so ${sender}'s publish wasn't sent.`,
+      'SPONSOR_UNREACHABLE',
+      sender,
+      cause,
+    )
+  }
+  return new PublishGasError(
+    `The paymaster declined to sponsor ${sender}'s publish${failure === 'deposit_low' ? ' (its deposit is too low)' : ''}.` +
+      (declinedHint ? ` ${declinedHint}` : ''),
+    'SPONSOR_DECLINED',
+    sender,
+    cause,
+  )
+}
+
 /**
  * Sends `tx` as a UserOp with `callGasLimit` raised by {@link CALL_GAS_HEADROOM_BPS} over the
  * bundler's estimate, or to `tx.gas` when that is larger. The limits are set before the paymaster
@@ -76,6 +115,8 @@ export type UserOpClient = {
  *
  * @returns the bundle transaction's hash
  * @throws ManagedAccountPublishError when the UserOp fails inside a successful bundle
+ * @throws PublishGasError when the paymaster refuses or can't be reached. Only with a `paymasterUrl`
+ *   other than `bundlerUrl`: on one URL its errors can't be told from the bundler's.
  * @throws PublishServiceUnreachableError when a request to `services` got no response, saying
  *   whether the bundler had taken the UserOp
  */
@@ -83,14 +124,20 @@ export async function sendUserOpWithHeadroom(
   client: UserOpClient,
   tx: SeedTxRequest,
   sender: string,
-  services: { bundlerUrl: string; rpcUrl?: string; paymasterUrl?: string },
+  services: UserOpServices,
 ): Promise<Hex> {
-  const coded = (phase: UserOpPhase) => (err: unknown): never => {
-    throw unreachableUserOpError(err, { ...services, phase }) ?? err
+  const coded = codedUserOpErrors(services)
+  const { bundlerUrl, paymasterUrl } = services
+  const ownPaymaster = paymasterUrl !== undefined && !sameUrl(paymasterUrl, bundlerUrl) ? paymasterUrl : undefined
+  // The gas estimate asks the paymaster for stub data, so it can fail there too.
+  const sponsorCoded = (phase: 'beforeSend' | 'send') => (err: unknown): never => {
+    const failure = ownPaymaster && classifySponsorFailure(err, { paymasterUrl: ownPaymaster, bundlerUrl })
+    if (ownPaymaster && failure) throw sponsorGasError(failure, { paymasterUrl: ownPaymaster, sender, cause: err })
+    return coded(phase)(err)
   }
   const calls = [{ to: tx.to, data: tx.data, value: tx.value ?? 0n }]
   const nonce = tx.nonceKey === undefined ? {} : { nonce: pinnedNonce(tx.nonceKey) }
-  const estimate = await client.estimateUserOperationGas({ calls, ...nonce }).catch(coded('beforeSend'))
+  const estimate = await client.estimateUserOperationGas({ calls, ...nonce }).catch(sponsorCoded('beforeSend'))
   const raised = (estimate.callGasLimit * CALL_GAS_HEADROOM_BPS) / 10_000n
   const hash = await client
     .sendUserOperation({
@@ -99,7 +146,7 @@ export async function sendUserOpWithHeadroom(
       ...estimate,
       callGasLimit: tx.gas != null && tx.gas > raised ? tx.gas : raised,
     })
-    .catch(coded('send'))
+    .catch(sponsorCoded('send'))
   const receipt = await client.waitForUserOperationReceipt({ hash }).catch(coded('receipt'))
   return assertUserOpSucceeded(receipt, sender)
 }
