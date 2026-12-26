@@ -64,6 +64,7 @@
     "packages/*"
   ],
   "overrides": {
-    "cross-spawn": "^7.1.2"
+    "cross-spawn": "^7.1.2",
+    "es-toolkit": "^1.53.1"
   }
 }
