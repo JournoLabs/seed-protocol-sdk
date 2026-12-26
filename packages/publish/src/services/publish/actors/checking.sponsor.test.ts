@@ -10,7 +10,7 @@ import type { SelfPayRequest } from '~/payment'
  */
 const ADDRESS = '0x' + 'e'.repeat(40)
 const PAYMASTER = '0x' + '9'.repeat(40)
-// 10 attestations at the heuristic's gas, priced at 1 wei per gas: a few hundred thousand wei.
+// One new seed and 10 attestations at the heuristic's gas, priced at 1 wei per gas: a few million wei.
 const GAS_PRICE = 1n
 let depositWei = 0n
 let order: string[] = []
@@ -172,6 +172,14 @@ describe('checking: sponsor deposit preflight', () => {
     depositWei = estimate * 2n - 1n
     await runChecking()
     expect(asked).toHaveLength(1)
+  }, TEST_TIMEOUT_MS)
+
+  test("asks when the deposit is under the publish's real gas cost", async () => {
+    // A publish of one seed and 8 attestations used 2,311,012 gas on OP Sepolia; this one has 10.
+    depositWei = 2_311_012n * GAS_PRICE
+    await runChecking()
+    expect(asked).toHaveLength(1)
+    expect(asked[0]!.estimatedCostWei).toBeGreaterThan(depositWei)
   }, TEST_TIMEOUT_MS)
 
   test('no question without sponsorPaymaster', async () => {

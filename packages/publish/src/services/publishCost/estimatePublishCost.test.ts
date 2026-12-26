@@ -62,6 +62,20 @@ describe('heuristicPublishGas', () => {
     )
   })
 
+  // Median gas used by publishes on OP Sepolia, 2026-08-31 to 2026-11-16, each one UserOp through
+  // EntryPoint v0.6. [new seeds with their versions, other attestations, gas used]
+  test.each([
+    [0, 1, 516_984n],
+    [1, 1, 828_774n],
+    [1, 7, 2_079_541n],
+    [2, 8, 2_798_135n],
+    [6, 22, 7_228_292n],
+  ])('is within 20%% of the gas used by a publish of %i seeds and %i attestations', (seeds, attestations, used) => {
+    const gas = heuristicPublishGas({ newSeedCount: seeds, newVersionCount: seeds, attestationCount: attestations })
+    expect(Number(gas) / Number(used)).toBeGreaterThan(0.8)
+    expect(Number(gas) / Number(used)).toBeLessThan(1.2)
+  })
+
   test('counts the revocations of retracted properties', () => {
     expect(heuristicPublishGas({ ...work, revocationCount: 2 }) - heuristicPublishGas(work)).toBe(
       PUBLISH_GAS_HEURISTICS.REVOCATION * 2n,
