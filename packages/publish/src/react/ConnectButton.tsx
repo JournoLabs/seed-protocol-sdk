@@ -90,6 +90,8 @@ const ConnectButton: FC = () => {
   const isAutoConnecting = useIsAutoConnecting()
   /** Avoid duplicate setAddresses when onConnect and the reconcile effect both run. */
   const lastSyncedOwnedKey = useRef<string | null>(null)
+  /** Counts syncs and disconnects, so a sync can tell that a later one replaced it. */
+  const syncRun = useRef(0)
   const prevIsAutoConnecting = useRef(false)
   const reloadAutoConnectRetried = useRef(false)
 
@@ -134,6 +136,7 @@ const ConnectButton: FC = () => {
       if (!account) {
         return
       }
+      const run = ++syncRun.current
       await waitUntilSeedInitialized()
       const owned = new Set<string>([account.address.toLowerCase()])
       let managedAddress: string | undefined
@@ -152,14 +155,16 @@ const ConnectButton: FC = () => {
             }
           }
         }
-        managedAddress = await tryManaged()
-        if (!managedAddress) {
-          await new Promise<void>((r) => queueMicrotask(() => r()))
-          managedAddress = await tryManaged()
-        }
+        // The managed wallet may still be connecting: look twice before registering without it.
+        managedAddress = (await tryManaged()) || (await tryManaged())
         if (managedAddress) {
           owned.add(managedAddress.toLowerCase())
         }
+      }
+      // Disconnected, or replaced by a later sync, while the lookups ran. Unmounting doesn't count: an
+      // app may drop the button once a wallet connects, so ask the wallet too.
+      if (run !== syncRun.current || activeWallet.getAccount()?.address !== account.address) {
+        return
       }
       const ownedKey = [...owned].sort().join(",")
       if (lastSyncedOwnedKey.current === ownedKey) {
@@ -206,8 +211,10 @@ const ConnectButton: FC = () => {
             : {}),
         })
       } catch (err) {
+        // setPublishWallet only warns when saving the addresses fails, so this is building the wallet.
+        // Let the next sync try again.
         lastSyncedOwnedKey.current = null
-        console.warn("[ConnectButton] Failed to set seed client addresses:", err)
+        console.warn("[ConnectButton] Failed to register the publish wallet:", err)
         throw err
       }
       await ensureExecutorModulesForConnect(account, managedAddress, config)
@@ -225,23 +232,15 @@ const ConnectButton: FC = () => {
     }
     if (connectionStatus !== "connected") {
       lastSyncedOwnedKey.current = null
+      syncRun.current++
       return
     }
     if (!wallet) {
       return
     }
-    let cancelled = false
-    void (async () => {
-      try {
-        if (cancelled) return
-        await syncActiveWalletToSeed(wallet)
-      } catch {
-        /* logged in syncActiveWalletToSeed */
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
+    syncActiveWalletToSeed(wallet).catch(() => {
+      /* logged in syncActiveWalletToSeed */
+    })
   }, [
     wallet,
     activeAccount?.address,
