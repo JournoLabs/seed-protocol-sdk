@@ -175,14 +175,9 @@ export class FileCache {
     }
   }
 
+  /** Empties `items/` and `collections/`. Other files in the folder, such as feed's, aren't this cache's. */
   async clearAll(): Promise<void> {
     try {
-      const files = await fs.readdir(this.cacheDir)
-      for (const file of files) {
-        if (file.endsWith('.json')) {
-          await fs.unlink(join(this.cacheDir, file))
-        }
-      }
       for (const dir of [join(this.cacheDir, 'items'), this.collectionsDir()]) {
         try {
           const dirFiles = await fs.readdir(dir)

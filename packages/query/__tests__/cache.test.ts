@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import {
@@ -191,6 +191,20 @@ describe('CacheManager collection + item', () => {
     await cache.writeThroughItems([item(makeRecord('0x1', 1)), item(makeRecord('0x2', 2))])
     expect((await cache.getItem('0x1', KEY))?.record.seedUid).toBe('0x1')
     expect((await cache.getItem('0x2', KEY))?.record.seedUid).toBe('0x2')
+  })
+
+  it('clearAll empties its own folders and leaves other files in the cache folder', async () => {
+    const feedFile = join(cacheDir, 'post-rss.json')
+    writeFileSync(feedFile, '{}')
+    await cache.setCollection('post', KEY, collection([makeRecord('0xa', 1)]))
+    await cache.setItem(item(makeRecord('0xa', 1)))
+    expect(readdirSync(join(cacheDir, 'items'))).toHaveLength(1)
+    expect(readdirSync(join(cacheDir, 'collections'))).toHaveLength(1)
+
+    await cache.clearAll()
+    expect(existsSync(feedFile)).toBe(true)
+    expect(readdirSync(join(cacheDir, 'items'))).toEqual([])
+    expect(readdirSync(join(cacheDir, 'collections'))).toEqual([])
   })
 
   it('returns null when disabled', async () => {

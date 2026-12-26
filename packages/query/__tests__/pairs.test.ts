@@ -591,6 +591,18 @@ describe('pendingFor', () => {
       expect(await pendingFor({ publicationUids: [P] })).toEqual([])
     })
 
+    it('a caller changing an answer changes no later read', async () => {
+      const { P, S } = publicationAndPost()
+      const offer = inclusionHalf({ by: AUTHOR, to: OWNER, p: P, s: S, t: T0 + 300 })
+      for (let read = 0; read < 2; read++) {
+        const pending = await pendingFor({ attester: OWNER })
+        expect(uids(pending)).toEqual([offer])
+        pending[0]!.uid = 'changed'
+        pending.push(pending[0]!)
+      }
+      expect(uids(await pendingFor({ attester: OWNER }))).toEqual([offer])
+    })
+
     it('sees a pending half withdrawn and its post revoked', async () => {
       const { P, S } = publicationAndPost()
       const offer = inclusionHalf({ by: AUTHOR, to: OWNER, p: P, s: S, t: T0 + 300 })

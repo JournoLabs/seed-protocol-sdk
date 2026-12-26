@@ -469,5 +469,6 @@ export async function pendingFor(filter: PendingForFilter, options?: PairReadOpt
     },
     useCache,
   )
-  return answers.get(key) ?? []
+  // Copies: the answer may be the cached array.
+  return (answers.get(key) ?? []).map((half) => ({ ...half }))
 }
