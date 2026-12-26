@@ -3,8 +3,8 @@ import { PublishManager } from '../services/publishManager'
 import type { CreatePublishOptions } from '../config'
 import { getPublishConfig } from '../config'
 import { getPublishWallet } from './publishWalletRegistry'
-import { isPublishWallet, isSeedSigner, sendsAsManagedAccount, type PublishWallet, type SeedSigner } from './seedSigner'
-import { ethers } from 'ethers'
+import { coerceDataItemSigner } from './coerceDataItemSigner'
+import { sendsAsManagedAccount } from './seedSigner'
 import { createPermissionlessTxSender } from './adapters/permissionlessTxSender'
 import { permissionlessSenderOptions } from './adapters/permissionlessSenderOptions'
 import { resolvePublishPayment } from '../payment'
@@ -57,16 +57,6 @@ export async function startPublish(
   return { outcome: 'started', publish, started: Promise.resolve(publish) }
 }
 
-function coerceDataItemSigner(
-  signer: CreatePublishOptions['dataItemSigner'] | SeedSigner | PublishWallet | undefined,
-): CreatePublishOptions['dataItemSigner'] {
-  if (!signer) return undefined
-  if (signer instanceof ethers.Wallet) return signer
-  if (isPublishWallet(signer)) return signer.signer
-  if (isSeedSigner(signer)) return signer
-  return undefined
-}
-
 /**
  * Vendor-neutral publish entry: uses the registered publish wallet (EIP-1193 / permissionless / ethers).
  * With `useModularExecutor`, a registered wallet that sends as its `publisherAddress` (see
@@ -114,7 +104,7 @@ export async function ensureWalletThenPublish(
     return { outcome: 'no_address' }
   }
 
-  // createPublish defaults the data item signer from the session (dataItemSignerForPublish).
+  // Only the caller's signer: createPublish falls back to the config's, then the session's.
   return startPublish(item, address, session, {
     ...options,
     dataItemSigner: coerceDataItemSigner(options?.dataItemSigner),

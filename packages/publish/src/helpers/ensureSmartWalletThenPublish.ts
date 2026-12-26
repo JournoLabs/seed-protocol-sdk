@@ -6,10 +6,8 @@ import {
   resolveSmartWalletForPublish,
 } from './thirdweb'
 import { fromThirdwebAccount } from './adapters/thirdwebAccount'
-import { isPublishWallet, isSeedSigner, type PublishWallet, type SeedSigner } from './seedSigner'
-import { ethers } from 'ethers'
+import { coerceDataItemSigner } from './coerceDataItemSigner'
 import { startPublish } from './ensureWalletThenPublish'
-import { getPublishWallet } from './publishWalletRegistry'
 import type { CreatePublishOptions } from '../config'
 import { getPublishConfig } from '../config'
 import { ManagedAccountPublishError } from '../errors'
@@ -28,14 +26,10 @@ const MSG_NO_ACCOUNT_MODULAR =
 const MSG_MANAGED_UNAVAILABLE = () =>
   `Could not connect the managed publishing account on ${getPublishChainName()}. Reconnect with the same sign-in method and try again.`
 
-function coerceDataItemSigner(
-  signer: CreatePublishOptions['dataItemSigner'] | Account | SeedSigner | PublishWallet | undefined,
-): CreatePublishOptions['dataItemSigner'] {
+/** The caller's data item signer, which here may also be a thirdweb Account. */
+function callerDataItemSigner(signer: CreatePublishOptions['dataItemSigner'] | Account): CreatePublishOptions['dataItemSigner'] {
   if (!signer) return undefined
-  if (signer instanceof ethers.Wallet) return signer
-  if (isPublishWallet(signer)) return signer.signer
-  if (isSeedSigner(signer)) return signer
-  return fromThirdwebAccount(signer as Account).signer
+  return coerceDataItemSigner(signer as CreatePublishOptions['dataItemSigner']) ?? fromThirdwebAccount(signer as Account).signer
 }
 
 /**
@@ -79,26 +73,27 @@ export async function ensureSmartWalletThenPublish(
     }
 
     // The in-app EOA publishes as the ManagedAccount. createPublish signs data items with the
-    // registered session's dataItemSigner, else this EOA.
+    // caller's signer, else the config's, else the registered session's, else this EOA.
     const wallet = fromThirdwebAccount(modularAccount, { kind: 'modular' })
     return startPublish(item, managedAddress, wallet, {
       ...options,
-      dataItemSigner: coerceDataItemSigner(options?.dataItemSigner),
+      dataItemSigner: callerDataItemSigner(options?.dataItemSigner),
     })
   }
 
   const resolved = await resolveSmartWalletForPublish(activeAccount ?? null)
   if ('address' in resolved) {
     const wallet = fromThirdwebAccount(resolved.account, { kind: 'smart' })
-    // The smart account can't sign data items. ConnectButton registers its admin EOA for that;
-    // without a session, an account that is the admin EOA (its smart wallet derived) signs them.
+    // The smart account can't sign data items. When the account is its admin EOA (the smart wallet
+    // was derived from it), the wallet brings that EOA as its signer. createPublish uses it after
+    // the caller's, the config's and the registered session's.
     const accountIsAdmin = resolved.address.toLowerCase() !== resolved.account.address.toLowerCase()
-    return startPublish(item, resolved.address, wallet, {
+    const publishWallet = accountIsAdmin
+      ? { ...wallet, dataItemSigner: fromThirdwebAccount(resolved.account, { kind: 'eoa' }).signer }
+      : wallet
+    return startPublish(item, resolved.address, publishWallet, {
       ...options,
-      dataItemSigner:
-        coerceDataItemSigner(options?.dataItemSigner) ??
-        getPublishWallet()?.dataItemSigner ??
-        (accountIsAdmin ? fromThirdwebAccount(resolved.account, { kind: 'eoa' }).signer : undefined),
+      dataItemSigner: callerDataItemSigner(options?.dataItemSigner),
     })
   }
   return { outcome: 'needs_deploy' }

@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file.
 
 #### Fixes
 
+- `ensureSmartWalletThenPublish` without `useModularExecutor` signs data items with `PublishConfig.dataItemSigner` when the caller passes no signer, as every other publish entry point does. It used the registered session's signer or the wallet's admin EOA ahead of the config's.
 - A disconnect wins over a wallet that is still registering. `setPublishWallet` followed by `clearPublishWallet` before `client.init` finished saved the old wallet's addresses as owned and claimed drafts for it, and `ConnectButton` could register a wallet that was disconnected or replaced during its account lookup.
 - `createManagedAccountTxSender` with a `paymasterUrl` other than `bundlerUrl` throws `PublishGasError` when the paymaster fails, as the EIP-7702 sender does: `SPONSOR_DECLINED` for a refusal, `SPONSOR_UNREACHABLE` when it can't be reached. Both came out as "Check that bundlerUrl and paymasterUrl support EntryPoint v0.6", and the attestation attempt could stay open although nothing was sent. Now it is recorded as not sent, so a retry sends again.
 - The `SPONSOR_UNREACHABLE` message leaves out an API key in the paymaster's URL.
