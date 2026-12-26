@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { client } from '@/client'
 import { BaseDb } from '@/db/Db/BaseDb'
-import { appState } from '@/seedSchema'
+import { appState, metadata, seeds } from '@/seedSchema'
 import { resetKeptStoredAddressesWarning } from '@/client/actors/saveConfig'
 import { getOwnedAddressesFromDb } from '@/helpers/db'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
@@ -34,5 +34,26 @@ describe('setupTestEnvironment in the browser', () => {
     const keptWarnings = warn.mock.calls.filter((args) => String(args[0]).includes('stored addresses are kept'))
     expect(keptWarnings).toEqual([])
     expect(await getOwnedAddressesFromDb()).toEqual([])
+  }, 60_000)
+
+  // A file that sets addresses starts an EAS sync, which downloads every file named in `metadata`.
+  // initRepeat failed on the tag lookup for a file an earlier test file had left.
+  it('starts without the items an earlier file left', async () => {
+    await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
+    const db = BaseDb.getAppDb()!
+    // An image belongs to no test model.
+    await db.insert(seeds).values({ localId: 'leftoverSeed', type: 'image', createdAt: Date.now() })
+    await db.insert(metadata).values({
+      localId: 'leftoverRow',
+      seedLocalId: 'leftoverSeed',
+      propertyName: 'storageTransactionId',
+      propertyValue: 'x'.repeat(43),
+    })
+    await client.stop()
+
+    await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
+
+    expect(await BaseDb.getAppDb()!.select().from(metadata)).toEqual([])
+    expect(await BaseDb.getAppDb()!.select().from(seeds)).toEqual([])
   }, 60_000)
 })

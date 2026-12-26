@@ -47,7 +47,6 @@ To customize database settings, you'll need to pass a `dbConfig` object. The `Db
 ```typescript
 interface DbConfig {
   dbUrl?: string      // Database URL (defaults to `${filesDir}/db/seed.db`)
-  schemaDir?: string  // Deprecated / unused — app models are EAV data, not per-model Drizzle tables
   outDir?: string     // Directory for the SQLite file + applied SDK SQL migrations (defaults to `${filesDir}/db`)
 }
 ```
@@ -70,7 +69,6 @@ await client.init({
     // Database configuration
     dbConfig: {
       dbUrl: '/custom/path/to/database.db',
-      schemaDir: '.seed/schema',
       outDir: '.seed/db'
     }
   },
@@ -104,24 +102,29 @@ await client.init({
     filesDir: '.seed'
     // dbConfig is optional - defaults will be used:
     // - dbUrl: `${filesDir}/db/seed.db`
-    // - schemaDir: `${filesDir}/schema`
     // - outDir: `${filesDir}/db`
   },
   addresses: ['0x...']
 })
 ```
 
-## Node.js Specific: Using getAppDb()
+## Querying the Database Directly
 
-If you need to access the database directly in Node.js, you can use `getAppDb()` with configuration:
+`BaseDb.getAppDb()` returns the Drizzle database that `client.init()` opened. It takes no configuration: the location comes from `dbConfig` and `filesDir`. Call it after `init` resolves; before the first `init` it throws.
 
 ```typescript
-import { getAppDb } from '@seedprotocol/sdk/node'
+import { BaseDb, client, seeds } from '@seedprotocol/sdk'
 
-// Must provide dbUrl when calling getAppDb
-const db = getAppDb({
-  dbUrl: '.seed/db/seed.db' // or 'file:.seed/db/seed.db'
+await client.init({
+  config: {
+    filesDir: '.seed',
+    dbConfig: { dbUrl: '.seed/db/seed.db' } // or 'file:.seed/db/seed.db'
+  },
+  addresses: []
 })
+
+const db = BaseDb.getAppDb()
+const rows = await db.select().from(seeds)
 ```
 
 ## Browser Environment
@@ -162,7 +165,6 @@ await client.init({
     endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
     dbConfig: {
       dbUrl: '.seed/db/seed.db',      // Previously: `${dotSeedDir}/db/seed.db`
-      schemaDir: '.seed/schema',      // Previously: `${dotSeedDir}/schema`
       outDir: '.seed/db'               // Previously: `${dotSeedDir}/db`
     }
   },

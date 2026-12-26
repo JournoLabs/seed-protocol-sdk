@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- `useItemProperty`, `useDebouncedItemProperty` and `useItemProperties` re-render when a loaded property's definition changes, for example its `dataType`. The property itself had the new definition, but the component kept showing the old one until something else re-rendered it. `useItemProperties` returns a new array of the same instances. A definition that arrives again unchanged doesn't re-render.
+
 ## 0.8.5 (2026-12-11)
 
 #### Other

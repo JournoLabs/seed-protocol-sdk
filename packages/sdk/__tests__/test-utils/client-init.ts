@@ -34,7 +34,7 @@ import { schemas } from '@/seedSchema/SchemaSchema'
 import type { SeedConstructorOptions } from '@/types'
 import { and } from 'drizzle-orm'
 import { cleanupLeftoverOpfsSchemaFiles, cleanupTestSchemaFiles } from './cleanupTestSchemaFiles'
-import { cleanupTestSchemaData } from './cleanupTestDb'
+import { cleanupTestSchemaData, deleteAllItemRows } from './cleanupTestDb'
 
 // Dynamically import client from src/client (same pattern as client.test.ts)
 type ClientType = typeof import('@/client')['client']
@@ -529,8 +529,10 @@ export async function setupTestEnvironment(options: {
 
   // The OPFS database is shared too. client.init builds Model instances for every schema still in it,
   // and a model created later by name (e.g. 'Note') can adopt another schema's same-named row and
-  // instance. Start each browser test file with only the Seed Protocol schema.
+  // instance. Start each browser test file with only the Seed Protocol schema, and with no items: a
+  // file that sets addresses starts an EAS sync, which downloads the files of every item left here.
   if (!isNodeEnv) {
+    await deleteAllItemRows()
     await cleanupTestSchemaData()
   }
 

@@ -18,8 +18,6 @@ const logger = debug('seedSdk:node:db:Db')
 
 export interface DbConfig {
   dbUrl?: string
-  /** @deprecated Unused — schema is the static SDK seedSchema + prebuilt SQL migrations */
-  schemaDir?: string
   outDir?: string
 }
 
