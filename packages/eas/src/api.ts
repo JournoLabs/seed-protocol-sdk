@@ -193,24 +193,31 @@ export const getSeedsFromSchemaUids = async ({
  * `schema.schemaNames` is that EAS name. Names attested onto schemas aren't consulted. With `uidPrefix`,
  * only seeds whose UID starts with it; easscan matches it case-sensitively, so pass it lowercase
  * with `0x`. With `attesters`, only seeds attested by one of them, in any case; values that
- * aren't addresses are ignored, and if none is left there are no seeds. Both apply before
- * `limit` and `skip`.
+ * aren't addresses are ignored, and if none is left there are no seeds. With `timeCreated`, only
+ * seeds attested from `gte` up to, not including, `lt` (unix seconds). All apply before `limit`
+ * and `skip`.
  */
 export const getSeedsBySchemaName = async (
   schemaName: string,
   limit: number = 10,
   skip?: number,
-  options?: { uidPrefix?: string; attesters?: readonly string[] },
+  options?: {
+    uidPrefix?: string
+    attesters?: readonly string[]
+    timeCreated?: { gte: number; lt: number }
+  },
 ) => {
   const name = easName(schemaName)
   const skipVal = skip ?? 0
   const uidPrefix = options?.uidPrefix
   const attesters = options?.attesters ? checksumAddresses(options.attesters).sort() : undefined
   if (attesters?.length === 0) return []
+  const timeCreated = options?.timeCreated && { gte: options.timeCreated.gte, lt: options.timeCreated.lt }
   const variables = {
     where: withExcludeRevokedFilter({
       ...(uidPrefix !== undefined ? { id: { startsWith: uidPrefix } } : {}),
       ...(attesters ? { attester: { in: attesters } } : {}),
+      ...(timeCreated ? { timeCreated } : {}),
       schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) },
       ...SEED_REF_FILTER,
     }),
@@ -229,6 +236,7 @@ export const getSeedsBySchemaName = async (
       skipVal,
       uidPrefix ?? null,
       attesters ?? null,
+      timeCreated ?? null,
     ],
     queryFn: async () => easClient.request(GET_SEEDS_LEAN, variables),
   })) as { itemSeeds: Attestation[] }

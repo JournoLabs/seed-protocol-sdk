@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `getSeedsBySchemaName` takes `timeCreated: { gte, lt }` (unix seconds) in its options, to list only the Seeds attested in that range.
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

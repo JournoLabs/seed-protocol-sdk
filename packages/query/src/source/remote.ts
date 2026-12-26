@@ -6,16 +6,12 @@ import {
   getItemPropertiesFromEas,
   getPairHalvesFromEas,
   getAttestationsFromEas,
-  EasClient,
-  easName,
-  withExcludeRevokedFilter,
-  GET_SEEDS_LEAN,
-  modelSchemaDefinition,
-  seedSchemaUid,
-  SEED_REF_FILTER,
 } from '@seedprotocol/eas'
 import type { AttestationLike } from '../types.js'
 import type { QueryDataSource, SeedListFilter } from './types.js'
+
+/** Seeds per request of a month listing. */
+const MONTH_PAGE_SIZE = 1000
 
 /** The UTC calendar month as unix seconds: `startTs` inclusive, `endTs` (next month) exclusive. */
 export function monthBoundsUnix(year: number, month: number): { startTs: number; endTs: number } {
@@ -53,29 +49,26 @@ export function createRemoteQueryDataSource(): QueryDataSource {
       month: number,
     ): Promise<AttestationLike[]> {
       const { startTs, endTs } = monthBoundsUnix(year, month)
-      const where = withExcludeRevokedFilter({
-        AND: [
-          // The model's schema by UID, not by name (ADR 0035), and refUID zero: a same-named
-          // relation property shares the UID but always has a refUID.
-          { schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) } },
-          SEED_REF_FILTER,
-          {
-            timeCreated: { gte: startTs, lt: endTs },
-          },
-        ],
-      })
-
-      const easClient = EasClient.getEasClient()
-      const { itemSeeds } = await easClient.request(GET_SEEDS_LEAN, {
-        where,
-        take: 1000,
-        skip: 0,
-      })
-      // Every seed is of `schemaName`; the lean query doesn't select it.
-      return (itemSeeds ?? []).map((seed) => ({
-        ...seed,
-        schema: { schemaNames: [{ name: easName(schemaName) }] },
-      })) as AttestationLike[]
+      const seeds = new Map<string, AttestationLike>()
+      // Newest first. Each page starts at the second the last one ended in, not at an offset, so a
+      // seed created or revoked between requests shifts nothing out of the listing.
+      let before = endTs
+      let skip = 0
+      for (;;) {
+        const page = (await getSeedsBySchemaName(schemaName, MONTH_PAGE_SIZE, skip, {
+          timeCreated: { gte: startTs, lt: before },
+        })) as AttestationLike[]
+        for (const seed of page) seeds.set(seed.id, seed)
+        if (page.length < MONTH_PAGE_SIZE) return [...seeds.values()]
+        const oldest = page[page.length - 1]!.timeCreated
+        if (oldest + 1 < before) {
+          before = oldest + 1
+          skip = 0
+        } else {
+          // The whole page is from the second `before` already ends at.
+          skip += MONTH_PAGE_SIZE
+        }
+      }
     },
 
     async getVersionsForSeed(seedUid: string): Promise<AttestationLike[]> {
