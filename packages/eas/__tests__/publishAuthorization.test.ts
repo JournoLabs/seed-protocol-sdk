@@ -7,6 +7,7 @@ import {
   decodePublishAuthorizationData,
   type PublishAuthorizationDecoded,
 } from '../src/publishAuthorizationHelpers.js'
+import { nestedField } from './nestedField.js'
 
 const identity = '0x1111111111111111111111111111111111111111'
 const sessionKey = '0x2222222222222222222222222222222222222222'
@@ -46,6 +47,30 @@ describe('publishAuthorization helpers', () => {
     expect(decoded.sessionKey).toBe(sessionKey.toLowerCase())
     expect(decoded.grantedAt).toBe(100)
     expect(decoded.expiresAt).toBe(200)
+  })
+
+  it('decodePublishAuthorizationData reads the nested values the indexer returns', () => {
+    const permissionsHash = '0x' + 'cd'.repeat(32)
+    const decoded = decodePublishAuthorizationData(
+      JSON.stringify([
+        nestedField('identity', 'address', identity),
+        nestedField('sessionKey', 'address', sessionKey),
+        nestedField('app', 'address', app),
+        nestedField('scopes', 'string', PUBLISH_AUTHORIZATION_SCOPES),
+        nestedField('grantedAt', 'uint64', { type: 'BigNumber', hex: '0x6ac3e4b8' }),
+        nestedField('expiresAt', 'uint64', { type: 'BigNumber', hex: '0x6b3a8bb0' }),
+        nestedField('permissionsHash', 'bytes32', permissionsHash),
+      ]),
+    )
+    expect(decoded).toEqual({
+      identity,
+      sessionKey,
+      app,
+      scopes: PUBLISH_AUTHORIZATION_SCOPES,
+      grantedAt: 0x6ac3e4b8,
+      expiresAt: 0x6b3a8bb0,
+      permissionsHash,
+    })
   })
 
   it('assessPublishAuthorization returns valid / expired / scope_mismatch', () => {

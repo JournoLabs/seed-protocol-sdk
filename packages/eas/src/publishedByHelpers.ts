@@ -1,5 +1,6 @@
+import { asBytes32, asString, decodedFields, type DecodedField } from './decodedFields.js'
 import { keccak256Hex } from './keccak.js'
-import { bytes32FromNumberHex, normalizeBytes32Hex, isValidEasAttestationUid } from './easUid.js'
+import { normalizeBytes32Hex, isValidEasAttestationUid } from './easUid.js'
 
 /** EAS schema definition for tool PublishedBy sidecar attestations (revocable). */
 export const PUBLISHED_BY_SCHEMA_DEF =
@@ -55,57 +56,19 @@ export function verifyPublishedByBatch(params: {
   return normalizeBytes32Hex(expected) === normalizeBytes32Hex(params.batchHash)
 }
 
-type DecodedField = {
-  name?: string
-  value?: unknown
-  type?: string
-}
-
-function asBytes32(value: unknown): `0x${string}` {
-  if (typeof value === 'string') return normalizeBytes32Hex(value) as `0x${string}`
-  if (value && typeof value === 'object' && 'hex' in (value as object)) {
-    return bytes32FromNumberHex(String((value as { hex: string }).hex)) as `0x${string}`
-  }
-  return normalizeBytes32Hex(String(value ?? '')) as `0x${string}`
-}
-
-function asString(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (value && typeof value === 'object' && 'value' in (value as object)) {
-    return String((value as { value: unknown }).value ?? '')
-  }
-  return String(value ?? '')
-}
-
 /**
  * Decode PublishedBy fields from EAS `decodedDataJson` (preferred) or a JSON array of named fields.
  */
 export function decodePublishedByData(data: string | DecodedField[]): PublishedByDecoded {
-  const fields: DecodedField[] =
-    typeof data === 'string' ? (JSON.parse(data) as DecodedField[]) : data
-  const byName = new Map<string, DecodedField>()
-  for (const f of fields) {
-    if (f?.name) byName.set(f.name, f)
-  }
+  const fields = decodedFields(data)
 
-  const rawUids = byName.get('attestationUids')?.value
-  let attestationUids: `0x${string}`[] = []
-  if (Array.isArray(rawUids)) {
-    attestationUids = rawUids.map((u) => asBytes32(u))
-  } else if (
-    rawUids &&
-    typeof rawUids === 'object' &&
-    Array.isArray((rawUids as { value?: unknown }).value)
-  ) {
-    attestationUids = ((rawUids as { value: unknown[] }).value).map((u) => asBytes32(u))
-  }
-
+  const rawUids = fields.get('attestationUids')
   return {
-    seedUid: asBytes32(byName.get('seedUid')?.value),
-    versionUid: asBytes32(byName.get('versionUid')?.value),
-    attestationUids,
-    batchHash: asBytes32(byName.get('batchHash')?.value),
-    toolName: asString(byName.get('toolName')?.value),
-    toolVersion: asString(byName.get('toolVersion')?.value),
+    seedUid: asBytes32(fields.get('seedUid')),
+    versionUid: asBytes32(fields.get('versionUid')),
+    attestationUids: Array.isArray(rawUids) ? rawUids.map(asBytes32) : [],
+    batchHash: asBytes32(fields.get('batchHash')),
+    toolName: asString(fields.get('toolName')),
+    toolVersion: asString(fields.get('toolVersion')),
   }
 }

@@ -7,6 +7,7 @@ import {
   PUBLISHED_BY_SCHEMA_NAME,
 } from '../src/publishedByHelpers.js'
 import { normalizeBytes32Hex } from '../src/easUid.js'
+import { nestedField } from './nestedField.js'
 
 const uid = (n: string) => ('0x' + n.repeat(64).slice(0, 64)) as `0x${string}`
 
@@ -35,6 +36,32 @@ describe('publishedBy', () => {
         batchHash: uid('f'),
       }),
     ).toBe(false)
+  })
+
+  it('decodePublishedByData reads the nested values the indexer returns, and the batch verifies', () => {
+    const seedUid = uid('d')
+    const versionUid = uid('e')
+    const uids = [seedUid, versionUid, uid('f')]
+    const batchHash = hashPublishedByBatch(uids)
+    const decoded = decodePublishedByData(
+      JSON.stringify([
+        nestedField('seedUid', 'bytes32', seedUid),
+        nestedField('versionUid', 'bytes32', versionUid),
+        nestedField('attestationUids', 'bytes32[]', uids),
+        nestedField('batchHash', 'bytes32', batchHash),
+        nestedField('toolName', 'string', 'Permapress'),
+        nestedField('toolVersion', 'string', '1.0.0'),
+      ]),
+    )
+    expect(decoded).toEqual({
+      seedUid,
+      versionUid,
+      attestationUids: uids,
+      batchHash,
+      toolName: 'Permapress',
+      toolVersion: '1.0.0',
+    })
+    expect(verifyPublishedByBatch(decoded)).toBe(true)
   })
 
   it('decodePublishedByData reads decodedDataJson-shaped fields', () => {
