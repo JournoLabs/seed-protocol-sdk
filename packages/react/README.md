@@ -87,6 +87,8 @@ import { SeedHtml } from '@seedprotocol/react'
 <SeedHtml html={body} sanitize={(html) => DOMPurify.sanitize(html)} />
 ```
 
+To embed a [verification receipt](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/VERIFICATION.md) beside the content, pass it as `SeedHtml`'s `receipt` prop, or render `<SeedReceipt receipt={receipt} />` next to other content.
+
 ## API
 
 | Area | Exports |
@@ -100,7 +102,7 @@ import { SeedHtml } from '@seedprotocol/react'
 | Live data | `useLiveQuery` (Drizzle query to live rows), `useDbsAreReady`, `useIsDbReady` |
 | Sync and services | `useEasSyncProcesses`, `useEasSyncProcessById`, `useServices`, `useService`, `useGlobalServiceStatus`, `useSeedAddressRevision` |
 | Files | `useFiles`, `useImageFiles`, `useOPFSFiles`, `useEnsureLocalImage`, `OPFSFilesManager` |
-| Rendering | `SeedImage` (local `Image` property), `SeedMediaImage`, `SeedMediaAudio`, `SeedMediaVideo`, `SeedMediaFile`, `useResolvedMediaRef` (URL, Arweave tx id or seed UID strings), `SeedHtml`, `SeedJson`, `formatSeedJson` |
+| Rendering | `SeedImage` (local `Image` property), `SeedMediaImage`, `SeedMediaAudio`, `SeedMediaVideo`, `SeedMediaFile`, `useResolvedMediaRef` (URL, Arweave tx id or seed UID strings), `SeedHtml`, `SeedReceipt`, `SeedJson`, `formatSeedJson` |
 
 `useItem` and `useItemProperty` work without a provider: they fall back to a shared QueryClient with Seed defaults. The list hooks (`useSchemas`, `useModels`, `useItems`, `useItemProperties`, `useModelProperties`) should run inside `SeedProvider`, or inside your own `QueryClientProvider` with a client from `createSeedQueryClient()`.
 

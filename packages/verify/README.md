@@ -43,7 +43,8 @@ if (record) {
 
 A receipt is a set of claims a page embeds beside the content, described in [SPEC.md](SPEC.md). It
 holds no values, so a passing result covers the fields it names; the others are listed under
-`values` as `omitted`.
+`values` as `omitted`. [Verification receipts](../../docs/VERIFICATION.md) covers making and
+embedding one.
 
 ```ts
 import { readReceipt, verifyReceipt } from '@seedprotocol/verify'

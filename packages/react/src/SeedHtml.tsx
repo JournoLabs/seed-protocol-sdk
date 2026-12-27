@@ -18,7 +18,8 @@ export type SeedHtmlProps = DivProps & {
   render?: (props: { html: string }) => React.ReactNode
   /**
    * A verification receipt for the content shown, embedded with {@link SeedReceipt} right after the
-   * container or `render`'s output. It is embedded even when `html` is empty.
+   * container or `render`'s output. It is embedded even when `html` is empty. A receipt with a
+   * missing or wrongly encoded field throws `ReceiptError` during render.
    */
   receipt?: SeedReceiptData
 }

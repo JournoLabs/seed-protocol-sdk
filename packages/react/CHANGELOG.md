@@ -4,7 +4,7 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
-- `SeedReceipt` embeds a verification receipt as a `<script type="application/seed-receipt+json">` block. `SeedHtml` takes a `receipt` prop that embeds one right after its container or `render`'s output, also when `html` is empty. The receipt's type is exported as `SeedReceiptData`.
+- `SeedReceipt` embeds a verification receipt as a `<script type="application/seed-receipt+json">` block. `SeedHtml` takes a `receipt` prop that embeds one right after its container or `render`'s output, also when `html` is empty. A receipt with a missing or wrongly encoded field throws `ReceiptError` during render. The receipt's type is exported as `SeedReceiptData`.
 
 ## 0.8.6 (2026-12-27)
 

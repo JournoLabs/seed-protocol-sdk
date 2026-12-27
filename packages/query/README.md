@@ -88,6 +88,7 @@ const { items: owned } = await queryBySchema('publication', {
   timeCreated: number
   versionUid: string
   data: Record<string, unknown>  // canonical property map + relations
+  readAt?: number  // when it was read from EAS; absent for local-source records
 }
 ```
 
@@ -132,6 +133,16 @@ const posts = await getSeeds(postUids, {
 ```
 
 `versionUid` names one of the seed's live versions by its attester; it returns null (or no map entry) when the seed has no such version. A `patch` publish adds property attestations to the seed's current version instead of making a new one, so a version uid alone shows later patches to that version. `asOf` (unix seconds) leaves out attestations made after it, so the read shows the version as it was then; with `asOf` alone, the seed's newest version created by then is read. Relations, storage and attester filtering work as for the latest version, and related seeds are assembled at their latest version. With `include: 'data+changelog'`, `data` is the pinned version and the changelog still covers every version. See [ADR 0011](../../docs/adr/0011-reading-a-seed-at-a-version.md).
+
+## Receipts (`seedReceipt`, `seedReceipts`)
+
+```ts
+const record = await getSeed('0x...')
+const result = await seedReceipt(record!)
+// { receipt, leftOut } or { receipt: null, reason }
+```
+
+A receipt names the attestations and stored bodies behind what a page shows, for a reader to check with `@seedprotocol/verify`. It is read from EAS at `options.asOf`, else the record's `readAt`. See [Verification receipts](../../docs/VERIFICATION.md).
 
 ## Publications (`getInclusions`, `getStaff`, `pendingFor`)
 
