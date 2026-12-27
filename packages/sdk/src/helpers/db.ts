@@ -11,9 +11,10 @@ import {
 } from '@/seedSchema'
 import { ModelDefinitions } from '@/types'
 import { easName } from '@seedprotocol/eas'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { BaseDb } from '@/db/Db/BaseDb'
+import { isSqliteBusyError } from '@/browser/db/sqliteBusyRetry'
 import { SchemaType, schemas } from '@/seedSchema/SchemaSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { ModelPropertyMachineContext } from '@/ModelProperty/service/modelPropertyMachine'
@@ -22,6 +23,12 @@ import { refreshCachedProperties } from './cachedPropertyRefresh'
 // import { ModelProperty } from '@/ModelProperty/ModelProperty'
 import debug from 'debug'
 import { clearNameMatchLevels } from '@/db/read/nameMatchLevels'
+import {
+  metadataPropertyNameForms,
+  readModelMetadataProperties,
+  type MetadataProperty,
+} from '@/db/read/metadataProperty'
+import { AmbiguousModelError } from '@/Model/errors'
 import {
   resolveModelRecord,
   resolveModelRecordByNameOrType,
@@ -32,6 +39,7 @@ import { normalizePropertyRecordSchema } from '@/helpers/property'
 import { propertyDefinitionFromRow } from '@/helpers/propertyDefinition'
 import {
   findOrCreateModelRow,
+  freePropertyNames,
   inDefinitionsTransaction,
   linkModelToSchemaRow,
   renameModelRow,
@@ -101,32 +109,50 @@ export async function getItemStoragePropertiesForModel(
 }
 
 /**
- * Moves a renamed property's pending outbox edits (ADR 0019) to its new name, so they apply as the
- * property's. Its metadata rows need no move: readers match them by property_id (decision D4).
- * Returns the number of ops renamed.
+ * Moves a model's pending outbox ops (ADR 0019) to its properties' new names, so each applies to
+ * the property it was made on. Metadata rows need no move: readers match them by property_id
+ * (decision D4). All names change in one statement, since moving them one at a time would merge the
+ * ops of two properties that swap names.
+ * @param before - The model's properties before the renames, by row id as `after`
  */
-export async function renamePendingWritesForProperty(
-  modelName: string,
-  oldPropertyName: string,
-  newPropertyName: string,
-): Promise<number> {
-  const db = BaseDb.getAppDb()
-  if (!db) return 0
-  const renamed = await db
+async function movePendingWritesToNewNames(
+  db: AppDb,
+  model: NewModelRecord,
+  before: MetadataProperty[],
+  after: MetadataProperty[],
+): Promise<void> {
+  // An op names its property by key or by a stored form (`authorId`); a key wins over another
+  // property's stored form, as findMetadataPropertyByName reads it.
+  const newNames = new Map(before.map((old) => [old.name, after.find((row) => row.id === old.id)?.name ?? old.name]))
+  for (const old of before) {
+    const storageName = after.find((row) => row.id === old.id)?.storageName
+    for (const form of metadataPropertyNameForms(old)) {
+      if (storageName && !newNames.has(form)) newNames.set(form, storageName)
+    }
+  }
+  const moves = [...newNames].filter(([from, to]) => from !== to)
+  if (moves.length === 0) return
+
+  // The model's items: by model_file_id, and items with none by type when only this model has the name
+  const owners: SQL[] = model.schemaFileId ? [eq(seeds.modelFileId, model.schemaFileId)] : []
+  const named = await resolveModelRecord(model.name, {}, db).catch((error) => {
+    if (error instanceof AmbiguousModelError) return undefined
+    throw error
+  })
+  if (named?.id === model.id) owners.push(and(isNull(seeds.modelFileId), eq(seeds.type, easName(model.name)))!)
+  if (owners.length === 0) return
+
+  const cases = moves.map(([from, to]) => sql`WHEN ${from} THEN ${to}`)
+  await db
     .update(pendingWrites)
-    .set({ propertyName: newPropertyName })
+    .set({ propertyName: sql`CASE ${pendingWrites.propertyName} ${sql.join(cases, sql` `)} END` })
     .where(
       and(
-        eq(pendingWrites.propertyName, oldPropertyName),
+        inArray(pendingWrites.propertyName, moves.map(([from]) => from)),
         eq(pendingWrites.status, 'pending'),
-        inArray(
-          pendingWrites.seedLocalId,
-          db.select({ localId: seeds.localId }).from(seeds).where(eq(seeds.type, easName(modelName))),
-        ),
+        inArray(pendingWrites.seedLocalId, db.select({ localId: seeds.localId }).from(seeds).where(or(...owners))),
       ),
     )
-    .returning({ opId: pendingWrites.opId })
-  return renamed.length
 }
 
 type AppDb = NonNullable<ReturnType<typeof BaseDb.getAppDb>>
@@ -206,6 +232,13 @@ export const renameModelInDb = async (
   return inDefinitionsTransaction((tx) => renameModelRow(tx, oldName, newName, schemaNameOrId))
 }
 
+/** The innermost cause's message: Drizzle's own is the whole failed query. */
+const rootMessage = (error: unknown): string => {
+  let current = error
+  for (let depth = 0; depth < 5 && current instanceof Error && current.cause != null; depth++) current = current.cause
+  return current instanceof Error ? current.message : String(current)
+}
+
 /**
  * Writes a schema file's models, their property rows and their model_schemas links.
  * @param models - Models to write besides those in schemaFileData.propertyDefinitions
@@ -216,6 +249,7 @@ export const renameModelInDb = async (
  *   instances with the returned ids once it has committed. Without it the write runs in its own
  *   transaction and refreshes them itself.
  * @returns The schemaFileIds of the property rows this call changed
+ * @throws One error naming every model that couldn't be written; the caller's transaction must roll back
  */
 export const addModelsToDb = async (
   models: ModelDefinitions,
@@ -265,7 +299,7 @@ export const addModelsToDb = async (
   }
 
   const modelRecords = new Map<string, NewModelRecord>()
-  const modelProcessingErrors: Array<{ modelName: string; error: string }> = []
+  const failures: Array<{ modelName: string; error: unknown }> = []
   // Property rows this call changed, so cached ModelProperty instances can be given the new values
   const updatedPropertyFileIds: string[] = []
   const { generateId } = await import('./generateId')
@@ -279,12 +313,15 @@ export const addModelsToDb = async (
       modelRecords.set(modelName, modelRecord)
 
       const definitions = schemaFileData?.propertyDefinitions?.get(modelName) ?? {}
+      const propertyFileIds = schemaFileData?.propertyFileIds?.get(modelName)
+      const propertiesBefore = await readModelMetadataProperties(db, modelRecord.id!)
+      if (propertyFileIds) updatedPropertyFileIds.push(...(await freePropertyNames(db, modelRecord.id!, propertyFileIds)))
       for (const [propertyName, propertyValues] of Object.entries(definitions)) {
         if (!propertyValues) {
           throw new Error(`Property values not found for ${propertyName}`)
         }
         // IDs are assigned before this is called; a generated one doesn't replace a stored id.
-        const propertyFileId = schemaFileData?.propertyFileIds?.get(modelName)?.get(propertyName)
+        const propertyFileId = propertyFileIds?.get(propertyName)
 
         let refModelId: number | null = null
         const refModelName = propertyValues.ref || propertyValues.refModelName
@@ -320,16 +357,24 @@ export const addModelsToDb = async (
         )
         if (changed && row?.schemaFileId) updatedPropertyFileIds.push(row.schemaFileId)
       }
-    } catch (error: any) {
-      const errorMessage = error?.message || String(error)
-      logger(`Error processing model "${modelName}": ${errorMessage}`)
-      modelProcessingErrors.push({ modelName, error: errorMessage })
-      // Continue processing other models even if one fails
+      if (propertiesBefore.length > 0) {
+        const propertiesAfter = await readModelMetadataProperties(db, modelRecord.id!)
+        await movePendingWritesToNewNames(db, modelRecord, propertiesBefore, propertiesAfter)
+      }
+    } catch (error) {
+      // Go on, so the error thrown below names every model that fails
+      failures.push({ modelName, error })
     }
   }
 
-  if (modelProcessingErrors.length > 0) {
-    console.warn(`[addModelsToDb] Errors occurred while processing ${modelProcessingErrors.length} model(s):`, modelProcessingErrors.map(e => `${e.modelName}: ${e.error}`).join('; '))
+  // Thrown so the transaction rolls back: rows committed without these models' properties would
+  // carry the file's content hash, and the next apply would skip the file.
+  if (failures.length > 0) {
+    throw new Error(
+      `Could not write ${failures.map(({ modelName, error }) => `model "${modelName}": ${rootMessage(error)}`).join('; ')}`,
+      // A locked database is retried whole (BaseDb.transaction), which looks for it in the cause
+      { cause: (failures.find(({ error }) => isSqliteBusyError(error)) ?? failures[0]).error },
+    )
   }
 
   if (schemaRecord?.id) {

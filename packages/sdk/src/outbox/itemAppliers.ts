@@ -748,7 +748,12 @@ export function startItemOutbox(): void {
       prepare: async (op) => {
         if (outboxOpValue<DeleteOp>(op)?.mode !== 'discard') await requireOwned(op)
       },
-      apply: async (op, tx): Promise<DeleteResult> => applyDelete(op, outboxOpValue<DeleteOp>(op)!, tx),
+      apply: async (op, tx): Promise<DeleteResult> => {
+        const value = outboxOpValue<DeleteOp>(op)!
+        // The op's own name: a schema apply that renames the property while the op waits updates it
+        const renamed = 'propertyNames' in value && op.propertyName ? { ...value, propertyNames: [op.propertyName] } : value
+        return applyDelete(op, renamed, tx)
+      },
     })
   }
   startOutbox()

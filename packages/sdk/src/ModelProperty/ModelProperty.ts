@@ -995,6 +995,7 @@ export class ModelProperty {
       .leftJoin(modelsTable, eq(modelsTable.id, propertiesTable.refModelId))
       .where(inArray(propertiesTable.schemaFileId, [...ids]))
 
+    const renamed: Array<{ instance: ModelProperty; propertyFileId: string; nameKey: string }> = []
     for (const row of rows) {
       const propertyFileId = row.property.schemaFileId
       if (!propertyFileId || !row.property.name) continue
@@ -1041,14 +1042,16 @@ export class ModelProperty {
         if (Object.keys(changed).length === 0) continue
 
         instance._service.send({ type: 'syncedFromStorage', values: changed })
-        // Renamed: creating the property by its new name finds it
-        if (changed.name && context.modelName) {
-          const ownNameKey = this.cache.keysOf(instance).includes(`${context.modelName}:${context.name}`)
-          if (ownNameKey && !this.cache.peek(`${context.modelName}:${changed.name}`)) {
-            this.cache.setKeys(instance, [propertyFileId, `${context.modelName}:${changed.name}`])
-          }
+        if (changed.name && context.modelName && this.cache.keysOf(instance).includes(`${context.modelName}:${context.name}`)) {
+          this.cache.setKeys(instance, [propertyFileId])
+          renamed.push({ instance, propertyFileId, nameKey: `${context.modelName}:${changed.name}` })
         }
       }
+    }
+    // Renamed: creating the property by its new name finds it. Keyed once every old name is given
+    // up, so two properties that swapped names each get the other's key.
+    for (const { instance, propertyFileId, nameKey } of renamed) {
+      if (!this.cache.peek(nameKey)) this.cache.setKeys(instance, [propertyFileId, nameKey])
     }
   }
 
