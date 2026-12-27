@@ -6,7 +6,7 @@
  * When a consumer re-bundles the SDK, those export names can change and
  * destructuring throws "Cannot destructure property 'X' of '(intermediate value)' as it is undefined".
  *
- * Scans all .js under dist/, excludes dist/cjs/.
+ * Scans all .js under dist/.
  * Usage: node scripts/check-dist-fragile-dynamic-imports.js [--fail]
  *   --fail  Exit 1 if any match found; otherwise exit 0 and print matches.
  */
@@ -29,9 +29,7 @@ function* walkJsFiles(dir) {
   if (!existsSync(dir)) return
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    const relFromDist = path.relative(distDir, full)
     if (entry.isDirectory()) {
-      if (relFromDist === 'cjs' || relFromDist.startsWith('cjs' + path.sep)) continue
       yield* walkJsFiles(full)
     } else if (entry.isFile() && entry.name.endsWith('.js')) {
       yield full

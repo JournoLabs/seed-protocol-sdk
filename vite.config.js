@@ -379,6 +379,7 @@ export default defineConfig({
             'packages/publish/src/services/publish/helpers/ensureEasSchemas.attestedOnly.test.ts',
             'packages/publish/src/services/publish/helpers/ensureEasSchemas.forModels.test.ts',
             'packages/publish/src/services/publish/splitPublish.restart.test.ts',
+            'packages/publish/src/services/arweaveL1Finalize/followClient.clientStop.test.ts',
             'packages/publish/src/services/publishManager/actors/savePublish.clientStop.test.ts',
             'packages/publish/src/services/publishManager/stopDuringRestore.test.ts',
             'packages/react/__tests__/**/*.node.test.tsx',

@@ -1,9 +1,8 @@
 # Releasing
 
-All 11 public packages (`eas`, `arweave`, `vite`, `query`, `sdk`, `feed`,
-`feed-hyper`, `gateway-hyper`, `react`, `publish`, `mapping`) publish from CI at one
-shared version, with npm provenance, through npm trusted publishing. There is no npm
-token. The decision is recorded in [ADR 0007](adr/0007-ci-publishing-and-branch-prereleases.md).
+The packages in `PUBLISH_ORDER` in [`scripts/release-channel.js`](../scripts/release-channel.js)
+publish from CI at one shared version, with npm provenance, through npm trusted publishing. There is
+no npm token. The decision is recorded in [ADR 0007](adr/0007-ci-publishing-and-branch-prereleases.md).
 
 ## Channels
 

@@ -16,6 +16,8 @@ All notable changes to this package are documented in this file.
 - `pickLatestPropertyAttestationsByRefAndSchema`: two attestations of one schema at the same second: the current one no longer depends on the indexer's row order. The greater `time` wins, then the lower `id`.
 - `decodePublishedByData` and `decodePublishAuthorizationData` read `bytes32` fields from the indexer's rows. `seedUid`, `versionUid`, `batchHash` and `permissionsHash` came back as `''`, so `verifyPublishedByBatch` was false for every valid row.
 - `decodePublishAuthorizationData` and `decodeDomainOwnershipData` read `uint64` fields from the indexer's rows. `grantedAt`, `expiresAt` and `verifiedAt` came back as 0, so `assessPublishAuthorization` checked only the attestation's own expiry, not the grant's.
+- `getEncryptionKeysFromEas` finds the keys of an address given without `0x` or with spaces around it. It returned none. For a string that isn't an address it returns `[]` without a request; it asked the indexer for every account's registrations and discarded them.
+- `getItemVersionsFromEas`, `getItemPropertiesFromEas`, `getCanonicalItemPropertiesFromEas` and the `refUIDs` of `getPublishedByFromEas` accept a uid in upper case. They found nothing for one.
 
 ## 0.8.5 (2026-12-11)
 

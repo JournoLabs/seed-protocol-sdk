@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 
@@ -132,5 +132,33 @@ describe('feed content cache keyed on query', () => {
     expect(badYear.status).toBe(400)
     expect(badMonth.status).toBe(400)
     expect(mockGetMonthItems).not.toHaveBeenCalled()
+  })
+
+  it('writes inside the cache folder whatever the requested name', async () => {
+    const inner = join(cacheDir, 'feed')
+    mkdirSync(inner)
+    process.env.CACHE_DIR = inner
+    resetCacheManager()
+    mockFetchFeedItems.mockResolvedValue({ items: [post('First')], etag: '"q1"' })
+
+    await handleFeedRequest('../escaped', 'rss')
+    await handleFeedRequest('posts', 'rss')
+
+    expect(readdirSync(cacheDir)).toEqual(['feed'])
+    const files = readdirSync(inner)
+    expect(files).toHaveLength(2)
+    expect(files).toContain('post-rss.json')
+  })
+
+  it('keeps separate files for names that differ only in replaced characters', async () => {
+    mockFetchFeedItems.mockResolvedValue({ items: [post('First')], etag: '"q1"' })
+    await handleFeedRequest('field.note', 'rss')
+    // Read from disk, not from memory
+    resetCacheManager()
+    const other = await handleFeedRequest('field_note', 'rss')
+    expect(other.headers.get('X-Cache')).toBe('MISS')
+    resetCacheManager()
+    expect((await handleFeedRequest('field.note', 'rss')).headers.get('X-Cache')).toBe('HIT')
+    expect(readdirSync(cacheDir)).toHaveLength(2)
   })
 })

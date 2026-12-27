@@ -136,7 +136,6 @@
       "entry": [
         "src/index.ts",
         "src/node/index.ts",
-        "src/vite/index.ts",
         "src/drizzle/index.ts",
         "src/platform/index.ts",
         "src/platform/index.node.ts",

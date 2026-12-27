@@ -102,7 +102,7 @@ When the item's seed is revoked (`seeds.revoked_at` set), the publish payload as
 Other items' relations to this item aren't rewritten. When a referring item is published, each relation, list member and image/file ref it attests is checked against the local seed it points at:
 
 - A ref to a published, live seed attests that seed's current uid. A ref stored as the `seedLocalId` follows the item, and so does a ref stored as the old `seedUid` while this database still has the old version rows (they record the old uid), so the next publish of the referrer attests the new uid. On-chain, the referrer's earlier attestation still points at the old, revoked seed until then.
-- A ref to a seed whose attestation is revoked (unpublished, not yet republished) stops the publish before anything is uploaded or attested: `getPublishPayload` and `validateItemForPublish` fail with `RelatedItemUnpublishedError` (validation code `related_item_unpublished`), whose `unpublishedRelatedItems` name each item (`propertyName`, `modelName`, `seedLocalId`, `seedUid`). Republish those items or remove the references. `summarizePublishWork` lists them in `unpublishedRelatedItems`, `getUnpublishedRelatedItems(item)` returns them, and the publish package's checking step fails with them before registering schemas.
+- A ref to a seed whose attestation is revoked (unpublished, not yet republished) stops the publish before anything is uploaded or attested: `getPublishPayload` and `validateItemForPublish` fail with `RelatedItemUnpublishedError` (validation code `related_item_unpublished`), whose `unpublishedRelatedItems` name each item (`propertyName`, `modelName`, `seedLocalId`, `seedUid`). Republish those items or remove the references. `summarizePublishWork` and `summarizePublishUploads` list them in `unpublishedRelatedItems`, and the publish package's checking step fails with them before registering schemas.
 - Refs already attested on the referrer and not attested again (a patch publish skips them) aren't checked; a `new_version` publish or a republish attests every ref and checks them all.
 - A uid with no local seed (e.g. a server publishing on someone's behalf) is attested as is.
 
@@ -131,4 +131,4 @@ When a publishing tool mediates unpublish, call `revokePublishedBy({ wallet: too
 
 - [Publishing.md](./PUBLISHING.md) – Publish flow, schema setup, and PublishedBy sidecar
 - [DOMAIN_OWNERSHIP.md](./DOMAIN_OWNERSHIP.md) – Tool domain ownership sidecar (DNS TXT + RDAP + EAS)
-- [getSeedsBySchemaName](../packages/sdk/src/eas.ts), [getSeedsFromSchemaUids](../packages/sdk/src/eas.ts), [getPublishedByFromEas](../packages/sdk/src/eas.ts) – EAS queries that exclude revoked by default
+- [getSeedsBySchemaName](../packages/eas/src/api.ts), [getSeedsFromSchemaUids](../packages/sdk/src/eas.ts), [getPublishedByFromEas](../packages/eas/src/publishedBy.ts) – EAS queries that exclude revoked by default
