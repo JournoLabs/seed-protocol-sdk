@@ -8,12 +8,28 @@ import {
 
 import type { DataItemHeader } from './arweave/dataItem.js'
 import { readBody, readDataItemHeader } from './arweave/gateway.js'
-import { attestationsCheck, type Chain, confirmOnChain, Ledger, lower, openChain } from './checks/attestations.js'
-import { type Currency, currencyCheck, newCurrency, newerVersion } from './checks/currency.js'
+import {
+  attestationsCheck,
+  type Chain,
+  confirmOnChain,
+  distrustConflicted,
+  Ledger,
+  lower,
+  openChain,
+} from './checks/attestations.js'
+import {
+  addProperties,
+  type Currency,
+  currencyCheck,
+  markChanged,
+  newCurrency,
+  newerVersion,
+  readLatestRows,
+} from './checks/currency.js'
 import { evaluateRecord, type Nested, type Subject, type View } from './checks/record.js'
 import { revocationCheck } from './checks/revocation.js'
 import { modelOf, type Reads, storageCheck, versionAt } from './checks/storage.js'
-import { equalValues, fieldsOf, keysOfFields, matchKey, pickField, valuesCheck } from './checks/values.js'
+import { fieldsOf, keysOfFields, matchKey, valuesCheck } from './checks/values.js'
 import { DEFAULT_GATEWAYS } from './checks/urls.js'
 import { type IndexerRow, readAttestations, ServiceError } from './eas/indexer.js'
 import { coveredTime, currentProperties, readProperties, readSeedAt, type SeedAt } from './eas/seedAt.js'
@@ -179,7 +195,7 @@ async function check(
   /** A Version's properties, and which of them were current. */
   const viewOf = async (of: IndexerRow): Promise<View> => {
     const rows = await context.properties(of)
-    for (const row of rows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
+    addProperties(ledger, rows)
     const current = currentProperties(rows, context.asOf ?? coveredTime(of, rows))
     return { version: of, all: fieldsOf(rows), current: fieldsOf(current) }
   }
@@ -192,17 +208,7 @@ async function check(
   const latest = newerVersion(found.versions, version)
   currency.latestVersionUid = latest?.id
   currency.patched = context.asOf !== undefined && rows.some((row) => !row.revoked && row.timeCreated > asOf)
-  let latestRows: IndexerRow[] | undefined = rows
-  if (latest) {
-    try {
-      latestRows = await context.properties(latest)
-      for (const row of latestRows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
-    } catch (error) {
-      if (!(error instanceof ServiceError)) throw error
-      latestRows = undefined
-      currency.unknown.push(error.message)
-    }
-  }
+  const latestRows = await readLatestRows(latest, rows, context.properties, ledger, currency)
 
   const keysOf = keysOfFields(context.models, subject.schemaName || modelOf(seed))
   const beforeAsOf = version.timeCreated <= asOf
@@ -228,14 +234,7 @@ async function check(
   items.push(...(evaluation?.items ?? []))
 
   for (const { row, key } of evaluation?.shown ?? []) ledger.show(row, key)
-  const newest = latestRows && fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY))
-  for (const { key, field } of evaluation?.matched ?? []) {
-    const now = newest && pickField(newest.filter((f) => f.name === field.name))
-    const gone = !now?.record || now.row.revoked
-    if (newest && field.record && (gone || !equalValues(field.type, field.record.value, now.record!.value))) {
-      currency.changed.add(key)
-    }
-  }
+  markChanged(evaluation?.matched ?? [], latestRows, currency)
   for (const { key, link } of evaluation?.links ?? []) {
     if (link.changed) currency.changed.add(key)
     if (link.unknown) currency.unknown.push(link.unknown)
@@ -243,15 +242,8 @@ async function check(
 
   await verifyNested(evaluation?.nested ?? [], result, currency, context, new Set([...ancestors, lower(seed.id)]))
 
-  // A uid with two rows vouches for nothing, wherever the second one turned up.
-  const unreliable = [seed.id, version.id].some((uid) => ledger.conflicted(uid))
   const stored = evaluation?.stored ?? []
-  for (const item of [...items, ...stored]) {
-    const uids = [...(item.uid ? [item.uid] : []), ...(evaluation?.relies.get(item) ?? [])]
-    if (item.status === 'omitted' || !(unreliable || uids.some((uid) => ledger.conflicted(uid)))) continue
-    item.status = 'not_checked'
-    item.detail = 'the indexer gave two different rows under one uid'
-  }
+  distrustConflicted([...items, ...stored], ledger, [seed.id, version.id], evaluation?.relies)
 
   const onChain = await confirmOnChain(context.chain, ledger)
   const late = beforeAsOf ? undefined : notChecked(`Version ${version.id} was made after asOf`)

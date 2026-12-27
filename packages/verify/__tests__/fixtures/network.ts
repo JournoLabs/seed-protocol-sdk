@@ -7,11 +7,17 @@ export type Item = ReturnType<typeof dataItem>
 
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
 
+export type Outages = {
+  gatewaysDown?: boolean
+  /** Whether the indexer answers 503 to the request for these uids (by `id` or `refUID`). */
+  easDown?: (uids: string[]) => boolean
+}
+
 /**
  * Every gateway in `gateways` (any origin when it is left out) holds `items`; other URLs are the
  * EAS indexer.
  */
-export function fakeNetwork(rows: IndexerRow[], items: Item[], { gatewaysDown = false } = {}) {
+export function fakeNetwork(rows: IndexerRow[], items: Item[], { gatewaysDown = false, easDown }: Outages = {}) {
   const eas = fakeEas(rows)
   const urls: string[] = []
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -19,7 +25,11 @@ export function fakeNetwork(rows: IndexerRow[], items: Item[], { gatewaysDown = 
     urls.push(url.href)
     const id = /^\/raw\/(.+)$/.exec(url.pathname)?.[1]
     const request = init?.body ? JSON.parse(String(init.body)) : undefined
-    if (!id && request.operationName !== 'VerifyDataItem') return eas.fetch(input, init)
+    if (!id && request.operationName !== 'VerifyDataItem') {
+      const { where } = request.variables
+      if (easDown?.((where.id ?? where.refUID).in)) return new Response('no', { status: 503 })
+      return eas.fetch(input, init)
+    }
     if (gatewaysDown) throw new TypeError('fetch failed')
     if (id) {
       const found = items.find((item) => item.txId === id)

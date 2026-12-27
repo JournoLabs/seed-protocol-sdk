@@ -18,7 +18,7 @@ import {
   walkLink,
 } from './storage.js'
 import { arweaveUrl, namesContent, untrusted } from './urls.js'
-import { equalValues, type Field, type KeysOf, matchKey, newestFirst, pickField } from './values.js'
+import { equalValues, type Field, type KeysOf, matchKey, newestFirst, omittedFields, pickField } from './values.js'
 
 export type Subject = {
   seedUid: string
@@ -344,14 +344,9 @@ async function evaluate(view: View, env: Env): Promise<Evaluation> {
   refuseMixedVersions(storageVersions)
   if (isStorage) await checkOwnContent(view, contents, ownId, env, evaluation)
 
-  let omittedList = false
-  for (const field of view.current) {
-    if (!field.record || field.row.revoked || names.has(field.name)) continue
-    names.add(field.name)
-    const same = view.current.filter((other) => other.name === field.name)
-    items.push({ key: keysOf(field).keys[0]!, status: 'omitted', uid: pickField(same)!.row.id })
-    omittedList ||= field.isList
-  }
+  const omitted = omittedFields(view.current, names, keysOf)
+  items.push(...omitted.map(({ item }) => item))
+  const omittedList = omitted.some(({ field }) => field.isList)
   // Without models, a list the app keys through them looks like a computed field.
   if (!env.hasModels && omittedList) {
     for (const item of items) {

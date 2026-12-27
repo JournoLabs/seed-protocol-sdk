@@ -11,8 +11,16 @@ import {
   toCamelCase,
 } from '@seedprotocol/eas/lite'
 
-import { attestationsCheck, confirmOnChain, Ledger, lower } from './checks/attestations.js'
-import { type Currency, currencyCheck, newCurrency, newerVersion } from './checks/currency.js'
+import { attestationsCheck, confirmOnChain, distrustConflicted, Ledger, lower } from './checks/attestations.js'
+import {
+  addProperties,
+  type Currency,
+  currencyCheck,
+  markChanged,
+  newCurrency,
+  newerVersion,
+  readLatestRows,
+} from './checks/currency.js'
 import { addStored } from './checks/record.js'
 import { revocationCheck } from './checks/revocation.js'
 import {
@@ -27,7 +35,7 @@ import {
   versionAt,
   walkLink,
 } from './checks/storage.js'
-import { equalValues, type Field, fieldsOf, pickField, valuesCheck } from './checks/values.js'
+import { type Field, fieldsOf, keysOfFields, omittedFields, pickField, valuesCheck } from './checks/values.js'
 import { type IndexerRow, readAttestations, ServiceError } from './eas/indexer.js'
 import { currentProperties, type SeedAt } from './eas/seedAt.js'
 import { parseReceipt, type SeedReceipt } from './receipt.js'
@@ -107,6 +115,21 @@ function refuse(run: Run, key: string, row: IndexerRow, detail: string): void {
   run.refused.push({ key, uid: row.id, status: 'failed', detail })
 }
 
+/** `read`, or the item `not_checked` when a request it made failed. */
+async function unlessUnreachable(
+  run: Run,
+  { key, uid }: { key: string; uid: string },
+  read: () => Promise<VerifyItem>,
+): Promise<VerifyItem> {
+  try {
+    return await read()
+  } catch (error) {
+    if (!(error instanceof ServiceError)) throw error
+    run.currency.unknown.push(`${key}: ${error.message}`)
+    return { key, uid, status: 'not_checked', detail: error.message }
+  }
+}
+
 /** The item for a claimed uid that isn't among the Version's properties. */
 async function elsewhere(run: Run, key: string, uid: string): Promise<VerifyItem> {
   const { context, seed, version } = run
@@ -134,7 +157,7 @@ async function checkProperty(run: Run, claim: SeedReceipt['properties'][number])
   const { key, uid, easName } = claim
   const row = run.rows.find((r) => lower(r.id) === uid)
   if (!row) {
-    run.values.push(await elsewhere(run, key, uid))
+    run.values.push(await unlessUnreachable(run, claim, () => elsewhere(run, key, uid)))
     return
   }
   ledger.show(row, key)
@@ -254,9 +277,20 @@ async function checkStorageClaims(run: Run, claims: readonly StorageClaim[]): Pr
       })
       continue
     }
+    // Its key can't be one an attested field of the Version already holds.
+    const holder = own
+      ? run.current.find(
+          (field) =>
+            field.record && !field.row.revoked && field.name !== STORAGE_PROPERTY && heldUnder(field, withoutIndex(name)),
+        )
+      : undefined
+    if (holder) {
+      const detail = `${name} holds ${holder.name}, not the content of the seed`
+      run.values.push({ key: name, uid: holder.row.id, status: 'failed', detail })
+    }
     if (own) run.named.add(STORAGE_PROPERTY)
-    const item = await checkStorage(run, claim, name)
-    if (own && !run.values.some((other) => other.uid === claim.uid)) {
+    const item = await unlessUnreachable(run, { key: name, uid: claim.uid }, () => checkStorage(run, claim, name))
+    if (own && !holder && !run.values.some((other) => other.uid === claim.uid)) {
       run.values.push({ ...item })
     }
     addStored(run.stored, item)
@@ -264,12 +298,16 @@ async function checkStorageClaims(run: Run, claims: readonly StorageClaim[]): Pr
 }
 
 /**
- * Checks the stored content behind the values claimed that no storage entry covers, so a receipt
- * can't leave content unchecked by leaving its entry out.
+ * Checks the stored content behind `fields`, and the seed's own, where no storage entry covers it:
+ * a receipt can't leave content unchecked by leaving its entry out.
  */
-async function checkUnlistedContent(run: Run, claims: readonly StorageClaim[]): Promise<void> {
+async function checkUnlistedContent(
+  run: Run,
+  fields: readonly { key: string; field: Field }[],
+  claims: readonly StorageClaim[],
+): Promise<void> {
   const listed = new Set(claims.map((claim) => claim.storageSeedUid))
-  const targets = run.matched.flatMap(({ key, field }) =>
+  const targets = fields.flatMap(({ key, field }) =>
     field.isRelation
       ? uidsOf(field).map((uid, i) => ({ uid, key: field.isList ? `${withoutIndex(key)}[${i}]` : key }))
       : [],
@@ -323,22 +361,12 @@ function checkVersion(run: Run, versions: readonly IndexerRow[]): void {
   if (detail) run.values.push({ key: 'versionUid', uid: version.id, status: 'failed', detail })
 }
 
-function omitted({ current, named }: Run): VerifyItem[] {
-  const names = new Set(named)
-  return current.flatMap((field) => {
-    if (!field.record || field.row.revoked || names.has(field.name)) return []
-    names.add(field.name)
-    const uid = pickField(current.filter((other) => other.name === field.name))!.row.id
-    return [{ key: recordKeysOf(field.name, field).key, status: 'omitted' as const, uid }]
-  })
-}
-
 function valuesOf(items: VerifyItem[], isRelated: boolean): VerifyCheck {
   const check = valuesCheck(items, new Set())
   if (items.some((item) => item.status !== 'omitted')) return check
   // A receipt claims nothing about a related seed's values, so there is nothing that could fail.
   return isRelated
-    ? { ...check, status: 'passed', detail: 'a receipt names no values of a related seed' }
+    ? { ...check, status: 'passed', detail: 'the Version was checked' }
     : { ...check, detail: 'the receipt names no values' }
 }
 
@@ -371,12 +399,13 @@ async function check(
   ledger.show(version, 'version')
   for (const row of found.versions) ledger.add(row, 'version')
   const rows = await context.properties(version)
-  for (const row of rows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
+  addProperties(ledger, rows)
 
   const currency = newCurrency()
   const latest = newerVersion(found.versions, version)
   currency.latestVersionUid = latest?.id
   currency.patched = rows.some((row) => !row.revoked && row.timeCreated > asOf)
+  const latestRows = await readLatestRows(latest, rows, context.properties, ledger, currency)
 
   const run: Run = {
     context,
@@ -397,37 +426,18 @@ async function check(
   for (const claim of claims.properties) await checkProperty(run, claim)
   await checkStorageClaims(run, claims.storage)
   const related = await checkRelated(run, claims.related)
-  if (!claims.isRelated) await checkUnlistedContent(run, claims.storage)
+  const omitted = omittedFields(run.current, run.named, keysOfFields(undefined, ''))
+  // A related entry names no values, so the content behind every one of its fields is checked.
+  const shown = claims.isRelated ? omitted.map(({ item, field }) => ({ key: item.key, field })) : run.matched
+  await checkUnlistedContent(run, shown, claims.storage)
+  markChanged(run.matched, latestRows, currency)
 
-  // What the claimed values have become.
-  let latestRows: IndexerRow[] | undefined = rows
-  if (latest) {
-    try {
-      latestRows = await context.properties(latest)
-      for (const row of latestRows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
-    } catch (error) {
-      if (!(error instanceof ServiceError)) throw error
-      latestRows = undefined
-      currency.unknown.push(error.message)
-    }
-  }
-  const newest = latestRows && fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY))
-  for (const { key, field } of run.matched) {
-    const now = newest && pickField(newest.filter((f) => f.name === field.name))
-    const gone = !now?.record || now.row.revoked
-    if (newest && field.record && (gone || !equalValues(field.type, field.record.value, now.record!.value))) {
-      currency.changed.add(key)
-    }
-  }
-
-  const items = [...run.values, ...omitted(run)]
-  // A uid with two rows vouches for nothing, wherever the second one turned up.
-  const unreliable = [seed.id, version.id].some((uid) => ledger.conflicted(uid))
-  for (const item of [...items, ...run.stored]) {
-    if (item.status === 'omitted' || !(unreliable || (item.uid && ledger.conflicted(item.uid)))) continue
-    item.status = 'not_checked'
-    item.detail = 'the indexer gave two different rows under one uid'
-  }
+  const items = [...run.values, ...omitted.map(({ item }) => item)]
+  const vital = [seed.id, version.id]
+  distrustConflicted([...items, ...run.stored], ledger, vital)
+  const values = valuesOf(items, claims.isRelated === true)
+  // With nothing claimed there is no item to carry the doubt.
+  if (vital.some((uid) => ledger.conflicted(uid)) && values.status === 'passed') values.status = 'not_checked'
 
   const onChain = await confirmOnChain(context.chain, ledger)
   const attestations = withRefused(attestationsCheck(ledger, onChain, seed.attester), run.refused)
@@ -436,7 +446,7 @@ async function check(
     related,
     ...(ledger.problem(seed) ? {} : { attester: seed.attester }),
     attestations,
-    values: valuesOf(items, claims.isRelated === true),
+    values,
     storage: storageOf(run.stored),
     currency: currencyCheck(currency),
     revocation: revocationCheck(ledger, onChain),

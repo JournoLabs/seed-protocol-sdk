@@ -72,6 +72,25 @@ export class Ledger {
   }
 }
 
+/**
+ * A uid with two rows vouches for nothing, wherever the second one turned up: items resting on it,
+ * or all of them when it is one of `vital`, become `not_checked`. Omitted fields claim nothing.
+ */
+export function distrustConflicted(
+  items: readonly VerifyItem[],
+  ledger: Ledger,
+  vital: readonly string[],
+  relies?: ReadonlyMap<VerifyItem, string[]>,
+): void {
+  const unreliable = vital.some((uid) => ledger.conflicted(uid))
+  for (const item of items) {
+    const uids = [...(item.uid ? [item.uid] : []), ...(relies?.get(item) ?? [])]
+    if (item.status === 'omitted' || !(unreliable || uids.some((uid) => ledger.conflicted(uid)))) continue
+    item.status = 'not_checked'
+    item.detail = 'the indexer gave two different rows under one uid'
+  }
+}
+
 /** One RPC's answers, shared by the seed and its related seeds. */
 export type Chain = {
   /** Why nothing can be read on chain, else undefined. */

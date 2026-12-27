@@ -7,7 +7,7 @@ import type { SeedVerification, VerifyOptions } from '../src/types.js'
 import { verifyReceipt } from '../src/verifyReceipt.js'
 import { dataItem, utf8 } from './fixtures/dataItem.js'
 import { AUTHOR, type EasRowFields, ENDPOINT, OTHER, propertyRow, seedRow, versionRow, ZERO_UID } from './fixtures/eas.js'
-import { fakeNetwork, type Item } from './fixtures/network.js'
+import { fakeNetwork, type Item, type Outages } from './fixtures/network.js'
 
 const hash = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 
@@ -56,12 +56,12 @@ const receipt = (changes: Partial<SeedReceipt> = {}): SeedReceipt => ({
   ...changes,
 })
 
-type World = { rows?: IndexerRow[]; items?: Item[]; gatewaysDown?: boolean }
+type World = Outages & { rows?: IndexerRow[]; items?: Item[] }
 
-const run = (subject = receipt(), { rows = ROWS, items = [post], gatewaysDown }: World = {}, options: VerifyOptions = {}) =>
+const run = (subject = receipt(), { rows = ROWS, items = [post], ...outages }: World = {}, options: VerifyOptions = {}) =>
   verifyReceipt(subject, {
     easEndpoint: ENDPOINT,
-    fetch: fakeNetwork(rows, items, { gatewaysDown }).fetch,
+    fetch: fakeNetwork(rows, items, outages).fetch,
     ...options,
   })
 
@@ -306,7 +306,83 @@ describe('verifyReceipt', () => {
     })
   })
 
+  describe('a failed request', () => {
+    const unknown = propertyRow(version, { time: 130, values: ['Unknown'] })
+
+    it('leaves only the property claim it was for unchecked', async () => {
+      const subject = receipt({
+        properties: [
+          { key: 'title', easName: 'title', uid: unknown.id },
+          { key: 'cos', easName: 'co_author_identity_ids', uid: authors.id },
+        ],
+      })
+      const result = await run(subject, { easDown: (uids) => uids.includes(unknown.id) })
+      expect(item(result, 'values', 'title')).toMatchObject({ status: 'not_checked' })
+      expect(item(result, 'values', 'cos')).toMatchObject({ status: 'passed' })
+      expect(result.storage.status).toBe('passed')
+    })
+
+    it('leaves only the storage claim it was for unchecked', async () => {
+      const result = await run(receipt(), { easDown: (uids) => uids.includes(html.seed.id) })
+      expect(result.values.status).toBe('passed')
+      expect(item(result, 'storage', 'html')).toMatchObject({ status: 'not_checked' })
+      expect(result.attestations.status).toBe('passed')
+    })
+  })
+
+  describe('a seed that is itself Html', () => {
+    const own = (key: string) =>
+      receipt({
+        seedUid: html.seed.id,
+        versionUid: html.version.id,
+        properties: [],
+        storage: [{ ...storage, key, storageSeedUid: html.seed.id }],
+        related: [],
+      })
+    const caption = propertyRow(html.version, { definition: 'string caption', values: ['A caption'], time: 120 })
+
+    it('passes its own content', async () => {
+      const result = await run(own('html'), { rows: [...ROWS, caption] })
+      expect(statuses(result)).toEqual(PASSED)
+    })
+
+    it('fails values for a key another field holds', async () => {
+      const result = await run(own('caption'), { rows: [...ROWS, caption] })
+      expect(item(result, 'values', 'caption')).toMatchObject({ status: 'failed' })
+      expect(result.values.status).toBe('failed')
+    })
+  })
+
   describe('related claims', () => {
+    const avatarBody = utf8('<p>avatar</p>')
+    const avatarItem = dataItem(avatarBody)
+    const avatar = storageSeed(avatarItem.txId, { bump: 2 })
+    const pointer = propertyRow(author.version, { definition: 'bytes32 avatar', values: [avatar.seed.id], time: 120 })
+    const withAvatar = { rows: [...ROWS, pointer, ...avatar.rows], items: [post, avatarItem] }
+
+    it('checks the stored content of a related seed', async () => {
+      const result = await run(receipt(), withAvatar)
+      const related = result.related['co_authors[0]']!
+      expect(statuses(related)).toEqual(PASSED)
+      expect(item(related, 'storage', 'avatar')).toMatchObject({ status: 'passed', uid: avatar.property.id })
+      expect(related.values.detail).toBe('the Version was checked')
+    })
+
+    it("does not pass a related seed's content no gateway serves", async () => {
+      const result = await run(receipt({ storage: [] , properties: [] }), { ...withAvatar, gatewaysDown: true })
+      expect(result.related['co_authors[0]']!.storage.status).toBe('not_checked')
+    })
+
+    it('checks the content of a related seed that is itself Html', async () => {
+      const subject = receipt({
+        properties: [{ key: 'html', easName: 'html', uid: body.id }],
+        storage: [],
+        related: [{ key: 'html', seedUid: html.seed.id, versionUid: html.version.id, asOf: 1000 }],
+      })
+      const result = await run(subject, { gatewaysDown: true })
+      expect(result.related['html']!.storage.status).toBe('not_checked')
+    })
+
     it('fails values for a related seed the Version does not name', async () => {
       const subject = receipt({
         related: [{ ...related, seedUid: stranger.seed.id, versionUid: stranger.version.id }],

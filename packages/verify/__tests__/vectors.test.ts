@@ -20,6 +20,8 @@ type Vector = {
     }
     bodyBase64: string
   }[]
+  /** Services that don't answer. */
+  unreachable?: ('indexer' | 'gateways')[]
   expected: unknown
 }
 
@@ -49,18 +51,38 @@ describe('receipt test vectors', () => {
       'body-hash-mismatch.json',
       'eas-name-mismatch.json',
       'foreign-attester.json',
+      'gateway-down.json',
+      'indexer-down.json',
       'passed.json',
+      'related.json',
       'superseded-after-as-of.json',
       'superseded-before-as-of.json',
       'unknown-chain.json',
+      'wrong-storage-pointer.json',
     ])
     const spec = readFileSync(new URL('../SPEC.md', import.meta.url), 'utf8')
     for (const name of names) expect(spec).toContain(`\`${name}\``)
   })
 
+  it('keeps values failed when the storage seed cannot be read', async () => {
+    const vector = JSON.parse(readFileSync(new URL('eas-name-mismatch.json', folder), 'utf8')) as Vector
+    const { storageSeedUid } = vector.receipt.storage[0]!
+    const { fetch } = fakeNetwork(vector.eas, vector.gateway.map(item), {
+      easDown: (uids) => uids.includes(storageSeedUid),
+    })
+    const result = await verifyReceipt(vector.receipt, { fetch })
+    expect(result.values.status).toBe('failed')
+    expect(result.storage.status).toBe('not_checked')
+    expect(result.attestations.status).toBe('passed')
+    expect(result.currency.status).toBe('not_checked')
+  })
+
   it.each(names)('%s', async (name) => {
     const vector = JSON.parse(readFileSync(new URL(name, folder), 'utf8')) as Vector
-    const { fetch } = fakeNetwork(vector.eas, vector.gateway.map(item))
+    const { fetch } = fakeNetwork(vector.eas, vector.gateway.map(item), {
+      gatewaysDown: vector.unreachable?.includes('gateways'),
+      easDown: () => vector.unreachable?.includes('indexer') === true,
+    })
     expect(withoutDetail(await verifyReceipt(vector.receipt, { fetch }))).toEqual(vector.expected)
   })
 })

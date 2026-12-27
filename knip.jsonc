@@ -39,7 +39,8 @@
       "project": ["src/**/*.ts", "__tests__/**/*.ts"]
     },
     "packages/verify": {
-      "entry": ["src/index.ts", "__tests__/**/*.test.ts"],
+      // generateVectors.ts is run by hand; it writes the receipt test vectors.
+      "entry": ["src/index.ts", "__tests__/**/*.test.ts", "__tests__/fixtures/generateVectors.ts"],
       "project": ["src/**/*.ts", "__tests__/**/*.ts"]
     },
     "packages/ipfs": {

@@ -113,6 +113,22 @@ export function matchKey(key: string, fields: readonly Field[], keysOf: KeysOf):
   return { kind: 'match', field: pickField(found)! }
 }
 
+/** The attested fields among `current` that nothing in `named` accounts for, one item each. */
+export function omittedFields(
+  current: readonly Field[],
+  named: ReadonlySet<string>,
+  keysOf: KeysOf,
+): { item: VerifyItem; field: Field }[] {
+  const names = new Set(named)
+  return current.flatMap((field) => {
+    if (!field.record || field.row.revoked || names.has(field.name)) return []
+    names.add(field.name)
+    const held = pickField(current.filter((other) => other.name === field.name))!
+    const item: VerifyItem = { key: keysOf(field).keys[0]!, status: 'omitted', uid: held.row.id }
+    return [{ item, field: held }]
+  })
+}
+
 const CASELESS = /^(address|bytes32)(\[\])?$/
 
 const fold = (type: string, value: unknown): unknown => {
