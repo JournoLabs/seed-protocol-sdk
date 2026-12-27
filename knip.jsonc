@@ -41,9 +41,9 @@
     "packages/verify": {
       "entry": ["src/index.ts", "__tests__/**/*.test.ts"],
       "project": ["src/**/*.ts", "__tests__/**/*.ts"],
-      // Declared by the new package; the hashing and signature checks that import them aren't written
-      // yet. Remove this once src imports them.
-      "ignoreDependencies": ["@noble/curves", "@noble/hashes"]
+      // Declared by the new package; the signature checks that import it aren't written yet. Remove this
+      // once src imports it.
+      "ignoreDependencies": ["@noble/curves"]
     },
     "packages/ipfs": {
       "entry": ["src/index.ts", "__tests__/**/*.test.ts"],
