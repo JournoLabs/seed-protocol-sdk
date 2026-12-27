@@ -312,6 +312,7 @@
         "@noble/curves": "^2.4.0",
         "@seedprotocol/archive": "workspace:*",
         "@seedprotocol/eas": "workspace:*",
+        "@seedprotocol/encryption": "workspace:*",
         "@xstate/react": "^6.1.0",
         "arweave": "^3.1.0",
         "debug": "^4.4.1",
@@ -324,7 +325,6 @@
       },
       "devDependencies": {
         "@pimlico/alto": "0.0.21",
-        "@seedprotocol/encryption": "workspace:*",
         "@seedprotocol/react": "workspace:*",
         "@seedprotocol/sdk": "workspace:*",
         "@types/bun": "1.4.3",
