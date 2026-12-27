@@ -11,6 +11,7 @@ import {
   getTransactionTagsByIds,
   parseArweaveTransactionLink,
 } from '@seedprotocol/arweave'
+import { BODY_READ_CONCURRENCY, runWithConcurrency } from './hydrateArweaveRichText.js'
 
 const TX_ID = /^[A-Za-z0-9_-]{43}$/
 const RELATIVE_RAW = /^\/(?:raw\/)?([A-Za-z0-9_-]{43})(?:[/?#]|$)/
@@ -34,8 +35,9 @@ export function shownContent(value: string): ShownContent {
   if (relative) return { kind: 'link', txId: relative[1]! }
   const linked = parseArweaveTransactionLink(text)?.transactionId
   if (linked) return { kind: 'link', txId: linked }
-  // Anything with a scheme or starting with a slash is an address, not a body.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('/')) return { kind: 'address' }
+  // A string with no whitespace that has a scheme or starts with a slash is an address; prose such
+  // as "Note: …" is a body.
+  if (!/\s/.test(text) && (/^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('/'))) return { kind: 'address' }
   return { kind: 'body' }
 }
 
@@ -44,7 +46,10 @@ const HEX_SHA256 = /^[0-9a-f]{64}$/i
 const RAW_READ_TIMEOUT_MS = 15_000
 const CACHE_LIMIT = 10_000
 
-/** By transaction id: a transaction's body never changes. Oldest first, for eviction. */
+/**
+ * `Content-SHA-256` tags by transaction id: a transaction's tags never change. Oldest first, for
+ * eviction. Hashes of served bytes aren't kept, since a gateway can serve wrong or partial bytes.
+ */
 const cache = new Map<string, string>()
 
 function remember(txId: string, sha: string): void {
@@ -94,7 +99,7 @@ async function servedSha256(txId: string): Promise<string | undefined> {
 
 /**
  * Lowercase hex SHA-256 of each stored body, by transaction id. An id no gateway serves, by tag or
- * by body, is absent.
+ * by body, is absent. Bodies are read at most {@link BODY_READ_CONCURRENCY} at a time.
  */
 export async function storedBodySha256s(txIds: readonly string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>()
@@ -107,13 +112,22 @@ export async function storedBodySha256s(txIds: readonly string[]): Promise<Map<s
   if (wanted.length === 0) return out
 
   const tagged = await taggedSha256s(wanted)
-  const hashed = await Promise.all(
-    wanted.map(async (txId) => [txId, tagged.get(txId) ?? (await servedSha256(txId))] as const),
-  )
-  for (const [txId, sha] of hashed) {
-    if (!sha) continue
+  const untagged: string[] = []
+  for (const txId of wanted) {
+    const sha = tagged.get(txId)
+    if (!sha) {
+      untagged.push(txId)
+      continue
+    }
     remember(txId, sha)
     out.set(txId, sha)
   }
+  await runWithConcurrency(
+    untagged.map((txId) => async () => {
+      const sha = await servedSha256(txId)
+      if (sha) out.set(txId, sha)
+    }),
+    BODY_READ_CONCURRENCY,
+  )
   return out
 }

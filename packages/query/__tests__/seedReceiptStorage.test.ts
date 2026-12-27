@@ -9,7 +9,7 @@ import { decodeEasData, parseReceipt } from '@seedprotocol/eas/lite'
 import { seedVerificationState, verifyReceipt } from '@seedprotocol/verify'
 
 import type { IndexerRow } from '../../verify/src/eas/indexer'
-import { propertyRow, seedRow, versionRow } from '../../verify/__tests__/fixtures/eas'
+import { OTHER, propertyRow, seedRow, versionRow } from '../../verify/__tests__/fixtures/eas'
 import { dataItem, sha, utf8 } from '../../verify/__tests__/fixtures/dataItem'
 import { fakeNetwork, type Item, type Outages } from '../../verify/__tests__/fixtures/network'
 
@@ -59,10 +59,12 @@ const storageSeed = (
   value: string,
   time: number,
   definition = 'string storage_transaction_id',
+  attester?: string,
 ) => {
-  const seed = seedRow({ definition: `bytes32 ${model}`, time })
-  const version = versionRow(seed, { time: time + 1 })
-  const id = propertyRow(version, { definition, values: [value], time: time + 2 })
+  const by = attester ? { attester } : {}
+  const seed = seedRow({ definition: `bytes32 ${model}`, time, ...by })
+  const version = versionRow(seed, { time: time + 1, ...by })
+  const id = propertyRow(version, { definition, values: [value], time: time + 2, ...by })
   return { seed, version, id, rows: [seed, version, id] }
 }
 
@@ -323,6 +325,117 @@ describe('storage entries', () => {
     expect(state).toBe('verified')
   })
 
+  it('leaves out a body whose storage seed another attester made, and the rest verifies', async () => {
+    const item = upload(utf8('<p>Someone else stored this</p>'))
+    const html = storageSeed('html', item.txId, T, undefined, OTHER)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    for (const record of [await read(post.seed.id), await read(post.seed.id, 'expand', true)]) {
+      const result = await seedReceipt(record, { asOf: NOW })
+      expect(result.receipt!.storage).toEqual([])
+      expect(result.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(post.title.id) }])
+      expect(leftOutOf(result)).toEqual([
+        { key: 'html', reason: `the storage seed is attested by ${OTHER}, not by the Seed's attester` },
+      ])
+      const { result: checked, state } = await verify(result.receipt!)
+      expect(checked.storage.status).not.toBe('failed')
+      expect(checked.attestations.status).toBe('passed')
+      expect(state).toBe('verified')
+    }
+  })
+
+  it('leaves out a list entry naming a storage seed another attester made', async () => {
+    const mine = upload(utf8('png mine'), [], 'image/png')
+    const theirs = upload(utf8('png theirs'), [], 'image/png')
+    const a = storageSeed('image', mine.txId, T)
+    const b = storageSeed('image', theirs.txId, T + 5, undefined, OTHER)
+    const seed = seedRow({ time: T + 10 })
+    const version = versionRow(seed, { time: T + 11 })
+    const images = propertyRow(version, { definition: 'bytes32[] image_ids', values: [[a.seed.id, b.seed.id]], time: T + 12 })
+    serve([...a.rows, ...b.rows, seed, version, images], [mine, theirs])
+
+    const record = await read(seed.id)
+    const urls = { ...record, data: { ...record.data, images: [`ar://${mine.txId}`, `ar://${theirs.txId}`] } }
+    for (const shown of [record, urls]) {
+      const result = await seedReceipt(shown, { asOf: NOW })
+      expect(result.receipt!.storage.map((e) => [e.key, e.txId])).toEqual([['images[0]', mine.txId]])
+      expect(leftOutOf(result)).toEqual([
+        { key: 'images', reason: `the storage seed is attested by ${OTHER}, not by the Seed's attester` },
+      ])
+      // Verify checks every entry of a list it follows (SPEC.md "Checks" 5): the other attester's
+      // entry is not_checked, so the state is unverifiable, never altered.
+      const { result: checked, state } = await verify(result.receipt!)
+      expect(checked.storage.items!.map((i) => [i.key, i.status])).toEqual([
+        ['images[0]', 'passed'],
+        ['images[1]', 'not_checked'],
+      ])
+      expect(checked.attestations.status).toBe('passed')
+      expect(state).toBe('unverifiable')
+    }
+  })
+
+  it('hashes an untagged body again on each call rather than keeping the first bytes served', async () => {
+    const body = utf8('<p>Untagged, served twice</p>')
+    const item = dataItem(body, { tags: [{ name: 'Content-Type', value: 'text/html' }] })
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const first = await seedReceipt(await read(post.seed.id), { asOf: NOW })
+    expect(first.receipt!.storage).toEqual([expect.objectContaining({ txId: item.txId, sha256: hex(body) })])
+
+    const changed = utf8('<p>Other bytes</p>')
+    serve([...html.rows, ...post.rows], [{ ...item, body: changed }])
+    const second = await seedReceipt(await read(post.seed.id), { asOf: NOW })
+    expect(second.receipt!.storage).toEqual([expect.objectContaining({ txId: item.txId, sha256: hex(changed) })])
+  })
+
+  it('reads at most 8 untagged bodies at a time', async () => {
+    const items = Array.from({ length: 12 }, (_, i) =>
+      dataItem(utf8(`<p>Untagged ${i}</p>`), { tags: [{ name: 'Content-Type', value: 'text/html' }] }),
+    )
+    const stored = items.map((item, i) => storageSeed('html', item.txId, T + i * 3))
+    const posts = stored.map((html, i) => article(html.seed, T + 100 + i * 3))
+    serve([...stored.flatMap((h) => h.rows), ...posts.flatMap((p) => p.rows)], items)
+    const served = network.fetch
+    let open = 0
+    let most = 0
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      if (!new URL(String(input)).pathname.startsWith('/raw/')) return served(input, init)
+      open++
+      most = Math.max(most, open)
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return await served(input, init)
+      } finally {
+        open--
+      }
+    })
+
+    const records = await Promise.all(posts.map((p) => read(p.seed.id)))
+    const results = await seedReceipts(records, { asOf: NOW })
+    expect(results.every((r) => r.receipt!.storage.length === 1)).toBe(true)
+    expect(most).toBe(8)
+  })
+
+  it('leaves out hydrated text of a record with no readAt, which may not be the attested body', async () => {
+    const item = upload(utf8('<p>Read locally</p>'))
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const { readAt: _, ...local } = await read(post.seed.id, 'expand', true)
+    expect(local.data.html).toContain('Read locally')
+    const result = await seedReceipt(local, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([])
+    expect(leftOutOf(result)).toEqual([{ key: 'html', reason: 'shows other content than the attestation at asOf' }])
+
+    const { readAt: __, ...byUid } = await read(post.seed.id)
+    const fromUid = await seedReceipt(byUid, { asOf: NOW })
+    expect(fromUid.receipt!.storage).toEqual([expect.objectContaining({ key: 'html', txId: item.txId })])
+  })
+
   it('asks for the tags of a body two records share once, and gives each record its entry', async () => {
     const body = utf8('<p>Shared</p>')
     const item = upload(body)
@@ -374,6 +487,18 @@ describe('what a shown string names', () => {
     const record = await read(post.seed.id)
     const result = await seedReceipt({ ...record, data: { ...record.data, html: item.txId } }, { asOf: NOW })
     expect(result.receipt!.storage).toEqual([expect.objectContaining({ key: 'html', txId: item.txId })])
+  })
+
+  it('takes prose that starts like a scheme as a body, not an address', async () => {
+    const item = upload(utf8('<p>Note: prose</p>'))
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const record = await read(post.seed.id)
+    const result = await seedReceipt({ ...record, data: { ...record.data, html: 'Note: prose' } }, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([expect.objectContaining({ key: 'html', txId: item.txId })])
+    expect(leftOutOf(result)).toEqual([])
   })
 
   it('takes text as a body only for Html: an Image showing text is left out', async () => {

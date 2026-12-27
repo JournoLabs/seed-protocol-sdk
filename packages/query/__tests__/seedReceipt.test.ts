@@ -350,6 +350,53 @@ describe('seedReceipt', () => {
     expect(state).toBe('verified')
   })
 
+  it('claims a bool[] property shown as the record holds it, and verifies', async () => {
+    const flagged = seedRow({ time: T + 300 })
+    const flaggedVersion = versionRow(flagged, { time: T + 301 })
+    const flags = propertyRow(flaggedVersion, { definition: 'bool[] flags', values: [[true, false]], time: T + 302 })
+    publish(flagged, flaggedVersion, flags)
+
+    const record = await read(flagged.id)
+    expect(record.data.flags).toBe('[true,false]')
+    const result = await seedReceipt(record, { asOf: NOW })
+    expect(result.receipt!.properties).toEqual([{ key: 'flags', easName: 'flags', uid: lower(flags.id) }])
+    expect('leftOut' in result && result.leftOut).toEqual([])
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('leaves out an expanded related seed that shows another Version', async () => {
+    const record = await read(post.id, 'expand')
+    const [adaShown, graceShown] = record.data.authors as Array<Record<string, unknown>>
+    // Query's expanded objects carry no versionUid; a page may add one from its own read.
+    const authors = [
+      { ...adaShown, versionUid: other.version.id },
+      { ...graceShown, versionUid: grace.version.id.toUpperCase().replace('0X', '0x') },
+    ]
+    const shown = { ...record, data: { ...record.data, authors } }
+    const result = await seedReceipt(shown, { asOf: NOW })
+    expect('leftOut' in result && result.leftOut).toEqual([
+      { key: 'authors', reason: 'differs from the attestation at asOf' },
+      storageLeftOut,
+    ])
+    expect(result.receipt!.related.filter((r) => r.key.startsWith('authors'))).toEqual([
+      { key: 'authors[1]', seedUid: lower(grace.seed.id), versionUid: lower(grace.version.id), asOf: NOW },
+    ])
+    const { state } = await verify(result.receipt!)
+    expect(state).toBe('verified')
+  })
+
+  it('leaves out an empty list shown for an attested list', async () => {
+    const record = await read(post.id)
+    const result = await seedReceipt({ ...record, data: { ...record.data, authors: [] } }, { asOf: NOW })
+    expect('leftOut' in result && result.leftOut).toEqual([
+      { key: 'authors', reason: 'differs from the attestation at asOf' },
+      storageLeftOut,
+    ])
+    expect(result.receipt!.related.map((r) => r.key)).toEqual(['author'])
+  })
+
   it('throws RangeError for an asOf that is not unix seconds', async () => {
     const record = await read(post.id)
     await expect(seedReceipt(record, { asOf: Number.NaN })).rejects.toThrow(RangeError)

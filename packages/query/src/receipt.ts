@@ -7,7 +7,6 @@
 import { getEasReadChainId } from '@seedprotocol/eas'
 import {
   changelogValuesEqual,
-  recordFieldValue,
   recordKeysOf,
   storageTransactionIdOf,
   type SeedReceipt,
@@ -16,7 +15,7 @@ import { getSeedAttestations } from './api.js'
 import { tryCoerceJsonStringArray } from './listRelationKey.js'
 import { modelListRelationKey } from './queryModels.js'
 import { shownContent, storedBodySha256s } from './receiptStorage.js'
-import type { SeedAttestations, SeedPropertyAttestation } from './seedAttestations.js'
+import { recordFieldOf, type SeedAttestations, type SeedPropertyAttestation } from './seedAttestations.js'
 import type { SeedRecord } from './types.js'
 
 export type SeedReceiptRecord = Pick<SeedRecord, 'seedUid' | 'versionUid' | 'data' | 'readAt'>
@@ -49,16 +48,19 @@ const STORAGE_SCHEMAS = new Set(['html', 'image', 'file'])
 const UID = /^0x[0-9a-f]{64}$/i
 const isUid = (value: unknown): value is string => typeof value === 'string' && UID.test(value)
 const lower = (uid: string) => uid.toLowerCase()
+const sameAddress = (a: string | undefined, b: string | undefined) => lower(a ?? '') === lower(b ?? '')
 
 const noSeedReason = (uid: string, asOf: number) => `the EAS indexer has no Seed ${uid} at ${asOf}`
 const noGatewayReason = (txId: string) => `no gateway served ${txId}`
+const otherAttesterReason = (attester: string | undefined) =>
+  `the storage seed is attested by ${attester ?? 'an unknown attester'}, not by the Seed's attester`
 const indexerReason = (error: unknown) =>
   `couldn't read the EAS indexer: ${error instanceof Error ? error.message : String(error)}`
 
 /** What one shown relation entry names. */
 type ShownTarget =
-  /** A seed by uid, or an expanded object with its `seedUid`. */
-  | { kind: 'seed'; uid: string }
+  /** A seed by uid, or an expanded object with its `seedUid` (and the `versionUid` it shows, if any). */
+  | { kind: 'seed'; uid: string; versionUid?: string }
   /** A URL or body string in place of a stored seed: matched by transaction id. */
   | { kind: 'content'; value: string }
   | { kind: 'other' }
@@ -67,7 +69,13 @@ function shownTarget(entry: unknown): ShownTarget {
   if (isUid(entry)) return { kind: 'seed', uid: lower(entry) }
   if (typeof entry === 'string') return { kind: 'content', value: entry }
   if (entry && typeof entry === 'object' && isUid((entry as { seedUid?: unknown }).seedUid)) {
-    return { kind: 'seed', uid: lower((entry as { seedUid: string }).seedUid) }
+    const { seedUid, versionUid } = entry as { seedUid: string; versionUid?: unknown }
+    // A Version shown that isn't a uid can't be the attested one: kept as given so it differs.
+    return {
+      kind: 'seed',
+      uid: lower(seedUid),
+      ...(versionUid !== undefined && { versionUid: typeof versionUid === 'string' ? lower(versionUid) : String(versionUid) }),
+    }
   }
   return { kind: 'other' }
 }
@@ -91,7 +99,7 @@ function heldFields(attested: SeedAttestations): Map<string, HeldField> {
     (a, b) => a.timeCreated - b.timeCreated || a.attestationUid.localeCompare(b.attestationUid),
   )
   for (const property of ordered) {
-    const field = recordFieldValue(property.easName, property.easType, property.value)
+    const field = recordFieldOf(property)
     if (!field) continue
     const listKey = field.isList ? modelListRelationKey(property.easName, attested.record.schemaName) : undefined
     const names = [recordKeysOf(property.easName, field, listKey), recordKeysOf(property.easName, field)]
@@ -137,6 +145,8 @@ type Draft = {
   seedUid: string
   versionUid: string
   asOf: number
+  /** The Seed's attester at `asOf`: a stored body is claimed only from its storage seeds. */
+  attester?: string
   /** By shown key, in the record's order: a property claim, relation entries, or a key left out. */
   keys: Array<
     | { kind: 'property'; claim: SeedReceipt['properties'][number] }
@@ -168,12 +178,17 @@ function storageIdOf(seed: SeedAttestations): { property: SeedPropertyAttestatio
   return readable[0]
 }
 
-/** The storage entry for `seed`'s body under `key`, or why there is none. */
+/**
+ * The storage entry for `seed`'s body under `key`, or why there is none. A storage seed made by
+ * another attester than the receipt's Seed (`seedAttester`) holds no body for it (SPEC.md "Checks").
+ */
 function storageEntryOf(
   seed: SeedAttestations,
   key: string,
   shownKey: string,
+  seedAttester: string | undefined,
 ): { pending: PendingStorage } | { reason: string } {
+  if (!sameAddress(seed.record.attester, seedAttester)) return { reason: otherAttesterReason(seed.record.attester) }
   const found = storageIdOf(seed)
   if (!found) return { reason: NO_TX_ID }
   return {
@@ -223,7 +238,9 @@ function relationEntries(key: string, shown: unknown, field: HeldField): Relatio
 function draftOf(record: SeedReceiptRecord, asOf: number, attested: SeedAttestations): Draft {
   const held = heldFields(attested)
   // A storage seed's own body is named by a storage entry, not a property claim.
-  const self = isStorageSeed(attested) ? storageEntryOf(attested, STORAGE_TX_ID, STORAGE_TX_ID) : undefined
+  const self = isStorageSeed(attested)
+    ? storageEntryOf(attested, STORAGE_TX_ID, STORAGE_TX_ID, attested.record.attester)
+    : undefined
   // A shown id that isn't the attested one: the page shows other content, so there is no entry.
   let selfContradicted = false
   const draft: Draft = {
@@ -231,6 +248,7 @@ function draftOf(record: SeedReceiptRecord, asOf: number, attested: SeedAttestat
     seedUid: lower(record.seedUid),
     versionUid: lower(record.versionUid),
     asOf,
+    attester: attested.record.attester,
     keys: [],
   }
   // A key and its camelCase alias hold one attestation: when both show the same value, the first
@@ -264,8 +282,12 @@ function draftOf(record: SeedReceiptRecord, asOf: number, attested: SeedAttestat
       continue
     }
     const entries = relationEntries(key, shown, field)
+    // An empty list shown for an attested one shows none of its entries.
+    const attestedCount = Array.isArray(field.value) ? field.value.length : 1
     draft.keys.push(
-      entries ? { kind: 'relation', key, entries } : { kind: 'leftOut', leftOut: { key, reason: DIFFERS } },
+      entries && (entries.length > 0 || attestedCount === 0)
+        ? { kind: 'relation', key, entries }
+        : { kind: 'leftOut', leftOut: { key, reason: DIFFERS } },
     )
   }
   if (self && !selfContradicted) {
@@ -360,7 +382,7 @@ function relatedOf(
           continue
         }
         used.add(match.n)
-        const made = storageEntryOf(match.target!, entryKey(match.n), key)
+        const made = storageEntryOf(match.target!, entryKey(match.n), key, draft.attester)
         if ('pending' in made) placed.push({ n: match.n, part: { kind: 'storage', pending: made.pending } })
         else leaveOut(made.reason)
         continue
@@ -374,15 +396,18 @@ function relatedOf(
         leaveOut(DIFFERS)
         continue
       }
-      const made = storageEntryOf(target, entryKey(entry.n!), key)
+      const made = storageEntryOf(target, entryKey(entry.n!), key, draft.attester)
       if (!('pending' in made)) {
         leaveOut(made.reason)
         continue
       }
       // A link must name the attested transaction. Text counts only as an Html body, taken as read
-      // from the transaction query hydrated it from.
+      // from the transaction query hydrated it from; a record with no `readAt` came from the local
+      // database, whose text may not be that transaction's body.
       const names =
-        shown.kind === 'link' ? shown.txId === made.pending.txId : shown.kind === 'body' && holdsTextBody(target)
+        shown.kind === 'link'
+          ? shown.txId === made.pending.txId
+          : shown.kind === 'body' && holdsTextBody(target) && draft.record.readAt !== undefined
       if (!names) {
         leaveOut(OTHER_CONTENT)
         continue
@@ -395,8 +420,14 @@ function relatedOf(
       leaveOut(noSeedReason(entry.target!, draft.asOf))
       continue
     }
+    // An expanded object showing another Version than the target's at asOf shows other values.
+    const shownVersion = entry.shown.kind === 'seed' ? entry.shown.versionUid : undefined
+    if (shownVersion !== undefined && shownVersion !== lower(target.record.versionUid)) {
+      leaveOut(DIFFERS)
+      continue
+    }
     if (isStorageSeed(target)) {
-      const made = storageEntryOf(target, entryKey(entry.n!), key)
+      const made = storageEntryOf(target, entryKey(entry.n!), key, draft.attester)
       if ('pending' in made) placed.push({ n: entry.n!, part: { kind: 'storage', pending: made.pending } })
       else leaveOut(made.reason)
       continue
@@ -516,9 +547,11 @@ async function receiptsAt(
  * claimed only when the attestation the key held at `asOf` holds it; keys no attestation holds are
  * skipped, and the rest are in `leftOut`. A stored body (Html, Image, File) shown by uid, URL or
  * hydrated text gets a `storage` entry with its SHA-256, from the upload's `Content-SHA-256` tag
- * (one tag request for all of them) or else from the bytes a read gateway serves; hashes are kept
- * in memory by transaction id. A seed that can't be described (indexer unreachable,
- * Seed unknown at `asOf`, Version not the Seed's at `asOf`) gives `{ receipt: null, reason }`.
+ * (one tag request for all of them) or else from the bytes a read gateway serves; tag hashes are
+ * kept in memory by transaction id. A body is claimed only from a storage seed by the Seed's
+ * attester, and hydrated text only for a record with a `readAt`. A seed that can't be described
+ * (indexer unreachable, Seed unknown at `asOf`, Version not the Seed's at `asOf`, a uid that isn't
+ * one) gives `{ receipt: null, reason }`.
  * Throws only for a bad argument: a TypeError for a record with no `asOf` or `readAt`, a
  * RangeError for an `asOf` that isn't unix seconds.
  */
