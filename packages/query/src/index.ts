@@ -35,6 +35,8 @@ export {
 } from './source/index.js'
 export type { QueryDataSource, ResolvedQuerySource, SeedListFilter } from './source/index.js'
 export type { SeedAttestations, SeedPropertyAttestation, SeedVersionAttestation } from './seedAttestations.js'
+export { seedReceipt, seedReceipts } from './receipt.js'
+export type { LeftOutField, SeedReceiptOptions, SeedReceiptRecord, SeedReceiptResult } from './receipt.js'
 export { readSeedAtTime } from './seedAtTime.js'
 export type { SeedAtTime } from './seedAtTime.js'
 export { getLicense, getLicenseHistory } from './license.js'

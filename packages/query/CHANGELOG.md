@@ -7,6 +7,7 @@ All notable changes to this package are documented in this file.
 #### Features
 
 - `SeedRecord.readAt`: the time, in unix seconds, as of which a record was read from EAS, for making a receipt of what a page shows, including from a cached record. It is the local clock just before the call's first EAS request, or `asOf` when the read was pinned to an earlier time. It covers the related seeds nested in `data`, which carry none of their own. A record read from the local database has none. A new `readAt` alone doesn't change the collection ETag.
+- New `seedReceipt(record, options)` and `seedReceipts(records, options)`: a receipt (`packages/verify/SPEC.md`) for the properties and related seeds a record shows, read again from EAS at `options.asOf`, else the record's `readAt`. A value is claimed only when the attestation its key held at `asOf` holds it; keys no attestation holds are skipped, and the others are returned in `leftOut` with a reason. A related seed in a list is keyed `key[n]`, `n` its position in the attested list, whatever order the page shows. Records that share an `asOf` are read together: one request for their seeds and one for the seeds their relations name. An unreachable indexer, a Seed the indexer doesn't have at `asOf`, or a Version that wasn't the Seed's then gives `{ receipt: null, reason }`. A record with no `asOf` and no `readAt` throws a TypeError, and an `asOf` that isn't unix seconds a RangeError. Stored content (Html, Image and File relations) is listed in `leftOut` for now.
 
 #### Changes
 
