@@ -3,7 +3,7 @@ import { ensureReadGatewaySelected } from '../ArweaveClient/selectReadGateway.js
 import { getArweaveReadGatewayHostsForPrimary } from '../constants.js'
 import { getPreferredArweaveReadBaseUrls, getResolvedSeedGatewayEndpoints } from './gatewayState.js'
 import { getReadGatewayHostsForConfig } from './resolveSeedGatewayEndpoints.js'
-import { isEncryptedArweaveContent, readArweaveContentResponse } from '../content/arweaveContent.js'
+import { getResponseMediaType, isEncryptedArweaveContent, transformArweaveContent } from '../content/arweaveContent.js'
 
 /** Per-gateway timeout for {@link fetchArweaveRawFromBaseUrl}; a hung gateway must not block the next one. */
 export const DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS = 10_000
@@ -71,9 +71,10 @@ export async function ensureArweaveReadGatewayForFallback(): Promise<void> {
 /**
  * What one gateway answered to `/raw/{id}`: the HTTP status, `'timeout'` (our abort fired),
  * `'network'` (fetch threw; a browser reports a CORS-blocked answer this way, without its status),
- * `'empty'` (2xx with no bytes) or `'unreadable'` (2xx whose body or read transform failed).
+ * `'empty'` (2xx with no bytes), `'too-large'` (2xx over the read's `maxBytes`), `'refused'` (2xx whose
+ * body the read's `accept` turned down) or `'unreadable'` (2xx whose body or read transform failed).
  */
-export type ArweaveRawReadOutcome = number | 'timeout' | 'network' | 'empty' | 'unreadable'
+export type ArweaveRawReadOutcome = number | 'timeout' | 'network' | 'empty' | 'too-large' | 'refused' | 'unreadable'
 
 export type ArweaveRawReadAttempt = { baseUrl: string; outcome: ArweaveRawReadOutcome }
 
@@ -105,6 +106,61 @@ export async function fetchArweaveRawFromBaseUrl(
   }
 }
 
+export type ArweaveRawReadOptions = ArweaveReadBaseUrlOptions & {
+  timeoutMs?: number
+  decode?: boolean
+  /**
+   * Passes over a gateway whose body is larger, without reading past the limit. `timeoutMs` then
+   * covers reading the body too, not only waiting for the response.
+   */
+  maxBytes?: number
+  /** Whether a body is the one wanted. When it returns false, the next gateway is asked. */
+  accept?: (bytes: Uint8Array) => boolean
+}
+
+/** The response's body, or why it wasn't read: over `maxBytes`, or not finished after `timeoutMs`. */
+async function readBodyUpTo(
+  response: Response,
+  maxBytes: number,
+  timeoutMs: number,
+): Promise<Uint8Array | 'too-large' | 'timeout'> {
+  const reader = response.body?.getReader()
+  if (!reader) return new Uint8Array()
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    void reader.cancel().catch(() => {})
+    return 'too-large'
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timedOut = new Promise<'timeout'>((resolve) => {
+    timer = setTimeout(() => resolve('timeout'), timeoutMs)
+  })
+  const chunks: Uint8Array[] = []
+  let length = 0
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), timedOut])
+      if (next !== 'timeout' && next.done) break
+      if (next !== 'timeout') {
+        chunks.push(next.value)
+        length += next.value.byteLength
+      }
+      if (next === 'timeout' || length > maxBytes) {
+        void reader.cancel().catch(() => {})
+        return next === 'timeout' ? 'timeout' : 'too-large'
+      }
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+  const bytes = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
+}
+
 /**
  * GET `/raw/{id}` across read gateways, asking each at most once, and return the first non-empty
  * body with what each gateway asked answered. Preferred gateways go first and are tried before any
@@ -117,7 +173,7 @@ export async function fetchArweaveRawFromBaseUrl(
  */
 export async function readArweaveRawAcrossGateways(
   transactionId: string,
-  options?: ArweaveReadBaseUrlOptions & { timeoutMs?: number; decode?: boolean },
+  options?: ArweaveRawReadOptions,
 ): Promise<{ bytes?: Uint8Array; attempts: ArweaveRawReadAttempt[] }> {
   const attempts: ArweaveRawReadAttempt[] = []
   const tried = new Set<string>()
@@ -132,11 +188,23 @@ export async function readArweaveRawAcrossGateways(
         continue
       }
       try {
+        const body =
+          options?.maxBytes === undefined
+            ? new Uint8Array(await response.arrayBuffer())
+            : await readBodyUpTo(response, options.maxBytes, options.timeoutMs ?? DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS)
+        if (typeof body === 'string') {
+          attempts.push({ baseUrl: base, outcome: body })
+          continue
+        }
         const bytes =
           options?.decode === false
-            ? new Uint8Array(await response.arrayBuffer())
-            : (await readArweaveContentResponse(response, { transactionId })).bytes
+            ? body
+            : (await transformArweaveContent({ bytes: body, contentType: getResponseMediaType(response) }, { transactionId })).bytes
         if (bytes.byteLength > 0) {
+          if (options?.accept && !options.accept(bytes)) {
+            attempts.push({ baseUrl: base, outcome: 'refused' })
+            continue
+          }
           attempts.push(attempt)
           return bytes
         }
@@ -162,7 +230,7 @@ export async function readArweaveRawAcrossGateways(
 /** {@link readArweaveRawAcrossGateways}'s bytes; undefined when no gateway served any. */
 export async function fetchArweaveRawBytesAcrossGateways(
   transactionId: string,
-  options?: ArweaveReadBaseUrlOptions & { timeoutMs?: number; decode?: boolean },
+  options?: ArweaveRawReadOptions,
 ): Promise<Uint8Array | undefined> {
   return (await readArweaveRawAcrossGateways(transactionId, options)).bytes
 }

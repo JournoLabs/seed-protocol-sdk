@@ -9,6 +9,7 @@ import {
   type EncryptionIdentity,
 } from '@seedprotocol/encryption'
 import { BaseEasClient, ENCRYPTION_KEY_SCHEMA_DEF, ENCRYPTION_KEY_SCHEMA_UID, bytes32ToArweaveTxId, decodeEasData } from '@seedprotocol/eas'
+import { setPreferredArweaveReadBaseUrls } from '@seedprotocol/sdk'
 import { JsonRpcProvider, Wallet } from 'ethers'
 import { bytesToHex, createPublicClient, http, keccak256, parseAbi, parseEther, toHex, type Address } from 'viem'
 import { optimismSepolia } from 'viem/chains'
@@ -30,6 +31,7 @@ const { fromEthersWallet } = await import('../../helpers/seedSigner')
 const { createManagedAccountTxSender } = await import('../../helpers/adapters/managedAccountTxSender')
 const { EncryptionKeySchemaNotRegisteredError } = await import('../../errors')
 const { encodeEncryptionKeyData, ensureEncryptionKeySchema, getVerifiedEncryptionKey, registerEncryptionKey } = await import('./index')
+const { openEncryptionIdentity } = await import('./openEncryptionIdentity')
 const { getAttestedUidsFromReceipt, prepareEasAttest, ZERO_ADDRESS, ZERO_BYTES32 } = await import('../../helpers/easDirect')
 const { waitForPublishReceipt } = await import('../../helpers/chainClient')
 
@@ -37,6 +39,8 @@ const EAS = '0x4200000000000000000000000000000000000021' as Address
 const keyFor = (label: string) => keccak256(toHex(`seed encryption key ${label}`))
 const PHRASE = 'legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title'
 
+/** Serves each upload under the id `signDataItems` gave it. */
+let gateway: ReturnType<typeof Bun.serve>
 let stack: AaStack & { forkMisses: string[] }
 const uploads: { bytes: Uint8Array; tags: { name: string; value: string }[] }[] = []
 const signDataItems = async (list: { blob: Blob; tags: { name: string; value: string }[] }[]) =>
@@ -104,6 +108,16 @@ async function indexerRow(uid: string, { attester, fields: replaced = {} }: { at
 
 beforeAll(async () => {
   BaseEasClient.configure({ getEasClient: () => ({ request: async () => ({ itemProperties: indexer }) }) as never })
+  gateway = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (req) => {
+      const id = new URL(req.url).pathname.slice('/raw/'.length)
+      const upload = uploads[Number(id.slice(0, 2)) - 1]
+      return upload ? new Response(upload.bytes as BodyInit) : new Response('', { status: 404 })
+    },
+  })
+  setPreferredArweaveReadBaseUrls([`http://127.0.0.1:${gateway.port}`])
   setSystemTime(new Date('2026-11-06T00:00:00Z'))
   stack = await startAaStack()
   initPublish({ chain: optimismSepolia, rpcUrl: stack.rpcUrl, uploadApiBaseUrl: 'http://127.0.0.1:9' })
@@ -118,6 +132,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   setSystemTime()
+  setPreferredArweaveReadBaseUrls([])
+  gateway?.stop(true)
   await stack?.stop()
   if (stack?.forkMisses.length) {
     throw new Error(
@@ -215,6 +231,8 @@ describe('encryption key registration on OP Sepolia', () => {
     const opts = { account: user.txSender.address, wallet: user, signDataItems }
     await expect(registerEncryptionKey({ ...inputFor(keys, user.txSender.address), tagKey: other.identity.tagKey.publicKey }, opts)).rejects.toThrow(/not the id of these public keys/)
     await expect(registerEncryptionKey({ ...inputFor(keys, user.txSender.address), keystoreManifest: other.manifest }, opts)).rejects.toThrow(/not a keystore manifest for/)
+    const oversized = new Uint8Array([...keys.manifest, ...new Uint8Array(64 * 1024)])
+    await expect(registerEncryptionKey({ ...inputFor(keys, user.txSender.address), keystoreManifest: oversized }, opts)).rejects.toThrow(/over the limit of 65536/)
   })
 })
 
@@ -281,6 +299,21 @@ describe('rotating and choosing an encryption key on OP Sepolia', () => {
     const someoneElse = eoaWallet('someone else').txSender.address
     indexer = [await indexerRow(second.uid, { attester: someoneElse })]
     expect(await getVerifiedEncryptionKey({ account: someoneElse })).toBeUndefined()
+  }, 60_000)
+
+  test('opens the current identity from its manifest, and the revoked one with includeRevoked', async () => {
+    const account = eoaWallet('eoa user').txSender.address
+    const unlock = { recoveryPhrase: PHRASE }
+    const [one, two] = [(await identityFor('rotate one')).identity, (await identityFor('rotate two')).identity]
+    // Stale: the indexer lists the revoked registration as live.
+    indexer = [await indexerRow(second.uid), { ...(await indexerRow(first.uid)), revocationTime: 0 }]
+
+    expect((await openEncryptionIdentity({ account, unlock })).secret).toEqual(two.secret)
+
+    const opened = await openEncryptionIdentity({ account, unlock, includeRevoked: true })
+    expect(opened.current?.keyId).toBe(two.keyId)
+    expect(opened.revoked.map((i) => i.keyId)).toEqual([one.keyId])
+    expect(opened.unopened).toEqual([])
   }, 60_000)
 
   test('a ManagedAccount revokes its earlier registration through a sponsored UserOp', async () => {

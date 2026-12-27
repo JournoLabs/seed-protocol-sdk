@@ -290,6 +290,7 @@ export {
   getResolvedArweaveReadBaseUrls,
   fetchArweaveRawFromBaseUrl,
   fetchArweaveRawTextAcrossGateways,
+  readArweaveRawAcrossGateways,
   setArweaveContentReadTransform,
   hasArweaveContentReadTransform,
   transformArweaveContent,
