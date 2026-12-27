@@ -412,15 +412,6 @@ function sameUnreadStorage(a: SeedRecord, b: SeedRecord): boolean {
   return x.length === y.length && x.every((name, i) => name === y[i])
 }
 
-async function getUnchangedCachedItem(
-  seedUid: string,
-  optionsKey: string,
-  dataSource: QueryDataSource,
-): Promise<GetSeedResult | null> {
-  const hits = await getUnchangedCachedItems([{ seedUid, optionsKey }], dataSource)
-  return hits.get(seedUid) ?? null
-}
-
 /**
  * UIDs (lowercase) of `seeds` that have a Version from the seed's attester, revoked ones included.
  * A seed without one has never been published: getSeed and getSeeds treat it as not found.
@@ -437,128 +428,68 @@ function pinOf(options: VersionPin | undefined): VersionPin | undefined {
   return { versionUid: options.versionUid, asOf: options.asOf }
 }
 
+/** Requested UIDs, lowercase (EAS indexes them so and matches case-sensitively), with the first spelling given of each. */
+function normalizeSeedUids(seedUids: readonly string[]): Map<string, string> {
+  const givenByUid = new Map<string, string>()
+  for (const given of seedUids) {
+    if (typeof given !== 'string' || given.trim() === '') continue
+    const uid = given.trim().toLowerCase()
+    if (!givenByUid.has(uid)) givenByUid.set(uid, given.trim())
+  }
+  return givenByUid
+}
+
+/** The pins that name a version or a time, by lowercase seed UID. */
+function activePinsByUid(pins: GetSeedsOptions['pins']): Map<string, VersionPin> {
+  const active = new Map<string, VersionPin>()
+  for (const [uid, given] of pins ?? []) {
+    const pin = pinOf(given)
+    if (pin) active.set(uid.trim().toLowerCase(), pin)
+  }
+  return active
+}
+
+/**
+ * The seeds of `uids` the source has, with their Versions (revoked ones included). `toAssemble` is
+ * in the order of `uids` and leaves out seeds without a schema name; `missing` are the uids whose
+ * seed the source doesn't have, or has with no Versions.
+ */
+async function fetchPublishedSeeds(dataSource: QueryDataSource, uids: string[]) {
+  const [seeds, versions] = await Promise.all([
+    dataSource.getSeedsByUids(uids),
+    dataSource.getVersionsForSeeds(uids, { includeRevoked: true }),
+  ])
+  const published = seedUidsWithVersions(seeds, versions)
+  const seedByUid = new Map(
+    seeds.filter((seed) => published.has(seed.id.toLowerCase())).map((seed) => [seed.id.toLowerCase(), seed]),
+  )
+  const toAssemble = uids
+    .map((uid) => seedByUid.get(uid))
+    .filter((seed): seed is AttestationLike => !!seed?.schema?.schemaNames?.[0]?.name)
+  return { versions, seedByUid, toAssemble, missing: uids.filter((uid) => !seedByUid.has(uid)) }
+}
+
+/** `found` (by lowercase UID) keyed by the UIDs as given, in the order given. */
+function keyAsGiven<T>(givenByUid: ReadonlyMap<string, string>, found: ReadonlyMap<string, T>): Map<string, T> {
+  const result = new Map<string, T>()
+  for (const [uid, given] of givenByUid) {
+    const value = found.get(uid)
+    if (value !== undefined) result.set(given, value)
+  }
+  return result
+}
+
+/** One seed, read as `getSeeds` reads it, or null when `getSeeds` would leave it out. */
 export async function getSeed(
   seedUid: string,
   options?: GetSeedOptions,
 ): Promise<GetSeedResult | null> {
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
-  if (!seedUid || typeof seedUid !== 'string' || seedUid.trim() === '') {
-    return null
-  }
-
-  // Read lowercase, like getSeeds (EAS indexes UIDs lowercase and matches them case-sensitively).
-  const trimmed = seedUid.trim().toLowerCase()
-  const include = options?.include ?? 'data'
-  const mode = normalizeSourceMode(options?.source)
-  const resolved = resolveQuerySource(mode)
-  const optionsKey = buildAssembleOptionsKey(options)
-
-  let dataSource = resolved.dataSource
-  let allowCache = resolved.useQueryCache
-
-  if (shouldUseCache(options, allowCache) && dataSource.kind === 'remote') {
-    const cached = await getUnchangedCachedItem(trimmed, optionsKey, dataSource)
-    if (cached) return cached
-  }
-
-  // The seed's versions only need its UID, so they are fetched alongside the seed (assembly
-  // would otherwise ask for them after it).
-  const fetchSeedAndVersions = (ds: QueryDataSource) =>
-    Promise.all([
-      ds.getSeedByUid(trimmed),
-      ds.getVersionsForSeeds([trimmed], { includeRevoked: true }),
-    ])
-
-  /** The seed, or null when the source doesn't have it or it has no Versions. */
-  const fetchPublishedSeed = async (ds: QueryDataSource) => {
-    const [found, foundVersions] = await fetchSeedAndVersions(ds)
-    const published = found && seedUidsWithVersions([found], foundVersions).has(trimmed)
-    return [published ? found : null, foundVersions] as const
-  }
-
-  const startedAt = nowSeconds()
-  let [seed, versions] = await fetchPublishedSeed(dataSource)
-
-  // auto: local miss (or a local seed with no Versions) → remote
-  if (!seed && mode === 'auto' && dataSource.kind === 'local') {
-    dataSource = getRemoteQueryDataSource()
-    allowCache = true
-    if (shouldUseCache(options, allowCache)) {
-      const cached = await getUnchangedCachedItem(trimmed, optionsKey, dataSource)
-      if (cached) return cached
-    }
-    ;[seed, versions] = await fetchPublishedSeed(dataSource)
-  }
-
-  if (!seed) return null
-
-  const schemaName = seed.schema?.schemaNames?.[0]?.name
-  if (!schemaName) return null
-
-  let result: GetSeedResult | null = null
-  let dependencies: SeedDependencies = { refUIDs: [trimmed], ids: [trimmed] }
-
+  const [uid] = normalizeSeedUids([seedUid]).keys()
+  if (!uid) return null
   const pin = pinOf(options)
-  const assembleData = async (properties?: readonly AttestationLike[]): Promise<SeedRecord | null> => {
-    const assembled = await assembleSeedRecords([seed], options, dataSource, {
-      schemaName,
-      versions,
-      pins: pin && new Map([[trimmed, pin]]),
-      properties,
-    })
-    const record = assembled.records[0]
-    if (record) dependencies = assembled.dependencies.get(record.seedUid) ?? dependencies
-    return record ?? null
-  }
-
-  if (!wantsChangelog(include)) {
-    result = await assembleData()
-  } else {
-    // From the seed and versions already read; the data reuses the changelog's properties.
-    const { changelogs, properties } = await assembleSeedChangelogs([seed], versions, options, dataSource)
-    const { latestVersionUid, versionUids, changelog } = changelogs.get(trimmed)!
-
-    if (wantsData(include)) {
-      const record = await assembleData(properties)
-      result = record ? { ...record, changelog } : null
-    } else {
-      result = {
-        seedUid: trimmed,
-        schemaName,
-        attester: seed.attester,
-        timeCreated: seed.timeCreated,
-        versionUid: latestVersionUid,
-        data: {},
-        changelog,
-      }
-      if (latestVersionUid) dependencies.refUIDs.push(latestVersionUid)
-    }
-    // Property changes on any version of the seed change it, including versions `since` filtered out.
-    dependencies.refUIDs.push(...versionUids)
-    dependencies = {
-      refUIDs: [...new Set(dependencies.refUIDs)],
-      ids: dependencies.ids,
-    }
-  }
-
-  if (
-    result &&
-    shouldUseCache(options, allowCache) &&
-    dataSource.kind === 'remote'
-  ) {
-    const stored = await getQueryCacheManager().setItem({
-      record: result,
-      optionsKey,
-      dependencies,
-      checkedAt: checkedAtFor(startedAt),
-      seenChangeKeys: [],
-      lastUpdated: startedAt,
-    })
-    // The cached record (frozen outside production), so a fresh result behaves like a cache hit.
-    if (stored) result = stored.record
-  }
-
-  return result
+  const found = await readSeeds([uid], pin ? new Map([[uid, pin]]) : new Map(), options)
+  return found.get(uid) ?? null
 }
 
 /**
@@ -573,24 +504,21 @@ export async function getSeeds(
   options?: GetSeedsOptions,
 ): Promise<Map<string, GetSeedResult>> {
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
+  const givenByUid = normalizeSeedUids(seedUids)
+  if (givenByUid.size === 0) return new Map()
+  return keyAsGiven(givenByUid, await readSeeds([...givenByUid.keys()], activePinsByUid(options?.pins), options))
+}
 
-  // Read lowercase (EAS indexes UIDs lowercase and matches them case-sensitively); keyed as given.
-  const givenByUid = new Map<string, string>()
-  for (const given of seedUids) {
-    if (typeof given !== 'string' || given.trim() === '') continue
-    const uid = given.trim().toLowerCase()
-    if (!givenByUid.has(uid)) givenByUid.set(uid, given.trim())
-  }
-  const requested = [...givenByUid.keys()]
-  if (requested.length === 0) return new Map()
-
-  const pins = new Map<string, VersionPin>()
-  for (const [uid, pin] of options?.pins ?? []) {
-    const active = pinOf(pin)
-    if (active) pins.set(uid.trim().toLowerCase(), active)
-  }
-  const optionsKeyFor = (seedUid: string) =>
-    buildAssembleOptionsKey({ ...options, ...pins.get(seedUid) })
+/** The read behind getSeed and getSeeds: `requested` and the keys of `pins` and of the result are lowercase. */
+async function readSeeds(
+  requested: string[],
+  pins: ReadonlyMap<string, VersionPin>,
+  options: AssembleOptions & Pick<GetSeedsOptions, 'include' | 'changelog'> | undefined,
+): Promise<Map<string, GetSeedResult>> {
+  // Built before any request, because it throws on an option it doesn't know.
+  const optionsKeys = new Map(
+    requested.map((uid) => [uid, buildAssembleOptionsKey({ ...options, ...pins.get(uid) })]),
+  )
 
   const mode = normalizeSourceMode(options?.source)
   const resolved = resolveQuerySource(mode)
@@ -607,7 +535,7 @@ export async function getSeeds(
     let toFetch = uids
     if (useCache) {
       const hits = await getUnchangedCachedItems(
-        uids.map((seedUid) => ({ seedUid, optionsKey: optionsKeyFor(seedUid) })),
+        uids.map((seedUid) => ({ seedUid, optionsKey: optionsKeys.get(seedUid)! })),
         dataSource,
       )
       for (const [seedUid, record] of hits) found.set(seedUid, record)
@@ -616,20 +544,7 @@ export async function getSeeds(
     if (toFetch.length === 0) return []
 
     const startedAt = nowSeconds()
-    const [seeds, versions] = await Promise.all([
-      dataSource.getSeedsByUids(toFetch),
-      dataSource.getVersionsForSeeds(toFetch, { includeRevoked: true }),
-    ])
-    // Like getSeed: a seed with no Versions counts as missing.
-    const published = seedUidsWithVersions(seeds, versions)
-    const seedByUid = new Map(
-      seeds.filter((seed) => published.has(seed.id.toLowerCase())).map((seed) => [seed.id.toLowerCase(), seed]),
-    )
-    const missing = toFetch.filter((uid) => !seedByUid.has(uid))
-    // Like getSeed: a seed without a schema name isn't assembled.
-    const toAssemble = toFetch
-      .map((uid) => seedByUid.get(uid))
-      .filter((seed): seed is AttestationLike => !!seed?.schema?.schemaNames?.[0]?.name)
+    const { versions, toAssemble, missing } = await fetchPublishedSeeds(dataSource, toFetch)
 
     const read = wantsChangelog(include)
       ? await assembleSeedChangelogs(toAssemble, versions, options, dataSource)
@@ -655,7 +570,7 @@ export async function getSeeds(
       if (useCache) {
         const stored = await getQueryCacheManager().setItem({
           record,
-          optionsKey: optionsKeyFor(key),
+          optionsKey: optionsKeys.get(key)!,
           dependencies,
           checkedAt: checkedAtFor(startedAt),
           seenChangeKeys: [],
@@ -675,12 +590,7 @@ export async function getSeeds(
     await readFrom(getRemoteQueryDataSource(), true, missing)
   }
 
-  const result = new Map<string, SeedRecord>()
-  for (const [uid, given] of givenByUid) {
-    const record = found.get(uid)
-    if (record) result.set(given, record)
-  }
-  return result
+  return found
 }
 
 /**
@@ -741,20 +651,11 @@ export async function getSeedAttestations(
   }
   await initializeQueryPlatform({ source: asOf === undefined ? normalizeSourceMode(options?.source) : 'remote' })
 
-  const givenByUid = new Map<string, string>()
-  for (const given of seedUids) {
-    if (typeof given !== 'string' || given.trim() === '') continue
-    const uid = given.trim().toLowerCase()
-    if (!givenByUid.has(uid)) givenByUid.set(uid, given.trim())
-  }
+  const givenByUid = normalizeSeedUids(seedUids)
   const requested = [...givenByUid.keys()]
   if (requested.length === 0) return new Map()
 
-  const pins = new Map<string, VersionPin>()
-  for (const [uid, pin] of options?.pins ?? []) {
-    const active = pinOf(pin)
-    if (active) pins.set(uid.trim().toLowerCase(), active)
-  }
+  const pins = activePinsByUid(options?.pins)
   if (asOf !== undefined) {
     for (const uid of requested) {
       const pin = pins.get(uid)
@@ -769,17 +670,7 @@ export async function getSeedAttestations(
 
   /** Reads `uids` from `dataSource` into `found`; returns the ones whose seed it doesn't have. */
   const readFrom = async (dataSource: QueryDataSource, uids: string[]): Promise<string[]> => {
-    const [seeds, versions] = await Promise.all([
-      dataSource.getSeedsByUids(uids),
-      dataSource.getVersionsForSeeds(uids, { includeRevoked: true }),
-    ])
-    const published = seedUidsWithVersions(seeds, versions)
-    const seedByUid = new Map(
-      seeds.filter((seed) => published.has(seed.id.toLowerCase())).map((seed) => [seed.id.toLowerCase(), seed]),
-    )
-    const toAssemble = uids
-      .map((uid) => seedByUid.get(uid))
-      .filter((seed): seed is AttestationLike => !!seed?.schema?.schemaNames?.[0]?.name)
+    const { versions, seedByUid, toAssemble, missing } = await fetchPublishedSeeds(dataSource, uids)
     const assembled = await assembleSeedRecords(
       toAssemble,
       { relations: 'uids', hydrateStorage: false },
@@ -796,7 +687,7 @@ export async function getSeedAttestations(
         versions: versionHistory(record, seedByUid.get(record.seedUid.toLowerCase()), versions),
       })
     }
-    return uids.filter((uid) => !seedByUid.has(uid))
+    return missing
   }
 
   const missing = await readFrom(resolved.dataSource, requested)
@@ -805,12 +696,7 @@ export async function getSeedAttestations(
     await readFrom(getRemoteQueryDataSource(), missing)
   }
 
-  const result = new Map<string, SeedAttestations>()
-  for (const [uid, given] of givenByUid) {
-    const entry = found.get(uid)
-    if (entry) result.set(given, entry)
-  }
-  return result
+  return keyAsGiven(givenByUid, found)
 }
 
 /**

@@ -1,13 +1,8 @@
 import type { Item } from '@seedprotocol/sdk'
 import { enqueueActions, type AnyActorRef } from 'xstate'
 import { getPublishConfig } from '~/config'
-import {
-  isPublishWallet,
-  isSeedSigner,
-  type PublishWallet,
-  type SeedSigner,
-} from '~/helpers/seedSigner'
-import { ethers } from 'ethers'
+import { coerceDataItemSigner } from '~/helpers/coerceDataItemSigner'
+import { isPublishWallet, isSeedSigner, type PublishWallet } from '~/helpers/seedSigner'
 import { publishMachine } from '../../publish'
 import { subscribe } from '../actors/subscribe'
 import { dataItemSignerForPublish, getPublishWallet } from '~/helpers/publishWalletRegistry'
@@ -35,16 +30,6 @@ function coerceWallet(account: unknown): PublishWallet | undefined {
   throw new Error(
     '@seedprotocol/publish: createPublish account must be a PublishWallet. Thirdweb Account must be wrapped with fromThirdwebAccount from @seedprotocol/publish/thirdweb.',
   )
-}
-
-function coerceDataItemSigner(
-  signer: import('~/config').CreatePublishOptions['dataItemSigner'],
-): SeedSigner | ethers.Wallet | undefined {
-  if (!signer) return undefined
-  if (signer instanceof ethers.Wallet) return signer
-  if (isPublishWallet(signer)) return signer.signer
-  if (isSeedSigner(signer)) return signer
-  return undefined
 }
 
 export const createPublish = enqueueActions(({ context: managerContext, event, enqueue, self }) => {

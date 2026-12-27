@@ -23,8 +23,7 @@ import { SIMPLE_7702_ACCOUNT_ADDRESS } from '../constants'
 import type { SelfPayRequest } from '../../payment'
 import { pinnedNonce } from '../pinnedNonce'
 import { classifySponsorFailure, isInsufficientPrefund } from './sponsorDecline'
-import { unreachableUserOpError, type UserOpPhase } from '../serviceUnreachable'
-import { assertUserOpSucceeded, bundlerFeesPerGas } from './userOps'
+import { assertUserOpSucceeded, bundlerFeesPerGas, codedUserOpErrors, sponsorGasError } from './userOps'
 
 export type CreatePermissionlessTxSenderOptions = {
   signer: SeedSigner
@@ -189,22 +188,13 @@ export async function createPermissionlessTxSender(
     if (!sponsored) throw err
     const failure = classifySponsorFailure(err, { paymasterUrl: paymasterUrl ?? bundlerUrl, bundlerUrl })
     if (!failure) throw err
-    if (failure === 'unreachable') {
-      throw new PublishGasError(
-        `The paymaster at ${paymasterUrl ?? bundlerUrl} couldn't be reached, so ${address}'s publish wasn't sent.`,
-        'SPONSOR_UNREACHABLE',
-        address,
-        err,
-      )
-    }
-    if (!selfPayClient || !options.onSponsorDeclined) {
-      throw new PublishGasError(
-        `The paymaster declined to sponsor ${address}'s publish${failure === 'deposit_low' ? ' (its deposit is too low)' : ''}. ` +
-          "Set payment.whenSponsorDeclines: 'user' to let users pay their own gas.",
-        'SPONSOR_DECLINED',
-        address,
-        err,
-      )
+    if (failure === 'unreachable' || !selfPayClient || !options.onSponsorDeclined) {
+      throw sponsorGasError(failure, {
+        paymasterUrl: paymasterUrl ?? bundlerUrl,
+        sender: address,
+        cause: err,
+        declinedHint: "Set payment.whenSponsorDeclines: 'user' to let users pay their own gas.",
+      })
     }
     const confirm = options.onSponsorDeclined
     // A callback that throws, synchronously or not, refuses.
@@ -237,9 +227,7 @@ export async function createPermissionlessTxSender(
     sendTransaction: async (tx: SeedTxRequest) => {
       // A request that got no response throws PublishServiceUnreachableError, saying whether the
       // bundler had taken the UserOp.
-      const coded = (phase: UserOpPhase) => (err: unknown): never => {
-        throw unreachableUserOpError(err, { bundlerUrl, rpcUrl, paymasterUrl, phase }) ?? err
-      }
+      const coded = codedUserOpErrors({ bundlerUrl, rpcUrl, paymasterUrl })
       const authorization = await authorizationForUserOp({
         signer,
         delegate: simpleAccount.authorization.address,

@@ -153,6 +153,15 @@ describe('lean seed queries', () => {
     expect([take, skip]).toEqual([20, 40])
   })
 
+  it('getSeedsBySchemaName filters by the time range, still leaving out revoked attestations and properties', async () => {
+    await getSeedsBySchemaName('post', 20, 0, { timeCreated: { gte: 100, lt: 200 } })
+
+    const { where } = requests[0]!.variables
+    expect(where.timeCreated).toEqual({ gte: 100, lt: 200 })
+    expect(where.refUID).toEqual({ equals: '0x' + '0'.repeat(64) })
+    expect(where.AND).toEqual([{ revoked: { equals: false } }])
+  })
+
   it('getSeedsBySchemaName makes no request when no attester is an address', async () => {
     expect(await getSeedsBySchemaName('post', 10, 0, { attesters: ['', '0x1234'] })).toEqual([])
     expect(await getSeedsBySchemaName('post', 10, 0, { attesters: [] })).toEqual([])

@@ -258,7 +258,7 @@ const withHistory = await getSeed('0x...', {
 - **Property granularity** — one entry per property attestation change (`previousValue` / `nextValue`).
 - Historical snapshots are **flat** (no relation expand / Arweave hydrate). Collections stay latest-only.
 - Works for `source: 'local'` when versions + attested metadata exist in the DB.
-- **`getSeeds`** takes the same `include` and `changelog`. Every seed's changelog is built from one request for the properties of all their live Versions, so a read of 40 seeds with `include: 'changelog'` is three requests: seeds, versions, properties. `since` and `limit` filter each seed's entries after that read; they don't shorten it, because a property entry's `previousValue` comes from an older attestation. A pin applies to `data`, and the changelog covers every Version. With `include: 'changelog'`, a seed whose Versions are all revoked is left out.
+- **`getSeeds`** takes the same `include` and `changelog`. Every seed's changelog is built from one request for the properties of all their live Versions, so a read of 40 seeds with `include: 'changelog'` is three requests: seeds, versions, properties. `since` and `limit` filter each seed's entries after that read; they don't shorten it, because a property entry's `previousValue` comes from an older attestation. A pin applies to `data`, and the changelog covers every Version. With `include: 'changelog'`, a seed whose Versions are all revoked is left out, and `getSeed` returns null for it.
 - A cached changelog is read again when any of the seed's live Versions changes, including ones `since` left out.
 
 ## Caching

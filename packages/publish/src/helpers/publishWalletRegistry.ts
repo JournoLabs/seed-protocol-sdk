@@ -118,7 +118,8 @@ export function waitUntilSeedInitialized(): Promise<void> {
 
 /**
  * Register the active publish wallet (EIP-1193, ethers, Thirdweb adapter, etc.).
- * Syncs owned addresses into the Seed SDK when possible.
+ * Syncs owned addresses into the Seed SDK when possible. A disconnect or another wallet while that
+ * runs wins: the rest is skipped.
  */
 export async function setPublishWallet(
   next: PublishWalletSession | null,
@@ -126,6 +127,7 @@ export async function setPublishWallet(
   setSession(next)
   if (!next) return
   await waitUntilSeedInitialized()
+  if (session !== next) return
   const owned = new Set<string>()
   for (const a of next.ownedAddresses ?? []) {
     if (a) owned.add(a.toLowerCase())
@@ -136,7 +138,9 @@ export async function setPublishWallet(
   try {
     // Watched addresses aren't the wallet's: keep them (setAddresses replaces both lists).
     const { watched } = await seedClient.getAddresses()
+    if (session !== next) return
     await seedClient.setAddresses({ owned: [...owned], watched })
+    if (session !== next) return
     const claimAs = next.publisherAddress ?? next.signer.address
     if (claimAs) {
       await seedClient.claimUnpublishedDrafts(claimAs)

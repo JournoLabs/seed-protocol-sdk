@@ -1,5 +1,6 @@
 import { ARCHIVE_ANCHOR_SCHEMA_UID } from './constants.js'
 import { indexerUid } from './indexerUid.js'
+import { decodedFields } from './decodedFields.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { decodeEasNumber } from './easValues.js'
 import { GET_PROPERTIES } from './queries.js'
@@ -45,21 +46,18 @@ export function bytes32ToArweaveTxId(value: string): string {
   return id
 }
 
-type DecodedField = { name?: string; value?: { value?: unknown } }
-
 function decodeAnchor(attestation: Attestation): ArchiveAnchor | undefined {
   try {
-    const fields = JSON.parse(attestation.decodedDataJson) as DecodedField[]
-    const field = (name: string) => fields.find((f) => f.name === name)?.value?.value
-    const coveredUntil = Number(decodeEasNumber(field('covered_until')))
-    const hash = normalizeBytes32Hex(String(field('tagmanifest_sha256')))
+    const fields = decodedFields(attestation.decodedDataJson)
+    const coveredUntil = Number(decodeEasNumber(fields.get('covered_until')))
+    const hash = normalizeBytes32Hex(String(fields.get('tagmanifest_sha256')))
     if (!Number.isSafeInteger(coveredUntil) || !hash) return undefined
     return {
       uid: attestation.id,
       attester: attestation.attester,
       timeCreated: attestation.timeCreated,
       coveredUntil,
-      manifestTx: bytes32ToArweaveTxId(String(field('manifest_tx'))),
+      manifestTx: bytes32ToArweaveTxId(String(fields.get('manifest_tx'))),
       tagmanifestSha256: hash.slice(2),
     }
   } catch {
