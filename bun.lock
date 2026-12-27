@@ -491,6 +491,7 @@
         "@seedprotocol/eas": "workspace:*",
       },
       "devDependencies": {
+        "@seedprotocol/arweave": "workspace:*",
         "@types/node": "^24.10.1",
         "rimraf": "^6.0.1",
         "typescript": "~5.9.3",

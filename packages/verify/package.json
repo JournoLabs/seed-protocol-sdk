@@ -38,6 +38,7 @@
     "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "devDependencies": {
+    "@seedprotocol/arweave": "workspace:*",
     "@types/node": "^24.10.1",
     "rimraf": "^6.0.1",
     "typescript": "~5.9.3",
