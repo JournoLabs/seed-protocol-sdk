@@ -106,6 +106,45 @@ describe('DefaultArweaveClient when a gateway stalls mid-body', () => {
   })
 })
 
+describe('DefaultArweaveClient when a gateway never answers', () => {
+  /** Settles only when its request is aborted. */
+  const silent = (init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+    })
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    BaseArweaveClient.setHost('app.example.com/api/seed-gateway')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    BaseArweaveClient.setHost('arweave.net')
+    vi.unstubAllGlobals()
+  })
+
+  it('getTransactionData rejects when the configured proxy is silent', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => silent(init)))
+    const settled = expect(new DefaultArweaveClient().getTransactionData(TX)).rejects.toThrow(/timed out/)
+    await vi.advanceTimersByTimeAsync(DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS)
+    await settled
+  })
+
+  it('downloadFiles reports the silent transaction and downloads the rest', async () => {
+    const other = 'b'.repeat(43)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => (url.endsWith(TX) ? silent(init) : Promise.resolve(new Response('ok')))),
+    )
+    const pending = new DefaultArweaveClient().downloadFiles({ transactionIds: [TX, other] })
+    await vi.advanceTimersByTimeAsync(DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS)
+    expect(await pending).toMatchObject([
+      { transactionId: TX, success: false, error: expect.stringMatching(/timed out/) },
+      { transactionId: other, success: true },
+    ])
+  })
+})
+
 describe('DefaultArweaveClient GraphQL requests', () => {
   afterEach(() => {
     vi.useRealTimers()
