@@ -143,8 +143,7 @@ const seedTab = {
     return Number(rows[0]?.value ?? 0)
   },
   /** Inserts a seed row straight into the table, as a writer outside the outbox does; returns its local id. */
-  async insertSeed(): Promise<string> {
-    const localId = `tab-seed-${Math.random().toString(36).slice(2, 10)}`
+  async insertSeed(localId = `tab-seed-${Math.random().toString(36).slice(2, 10)}`): Promise<string> {
     await db().insert(seeds).values({ localId, type: 'tab_post', createdAt: Date.now() })
     return localId
   },
