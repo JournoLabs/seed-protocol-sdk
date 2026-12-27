@@ -33,6 +33,9 @@ function optionalWord(value: unknown, name: string): Uint8Array {
   return decoded.length === 0 || decoded.length === 32 ? decoded : malformed(`${name} is not 32 bytes`)
 }
 
+/** ANS-104's limit on the tags of a data item. */
+const MAX_TAGS = 128
+
 function signatureTypeOf(signature: number, owner: number): number {
   if (signature === 65 && owner === 65) return 3
   if (signature === 64 && owner === 32) return 2
@@ -50,6 +53,7 @@ function parseHeader(value: unknown, txId: string): DataItemHeader {
   // Other signature types (and L1 transactions) have other anchor lengths, and are never checked.
   const word = signatureType === 3 ? optionalWord : (v: unknown, name: string) => bytes(v ?? '', name)
   if (!Array.isArray(item.tags)) malformed('tags is not a list')
+  if (item.tags.length > MAX_TAGS) malformed(`more than ${MAX_TAGS} tags`)
   return {
     signatureType,
     signature,
@@ -65,11 +69,11 @@ function parseHeader(value: unknown, txId: string): DataItemHeader {
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/** `path` on a gateway, throwing unless it answers 2xx. */
+/** `path` on a gateway, throwing unless it answers 200: a 202 "Pending" or a 206 is not the content. */
 async function get(gateway: string, path: string, { fetch, signal }: Io, init?: RequestInit): Promise<Response> {
   signal?.throwIfAborted()
   const response = await fetch(`${gateway.replace(/\/+$/, '')}${path}`, { ...init, signal })
-  if (!response.ok) throw new ServiceError('gateway', `answered ${response.status}`)
+  if (response.status !== 200) throw new ServiceError('gateway', `answered ${response.status}`)
   return response
 }
 
@@ -111,7 +115,7 @@ export async function readDataItemHeader(
 }
 
 /**
- * The bytes a gateway serves for `txId`, from the first that answers 2xx. They are not checked: see
+ * The bytes a gateway serves for `txId`, from the first that answers 200. They are not checked: see
  * `checkDataItem`.
  * @throws ServiceError when no gateway serves them
  */

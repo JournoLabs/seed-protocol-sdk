@@ -1,0 +1,292 @@
+[
+  {
+    "source": "signed by createSignedDataItem in packages/publish, key 0x07 repeated",
+    "id": "c7lBWSeKdGLpciu9Py4a2QxrlG8ErDb6nuJVkmVZLEM",
+    "signature": "r_N65wKH_vrZh1IxI-PxH-nIZAfgUAGDTFLXVtFluCca5RzaMzV4CMX3asLXO2KNQwSsEksgPLT95AXHsiwsOxw",
+    "owner": "BJicC3bLVjlx_cm-8x7AbDVg8ySdbunl2DxXYlWW4F9vYx9NBbOuUYd27gh1WncD5ksuvDJUdQTeC1WhQtTs34A",
+    "target": "",
+    "anchor": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM",
+    "tags": [
+      {
+        "name": "Content-Type",
+        "value": "text/html"
+      },
+      {
+        "name": "Title",
+        "value": "éééééééééééééééééééééééééééééééééééééééé"
+      },
+      {
+        "name": "T0",
+        "value": "0"
+      },
+      {
+        "name": "T1",
+        "value": "1"
+      },
+      {
+        "name": "T2",
+        "value": "2"
+      },
+      {
+        "name": "T3",
+        "value": "3"
+      },
+      {
+        "name": "T4",
+        "value": "4"
+      },
+      {
+        "name": "T5",
+        "value": "5"
+      },
+      {
+        "name": "T6",
+        "value": "6"
+      },
+      {
+        "name": "T7",
+        "value": "7"
+      },
+      {
+        "name": "T8",
+        "value": "8"
+      },
+      {
+        "name": "T9",
+        "value": "9"
+      },
+      {
+        "name": "T10",
+        "value": "10"
+      },
+      {
+        "name": "T11",
+        "value": "11"
+      },
+      {
+        "name": "T12",
+        "value": "12"
+      },
+      {
+        "name": "T13",
+        "value": "13"
+      },
+      {
+        "name": "T14",
+        "value": "14"
+      },
+      {
+        "name": "T15",
+        "value": "15"
+      },
+      {
+        "name": "T16",
+        "value": "16"
+      },
+      {
+        "name": "T17",
+        "value": "17"
+      },
+      {
+        "name": "T18",
+        "value": "18"
+      },
+      {
+        "name": "T19",
+        "value": "19"
+      },
+      {
+        "name": "T20",
+        "value": "20"
+      },
+      {
+        "name": "T21",
+        "value": "21"
+      },
+      {
+        "name": "T22",
+        "value": "22"
+      },
+      {
+        "name": "T23",
+        "value": "23"
+      },
+      {
+        "name": "T24",
+        "value": "24"
+      },
+      {
+        "name": "T25",
+        "value": "25"
+      },
+      {
+        "name": "T26",
+        "value": "26"
+      },
+      {
+        "name": "T27",
+        "value": "27"
+      },
+      {
+        "name": "T28",
+        "value": "28"
+      },
+      {
+        "name": "T29",
+        "value": "29"
+      },
+      {
+        "name": "T30",
+        "value": "30"
+      },
+      {
+        "name": "T31",
+        "value": "31"
+      },
+      {
+        "name": "T32",
+        "value": "32"
+      },
+      {
+        "name": "T33",
+        "value": "33"
+      },
+      {
+        "name": "T34",
+        "value": "34"
+      },
+      {
+        "name": "T35",
+        "value": "35"
+      },
+      {
+        "name": "T36",
+        "value": "36"
+      },
+      {
+        "name": "T37",
+        "value": "37"
+      },
+      {
+        "name": "T38",
+        "value": "38"
+      },
+      {
+        "name": "T39",
+        "value": "39"
+      },
+      {
+        "name": "T40",
+        "value": "40"
+      },
+      {
+        "name": "T41",
+        "value": "41"
+      },
+      {
+        "name": "T42",
+        "value": "42"
+      },
+      {
+        "name": "T43",
+        "value": "43"
+      },
+      {
+        "name": "T44",
+        "value": "44"
+      },
+      {
+        "name": "T45",
+        "value": "45"
+      },
+      {
+        "name": "T46",
+        "value": "46"
+      },
+      {
+        "name": "T47",
+        "value": "47"
+      },
+      {
+        "name": "T48",
+        "value": "48"
+      },
+      {
+        "name": "T49",
+        "value": "49"
+      },
+      {
+        "name": "T50",
+        "value": "50"
+      },
+      {
+        "name": "T51",
+        "value": "51"
+      },
+      {
+        "name": "T52",
+        "value": "52"
+      },
+      {
+        "name": "T53",
+        "value": "53"
+      },
+      {
+        "name": "T54",
+        "value": "54"
+      },
+      {
+        "name": "T55",
+        "value": "55"
+      },
+      {
+        "name": "T56",
+        "value": "56"
+      },
+      {
+        "name": "T57",
+        "value": "57"
+      },
+      {
+        "name": "T58",
+        "value": "58"
+      },
+      {
+        "name": "T59",
+        "value": "59"
+      },
+      {
+        "name": "T60",
+        "value": "60"
+      },
+      {
+        "name": "T61",
+        "value": "61"
+      },
+      {
+        "name": "T62",
+        "value": "62"
+      }
+    ],
+    "body": "PHA-S25vd24gYW5zd2VyPC9wPg"
+  },
+  {
+    "source": "a data item published on arweave.net, as its GraphQL and /raw served it",
+    "id": "BYJrg22JxfCmojxSTVkNfaux2feYTUJaPOd-4abTCAI",
+    "signature": "l0dLIgRNrKafuM42N1vAuW2KKmN3JYUBC1CJ4AJk0EpR_ghrb5uZQBx1QT7enNaH9VWVbBUbRCAJZBbThoKZeRs",
+    "owner": "BBULcIq_xvvX1HmjYNbUMInhtYDKBq5s1MzTRCUCsSoOX5K2QUmjiq8GBuOPghHuaWXWfJ53JKG1Hl6cMI5-a5E",
+    "target": "",
+    "anchor": "iY6DCgr72t2DIFK6kvmxa5Mm640HJU02W00H0SgcwlM",
+    "tags": [
+      {
+        "name": "Content-SHA-256",
+        "value": "e5a4ab631f3e91716eff7b729ac64047e411ae87551c546c2442dc7e0196161b"
+      },
+      {
+        "name": "Content-Type",
+        "value": "text/html"
+      }
+    ],
+    "body": "PGFydGljbGUgY2xhc3M9ImgtZW50cnkiPjxoMSBjbGFzcz0icC1uYW1lIj5BcmNoaXZlIGFuY2hvciB0cmlhbCAyMDI2LTExLTA0VDEzOjMxOjU3LjA5OFo8L2gxPjxwIGNsYXNzPSJlLWNvbnRlbnQiPkEgdGhyb3dhd2F5IHBvc3QgZm9yIHRoZSBmaXJzdCBhcmNoaXZlIGFuY2hvciBvbiBPUCBTZXBvbGlhLjwvcD48L2FydGljbGU-"
+  }
+]

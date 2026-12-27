@@ -98,6 +98,10 @@ export async function checkDataItem(
   if (base64url(sha256(signature)) !== txId) {
     return { ok: false, reason: 'the transaction id is not the hash of the signature' }
   }
+  if (signatureType === 0) {
+    const lengths = `signature ${signature.length} bytes, owner ${owner.length} bytes`
+    return { ok: 'unsupported', reason: `unknown signature type (${lengths})` }
+  }
   if (signatureType !== ETHEREUM) {
     return { ok: 'unsupported', reason: `signature type ${signatureType} not supported` }
   }

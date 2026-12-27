@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { checkDataItem, type DataItemHeader } from '../src/arweave/dataItem'
 import { readBody, readDataItemHeader } from '../src/arweave/gateway'
 import { ServiceError } from '../src/eas/indexer'
+import vectors from './fixtures/dataItemVectors.json'
 
 // Signs as `packages/publish/src/helpers/arweave.ts` does, without importing it: deep hash (SHA-384),
 // EIP-191 personal sign, v of 27 or 28, id = base64url(SHA-256(signature)).
@@ -141,6 +142,30 @@ describe('checkDataItem', () => {
     }
   })
 
+  it.each(vectors)('passes the known answer $source, and fails it with a byte changed', async (vector) => {
+    const bytes = (text: string) => new Uint8Array(Buffer.from(text, 'base64url'))
+    const header: DataItemHeader = {
+      signatureType: 3,
+      signature: bytes(vector.signature),
+      owner: bytes(vector.owner),
+      target: bytes(vector.target),
+      anchor: bytes(vector.anchor),
+      tags: vector.tags,
+    }
+    const signed = bytes(vector.body)
+    expect(await checkDataItem(vector.id, header, signed)).toEqual({ ok: true })
+    signed[3]! ^= 1
+    expect(await checkDataItem(vector.id, header, signed)).toEqual(failed)
+  })
+
+  it('names the lengths of a signature type it does not know', async () => {
+    const { txId, header } = dataItem(body)
+    expect(await checkDataItem(txId, { ...header, signatureType: 0, owner: new Uint8Array(42) }, body)).toEqual({
+      ok: 'unsupported',
+      reason: 'unknown signature type (signature 65 bytes, owner 42 bytes)',
+    })
+  })
+
   it('does not support other signature types', async () => {
     const { txId, header } = dataItem(body)
     expect(await checkDataItem(txId, { ...header, signatureType: 1 }, body)).toEqual({
@@ -239,6 +264,8 @@ describe('readDataItemHeader', () => {
     ['no owner key', found({ owner: { key: '' } })],
     ['a short anchor', found({ anchor: b64(new Uint8Array(31)) })],
     ['a tag without a value', found({ tags: [{ name: 'a' }] })],
+    ['129 tags', found({ tags: Array.from({ length: 129 }, () => ({ name: 'a', value: 'b' })) })],
+    ['a 202', () => new Response(JSON.stringify({ data: { transaction: null } }), { status: 202 })],
   ])('passes over a gateway that answers %s', async (_what, answer) => {
     const { fetch } = gateways({ [A]: answer, [B]: found() })
     expect(await readDataItemHeader([A, B], item.txId, { fetch })).toEqual(item.header)
@@ -263,6 +290,21 @@ describe('readBody', () => {
     })
     expect(await readBody([A, `${B}/`], item.txId, { fetch })).toEqual(body)
     expect(calls.map((call) => call.url)).toEqual([`${A}/raw/${item.txId}`, `${B}/raw/${item.txId}`])
+  })
+
+  it.each([202, 203, 204, 206])('passes over a gateway that answers %i', async (status) => {
+    const { fetch } = gateways({
+      [A]: () => new Response(status === 204 ? null : 'Pending', { status }),
+      [B]: () => new Response(body),
+    })
+    expect(await readBody([A, B], item.txId, { fetch })).toEqual(body)
+    await expect(readBody([A], item.txId, { fetch })).rejects.toMatchObject({ service: 'gateway' })
+  })
+
+  it('reads 128 tags from a header', async () => {
+    const tags = Array.from({ length: 128 }, () => ({ name: 'a', value: 'b' }))
+    const { fetch } = gateways({ [A]: found({ tags }) })
+    expect((await readDataItemHeader([A], item.txId, { fetch }))!.tags).toHaveLength(128)
   })
 
   it('throws when no gateway serves it', async () => {
