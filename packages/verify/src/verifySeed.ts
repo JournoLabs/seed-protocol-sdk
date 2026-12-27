@@ -27,7 +27,7 @@ export type SeedRecordLike = {
   data: Readonly<Record<string, unknown>>
 }
 
-type Context = Reads & {
+export type Context = Reads & {
   chainId: number
   endpoint: string | undefined
   chain: Chain | undefined
@@ -43,7 +43,7 @@ function cached<T>(read: (uid: string) => Promise<T>): (uid: string) => Promise<
   }
 }
 
-function context(options: VerifySeedOptions): Context {
+export function context(options: VerifySeedOptions): Context {
   const { asOf, signal, rpcUrl } = options
   if (asOf !== undefined && !Number.isFinite(asOf)) throw new RangeError(`asOf must be unix seconds, got ${asOf}`)
   const chainId = options.chainId ?? DEFAULT_EAS_CHAIN_ID
@@ -84,12 +84,12 @@ function context(options: VerifySeedOptions): Context {
   }
 }
 
-type Base = Pick<SeedVerification, 'seedUid' | 'versionUid' | 'chainId' | 'asOf' | 'related'>
+export type Base = Pick<SeedVerification, 'seedUid' | 'versionUid' | 'chainId' | 'asOf' | 'related'>
 
 const notChecked = (detail: string): VerifyCheck => ({ status: 'not_checked', detail })
 
 /** A result for a seed nothing could be compared for. */
-const unchecked = (base: Base, detail: string, attestations = notChecked(detail)): SeedVerification => ({
+export const unchecked = (base: Base, detail: string, attestations = notChecked(detail)): SeedVerification => ({
   ...base,
   attestations,
   values: notChecked(detail),
@@ -102,7 +102,7 @@ const broken = (base: Base, key: string, uid: string, detail: string): SeedVerif
   unchecked(base, detail, { status: 'failed', detail, items: [{ key, uid, status: 'failed', detail }] })
 
 /** The Seed and Version to check, or the result when there is none. */
-async function locate(
+export async function locate(
   subject: Subject,
   base: Base,
   context: Context,

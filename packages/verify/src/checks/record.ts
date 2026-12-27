@@ -79,7 +79,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** Keeps one storage item per key, the worse one. */
-function addStored(stored: VerifyItem[], item: VerifyItem): void {
+export function addStored(stored: VerifyItem[], item: VerifyItem): void {
   const at = stored.findIndex((other) => other.key === item.key)
   if (at === -1) stored.push(item)
   else if (worstStatus([stored[at]!.status, item.status]) !== stored[at]!.status) stored[at] = item

@@ -1,0 +1,40 @@
+// The EAS indexer and Arweave gateways as one `fetch`, served from rows and data items.
+import type { IndexerRow } from '../../src/eas/indexer.js'
+import type { dataItem } from './dataItem.js'
+import { fakeEas } from './eas.js'
+
+export type Item = ReturnType<typeof dataItem>
+
+const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
+
+/**
+ * Every gateway in `gateways` (any origin when it is left out) holds `items`; other URLs are the
+ * EAS indexer.
+ */
+export function fakeNetwork(rows: IndexerRow[], items: Item[], { gatewaysDown = false } = {}) {
+  const eas = fakeEas(rows)
+  const urls: string[] = []
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input))
+    urls.push(url.href)
+    const id = /^\/raw\/(.+)$/.exec(url.pathname)?.[1]
+    const request = init?.body ? JSON.parse(String(init.body)) : undefined
+    if (!id && request.operationName !== 'VerifyDataItem') return eas.fetch(input, init)
+    if (gatewaysDown) throw new TypeError('fetch failed')
+    if (id) {
+      const found = items.find((item) => item.txId === id)
+      return found ? new Response(found.body as BodyInit) : new Response('no', { status: 404 })
+    }
+    const found = items.find((item) => item.txId === request.variables.id)
+    const transaction = found && {
+      id: found.txId,
+      signature: b64(found.header.signature),
+      owner: { key: b64(found.header.owner) },
+      recipient: '',
+      anchor: b64(found.header.anchor),
+      tags: found.header.tags,
+    }
+    return Response.json({ data: { transaction: transaction ?? null } })
+  }) as typeof globalThis.fetch
+  return { fetch, urls }
+}

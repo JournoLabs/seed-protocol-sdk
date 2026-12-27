@@ -47,7 +47,7 @@ type Stored = { header: DataItemHeader; bytes: Uint8Array }
  * The bytes `txId` commits to, checked against its id: `shown` when it is those bytes, else what a
  * gateway serves. A string is why they couldn't be had; a gateway can't make this fail.
  */
-async function readStored(
+export async function readStored(
   txId: string,
   shown: Uint8Array | undefined,
   { gateways, header: readHeader, body }: Reads,
