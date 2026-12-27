@@ -169,6 +169,30 @@ schema file); models created with `Model.create` in code use their schema's leve
 affects later syncs only: data already synced stays. See
 [ADR 0009](adr/0009-name-match-strictness.md).
 
+### Save errors and conflicts
+
+Assigning to a schema or renaming a model (`schema.name = 'News'`, `model.modelName = 'Story'`) starts a save in the background, so the assignment doesn't throw when that save fails. The error is in `lastSaveError` on the `Schema` or `Model`, until a later save succeeds.
+
+A `Schema` also checks whether its row in the database changed after it was loaded, for example in another tab. If it did, the save fails with a `ConflictError`: `saveNewVersion()`, which writes pending model and property edits to a new schema file, throws it, and a background save records it in `lastSaveError`. `Model` and `ModelProperty` don't detect conflicts. Reload the schema and save again:
+
+```typescript
+import { ConflictError } from '@seedprotocol/sdk'
+
+try {
+  await schema.saveNewVersion()
+} catch (error) {
+  if (!(error instanceof ConflictError)) throw error
+  await schema.reload()
+  await schema.saveNewVersion()
+}
+```
+
+`reload()` reads the schema from the database. Model and property edits already saved there stay pending; a change to the schema itself whose save failed, such as a new name, is gone, so make it again.
+
+`error.conflict` has the `localVersion`, `dbVersion` and `dbUpdatedAt`. A `Model` has `reload()` too. On a `ModelProperty` it does nothing; reload its model or schema.
+
+`validate()` on a `Schema`, `Model` or `ModelProperty` resolves to `{ isValid, errors }`. `saveNewVersion()` validates first and throws when the schema is invalid.
+
 ---
 
 ## 2. Create an item from a model
@@ -578,6 +602,6 @@ root.render(
 ## Next steps
 
 - [CONFIG_EXAMPLE.md](../CONFIG_EXAMPLE.md) – client configuration and database options
-- [DATA_ACCESS_PATTERNS.md](DATA_ACCESS_PATTERNS.md) – patterns for reading and writing data
+- ADRs [0014](adr/0014-entities-proxy-actor-context-id-caches.md), [0019](adr/0019-item-writes-through-an-outbox.md) and [0020](adr/0020-entity-reactivity-through-a-change-log.md) – how entities hold state, how item edits are saved and how loaded entities follow row changes
 - [ADR 0016](adr/0016-schema-changes-write-version-files.md) – how schema versions, renames and deletes are stored
 - [PUBLISHING.md](PUBLISHING.md) – publish flow and schema setup requirements
