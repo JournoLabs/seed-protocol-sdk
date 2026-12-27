@@ -4,7 +4,10 @@ import type { SeedVerification, VerifyItem } from './types.js'
 
 export type SeedVerificationState = {
   state: 'verified' | 'outdated' | 'altered' | 'withdrawn' | 'unverifiable'
-  /** What decided the state, by field and check, and `encrypted content` when some wasn't compared. */
+  /**
+   * What decided the state, by field and check, then what wasn't confirmed: `currency` or
+   * `revocation` not checked, and `encrypted content` when some wasn't compared.
+   */
   reasons: string[]
 }
 
@@ -63,17 +66,23 @@ function reasonsFor({ path, result }: Seed, check: CheckName, status: 'failed' |
   return matching.length > 0 ? [] : [`${path}${check}: ${detail}`]
 }
 
+/** Checks that don't decide the state when they weren't checked, but are still reported. */
+const unconfirmed = ({ path, result }: Seed): string[] =>
+  (['currency', 'revocation'] as const)
+    .filter((check) => result[check].status === 'not_checked')
+    .map((check) => `${path}${check}: not checked; ${result[check].detail}`)
+
 /**
  * Derives the state to show from a result and its related seeds: altered over withdrawn over
  * outdated over unverifiable over verified. `currency` or `revocation` that weren't checked don't
- * change it.
+ * change it; the reasons say they weren't.
  */
 export function seedVerificationState(result: SeedVerification): SeedVerificationState {
   const seeds = seedsOf(result)
-  const encrypted = seeds.some(holdsEncrypted) ? ['encrypted content'] : []
+  const notes = [...seeds.flatMap(unconfirmed), ...(seeds.some(holdsEncrypted) ? ['encrypted content'] : [])]
   for (const { state, status, checks } of RULES) {
     const reasons = seeds.flatMap((seed) => checks.flatMap((check) => reasonsFor(seed, check, status)))
-    if (reasons.length > 0) return { state, reasons: [...reasons, ...encrypted] }
+    if (reasons.length > 0) return { state, reasons: [...reasons, ...notes] }
   }
-  return { state: 'verified', reasons: encrypted }
+  return { state: 'verified', reasons: notes }
 }

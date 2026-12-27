@@ -71,8 +71,12 @@ describe('seedVerificationState', () => {
     })
   })
 
-  it('stays verified when only currency and revocation were not checked', () => {
-    expect(stateOf({ currency: skipped(), revocation: skipped() })).toBe('verified')
+  it('stays verified when only currency and revocation were not checked, and says so', () => {
+    const author = result({ seedUid: '0xa', revocation: skipped() })
+    expect(seedVerificationState(result({ currency: skipped(), related: { author } }))).toEqual({
+      state: 'verified',
+      reasons: ['currency: not checked; gateway timed out', 'author.revocation: not checked; gateway timed out'],
+    })
   })
 
   it('takes altered over withdrawn, outdated and unverifiable', () => {

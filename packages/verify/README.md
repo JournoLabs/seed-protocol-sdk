@@ -22,5 +22,6 @@ verdict. `seedVerificationState` reads a result and its related seeds and return
 | `unverifiable` | `values`, `storage` or `attestations` wasn't checked |
 | `verified` | none of the above |
 
-An encrypted body that wasn't compared doesn't make a result `unverifiable`; the reasons then
+A `currency` or `revocation` check that didn't run leaves the state as it is, and the reasons name
+it. An encrypted body that wasn't compared doesn't make a result `unverifiable`; the reasons then
 include `encrypted content`.
