@@ -14,8 +14,11 @@ import { fileURLToPath } from 'node:url'
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 // `import x from 'y'`, `import { x } from 'y'`, `import 'y'`, `export { x } from 'y'`, `export * from 'y'`.
-// `import type` / `export type` are left out: TypeScript erases them.
+// `import type` / `export type` are left out: TypeScript erases them. findStaticImports reads them
+// only with `types: true` (STATIC_IMPORT_WITH_TYPES).
 const STATIC_IMPORT = /(?:^|[\n;])\s*(?:import|export)(?!\s+type\s)(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g
+
+const STATIC_IMPORT_WITH_TYPES = /(?:^|[\n;])\s*(?:import|export)(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g
 
 // `import('y')`, followed only when findStaticImports gets `dynamic: true`.
 const DYNAMIC_IMPORT = /\bimport\s*\(\s*['"]([^'"]+)['"]/g
@@ -37,9 +40,11 @@ export function findThirdwebImports(srcDir, entry) {
  * Static imports reachable from `entry` whose specifier `matches`, each with the import chain that
  * reaches it (paths relative to `srcDir`). Follows relative and `~/` (= `srcDir`) imports, with or
  * without a `.js` extension. `dynamic: true` also reads and follows `import('…')` with a literal
- * specifier.
+ * specifier; `types: true` does the same for `import type` and `export type … from`. `matches` also
+ * gets the path of the importing file.
  */
-export function findStaticImports(srcDir, entry, matches, { dynamic = false } = {}) {
+export function findStaticImports(srcDir, entry, matches, { dynamic = false, types = false } = {}) {
+  const statics = types ? STATIC_IMPORT_WITH_TYPES : STATIC_IMPORT
   const resolve = (fromFile, spec) => {
     const base = spec.startsWith('~/') ? path.join(srcDir, spec.slice(2)) : path.resolve(path.dirname(fromFile), spec)
     // An ESM specifier names the emitted file: './a.js' is a.ts or a.tsx on disk.
@@ -54,9 +59,9 @@ export function findStaticImports(srcDir, entry, matches, { dynamic = false } = 
   while (queue.length > 0) {
     const file = queue.shift()
     const src = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    const found = [...src.matchAll(STATIC_IMPORT), ...(dynamic ? src.matchAll(DYNAMIC_IMPORT) : [])]
+    const found = [...src.matchAll(statics), ...(dynamic ? src.matchAll(DYNAMIC_IMPORT) : [])]
     for (const [, spec] of found) {
-      if (matches(spec)) {
+      if (matches(spec, file)) {
         hits.push({ file, spec })
         continue
       }
