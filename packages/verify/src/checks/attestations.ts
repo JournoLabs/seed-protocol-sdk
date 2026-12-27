@@ -16,12 +16,31 @@ export function worstStatus(statuses: readonly string[]): CheckStatus {
 }
 
 type Entry = {
-  row: IndexerRow
   key: string
-  problems: string[]
-  /** Whether a value shown rests on this attestation: those are checked for revocation and on chain. */
-  shown: boolean
+  /** The rows the indexer gave under this uid, by the fields a uid is a hash of. */
+  variants: Map<string, { row: IndexerRow; problems: string[] }>
+  /** The rows a shown value rests on: those are checked for revocation and on chain. */
+  shown: Map<string, IndexerRow>
+  /** Whether any row under this uid says it is revoked. */
+  revoked: boolean
 }
+
+const CONFLICT = 'the indexer gave two different rows under this uid'
+
+const fingerprint = (row: IndexerRow): string =>
+  JSON.stringify([
+    lower(row.schemaId),
+    row.schemaDefinition,
+    lower(row.schemaResolver),
+    row.schemaRevocable,
+    lower(row.recipient),
+    lower(row.attester),
+    row.time,
+    row.expirationTime,
+    row.revocable,
+    lower(row.refUID),
+    lower(row.data),
+  ])
 
 export class Ledger {
   readonly entries = new Map<string, Entry>()
@@ -29,23 +48,27 @@ export class Ledger {
   add(row: IndexerRow, key: string): Entry {
     const uid = lower(row.id)
     let entry = this.entries.get(uid)
-    if (!entry) {
-      entry = { row, key, problems: rowProblems(row), shown: false }
-      this.entries.set(uid, entry)
-    }
+    if (!entry) this.entries.set(uid, (entry = { key, variants: new Map(), shown: new Map(), revoked: false }))
+    const print = fingerprint(row)
+    if (!entry.variants.has(print)) entry.variants.set(print, { row, problems: rowProblems(row) })
+    entry.revoked ||= row.revoked || row.revocationTime > 0
     return entry
   }
 
   show(row: IndexerRow, key: string): void {
     const entry = this.add(row, key)
-    if (!entry.shown) entry.key = key
-    entry.shown = true
+    if (entry.shown.size === 0) entry.key = key
+    entry.shown.set(fingerprint(row), row)
   }
 
-  /** Why `row` can't be relied on; undefined when it matches its uid. */
+  conflicted(uid: string): boolean {
+    return (this.entries.get(lower(uid))?.variants.size ?? 0) > 1
+  }
+
+  /** Why this row can't be relied on; undefined when it matches its uid and no other row claims it. */
   problem(row: IndexerRow): string | undefined {
-    const [first] = this.add(row, 'attestation').problems
-    return first
+    const entry = this.add(row, 'attestation')
+    return entry.variants.size > 1 ? CONFLICT : entry.variants.get(fingerprint(row))!.problems[0]
   }
 }
 
@@ -84,9 +107,14 @@ export type OnChainResult = {
   mismatches: Map<string, string>
   /** Uids the contract has revoked. */
   revoked: Set<string>
+  /** Uids too recent for the contract's answer of "none" to count. */
+  pending: Set<string>
   /** Why some or all of the shown attestations weren't read on chain. */
   unavailable?: string
 }
+
+/** How long an RPC node may lag behind the indexer, in seconds. */
+const RPC_LAG = 15 * 60
 
 function differences(row: IndexerRow, chain: OnChainAttestation): string[] {
   const pairs: [string, string | number | boolean, string | number | boolean][] = [
@@ -104,40 +132,46 @@ function differences(row: IndexerRow, chain: OnChainAttestation): string[] {
 
 export async function confirmOnChain(chain: Chain | undefined, ledger: Ledger): Promise<OnChainResult | undefined> {
   if (!chain) return undefined
-  const result: OnChainResult = { mismatches: new Map(), revoked: new Set() }
+  const result: OnChainResult = { mismatches: new Map(), revoked: new Set(), pending: new Set() }
   const unavailable = await chain.unavailable()
   if (unavailable) return { ...result, unavailable }
+  const shown = [...ledger.entries].flatMap(([uid, entry]) => [...entry.shown.values()].map((row) => ({ uid, row })))
   await Promise.all(
-    [...ledger.entries]
-      .filter(([, entry]) => entry.shown)
-      .map(async ([uid, { row }]) => {
-        try {
-          const found = await chain.read(uid)
-          if (!found) {
-            result.mismatches.set(uid, 'the EAS contract has no such attestation')
-            return
-          }
-          const differing = differences(row, found)
-          if (differing.length > 0) {
-            result.mismatches.set(uid, `the indexer and the EAS contract differ in ${differing.join(', ')}`)
-          }
-          if (found.revocationTime !== 0) result.revoked.add(uid)
-        } catch (error) {
-          if (!(error instanceof ServiceError)) throw error
-          result.unavailable = error.message
+    shown.map(async ({ uid, row }) => {
+      try {
+        const found = await chain.read(uid)
+        if (!found) {
+          if (Math.abs(Date.now() / 1000 - row.time) < RPC_LAG) result.pending.add(uid)
+          else result.mismatches.set(uid, 'the EAS contract has no such attestation')
+          return
         }
-      }),
+        const differing = differences(row, found)
+        if (differing.length > 0) {
+          result.mismatches.set(uid, `the indexer and the EAS contract differ in ${differing.join(', ')}`)
+        }
+        if (found.revocationTime !== 0) result.revoked.add(uid)
+      } catch (error) {
+        if (!(error instanceof ServiceError)) throw error
+        result.unavailable = error.message
+      }
+    }),
   )
   return result
 }
 
 export function attestationsCheck(ledger: Ledger, onChain: OnChainResult | undefined, attester: string): VerifyCheck {
-  const items: VerifyItem[] = [...ledger.entries].map(([uid, { row, key, problems }]) => {
-    const mismatch = onChain?.mismatches.get(uid)
-    const found = mismatch ? [...problems, mismatch] : problems
-    return found.length > 0
-      ? { key, uid: row.id, status: 'failed', detail: found.join('; ') }
-      : { key, uid: row.id, status: 'passed' }
+  const items: VerifyItem[] = [...ledger.entries].map(([uid, { key, variants }]) => {
+    const rows = [...variants.values()]
+    const found = [
+      ...(variants.size > 1 ? [CONFLICT] : []),
+      ...new Set(rows.flatMap((variant) => variant.problems)),
+      ...(onChain?.mismatches.has(uid) ? [onChain.mismatches.get(uid)!] : []),
+    ]
+    const item = { key, uid: rows[0]!.row.id }
+    if (found.length > 0) return { ...item, status: 'failed', detail: found.join('; ') }
+    return onChain?.pending.has(uid)
+      ? { ...item, status: 'not_checked', detail: 'not on chain yet (the RPC node may lag)' }
+      : { ...item, status: 'passed' }
   })
   const status = worstStatus(items.map((item) => item.status))
   const bad = items.filter((item) => item.status === status)

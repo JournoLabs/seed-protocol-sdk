@@ -6,30 +6,14 @@ import {
   VERSION_SCHEMA_UID,
 } from '@seedprotocol/eas/lite'
 
+import type { DataItemHeader } from './arweave/dataItem.js'
+import { readBody, readDataItemHeader } from './arweave/gateway.js'
 import { attestationsCheck, type Chain, confirmOnChain, Ledger, lower, openChain } from './checks/attestations.js'
 import { type Currency, currencyCheck, newCurrency, newerVersion } from './checks/currency.js'
+import { evaluateRecord, type Nested, type Subject, type View } from './checks/record.js'
 import { revocationCheck } from './checks/revocation.js'
-import {
-  type Link,
-  type Reads,
-  STORAGE_PROPERTY,
-  storageCheck,
-  transactionIdOf,
-  urlTransactionId,
-  versionAt,
-  isLegacyUrl,
-  modelOf,
-  walkLink,
-} from './checks/storage.js'
-import {
-  equalValues,
-  type Field,
-  fieldsOf,
-  keysOfFields,
-  matchKey,
-  newestFirst,
-  valuesCheck,
-} from './checks/values.js'
+import { modelOf, type Reads, storageCheck, versionAt } from './checks/storage.js'
+import { equalValues, fieldsOf, keysOfFields, matchKey, pickField, valuesCheck } from './checks/values.js'
 import { type IndexerRow, readAttestations, ServiceError } from './eas/indexer.js'
 import { coveredTime, currentProperties, readProperties, readSeedAt, type SeedAt } from './eas/seedAt.js'
 import type { SeedVerification, VerifyCheck, VerifyItem, VerifySeedOptions } from './types.js'
@@ -49,19 +33,7 @@ type Context = Reads & {
   models: QueryModels | undefined
 }
 
-type Subject = {
-  seedUid: string
-  /** Undefined for a nested related object: its Version is the one at `asOf`. */
-  versionUid: string | undefined
-  schemaName: string
-  data: Readonly<Record<string, unknown>>
-  bodies: Readonly<Record<string, string | Uint8Array>>
-}
-
 const DEFAULT_GATEWAYS = ['https://arweave.net']
-
-/** Keys query adds to a record that hold no value to show. */
-const BOOKKEEPING = new Set(['timeCreated', 'schemaName', '_feedFieldStorageModels', '_feedListElementStorageModels'])
 
 function cached<T>(read: (uid: string) => Promise<T>): (uid: string) => Promise<T> {
   const reads = new Map<string, Promise<T>>()
@@ -86,7 +58,16 @@ function context(options: VerifySeedOptions): Context {
     if (found?.version) properties.set(lower(found.version.id), Promise.resolve(found.allProperties))
     return found
   })
+  const headers = new Map<string, Promise<DataItemHeader | null>>()
+  const bodies = new Map<string, Promise<Uint8Array>>()
+  const once = <T>(reads: Map<string, Promise<T>>, key: string, read: () => Promise<T>): Promise<T> => {
+    let found = reads.get(key)
+    if (!found) reads.set(key, (found = read()))
+    return found
+  }
   return {
+    header: (gateway, txId) => once(headers, `${gateway} ${txId}`, () => readDataItemHeader([gateway], txId, io)),
+    body: (gateway, txId) => once(bodies, `${gateway} ${txId}`, () => readBody([gateway], txId, io)),
     asOf,
     chainId,
     endpoint,
@@ -158,78 +139,6 @@ async function locate(
     : unchecked(base, `the EAS indexer doesn't list Version ${versionUid} under the seed`)
 }
 
-type Outcome = {
-  status: VerifyItem['status']
-  detail?: string
-  encrypted?: boolean
-  links: { key: string; link: Link }[]
-  nested: { key: string; data: Record<string, unknown>; uid: string }[]
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-/** The record's value for `key` against one attestation. */
-async function compare(
-  field: Field,
-  key: string,
-  subject: Subject,
-  attester: string,
-  ledger: Ledger,
-  context: Context,
-): Promise<Outcome> {
-  const outcome: Outcome = { status: 'passed', links: [], nested: [] }
-  const fail = (detail: string): Outcome => ({ ...outcome, status: 'failed', detail })
-  const problem = field.unreadable ?? ledger.problem(field.row)
-  if (problem) return { ...outcome, status: 'not_checked', detail: problem }
-  const attested = field.record?.value
-  if (attested === undefined) return fail(`attestation ${field.row.id} removed this value`)
-  const shown = subject.data[key]
-  const body = field.isList ? undefined : subject.bodies[key]
-  const differs = `differs from attestation ${field.row.id}`
-  if (!field.isRelation) {
-    const actual = body === undefined ? shown : typeof body === 'string' ? body : new TextDecoder().decode(body)
-    return equalValues(field.type, attested, actual) ? outcome : fail(differs)
-  }
-  if (field.isList && subject.bodies[key] !== undefined) {
-    return { ...outcome, status: 'not_checked', detail: 'a body can\'t be given for a list' }
-  }
-
-  const uids = Array.isArray(attested) ? attested : [attested]
-  if (shown !== undefined && field.isList && (!Array.isArray(shown) || shown.length !== uids.length)) return fail(differs)
-  const elements: unknown[] = field.isList ? ((shown as unknown[] | undefined) ?? []) : [shown]
-  const statuses: Link['value'][] = []
-  const details: string[] = []
-  for (const [i, uid] of uids.entries()) {
-    const element = elements[i]
-    const name = field.isList ? `${key}[${i}]` : key
-    if (isObject(element)) {
-      if (lower(String(element.seedUid ?? element.SeedUid ?? '')) !== lower(uid)) return fail(differs)
-      outcome.nested.push({ key: name, data: element, uid })
-    } else if (element !== undefined && typeof element !== 'string') {
-      return fail(differs)
-    }
-    const request = { uid, shown: typeof element === 'string' ? element : undefined, body, attester, key: name }
-    const link = await walkLink(request, ledger, context)
-    outcome.links.push({ key: name, link })
-    statuses.push(link.value)
-    if (link.value !== 'passed' && link.detail) details.push(link.detail)
-  }
-  const status = statuses.includes('failed')
-    ? 'failed'
-    : statuses.includes('not_checked')
-      ? 'not_checked'
-      : statuses.includes('encrypted')
-        ? 'not_checked'
-        : 'passed'
-  return {
-    ...outcome,
-    status,
-    encrypted: status === 'not_checked' && !statuses.includes('not_checked'),
-    detail: details.join('; ') || undefined,
-  }
-}
-
 async function verifySubject(
   subject: Subject,
   context: Context,
@@ -267,160 +176,91 @@ async function check(
   ledger.show(seed, 'seed')
   ledger.show(version, 'version')
   for (const row of found.versions) ledger.add(row, 'version')
-  const rows = await context.properties(version)
-  for (const row of rows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
 
+  /** A Version's properties, and which of them were current. */
+  const viewOf = async (of: IndexerRow): Promise<View> => {
+    const rows = await context.properties(of)
+    for (const row of rows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
+    const current = currentProperties(rows, context.asOf ?? coveredTime(of, rows))
+    return { version: of, all: fieldsOf(rows), current: fieldsOf(current) }
+  }
+  const rows = await context.properties(version)
   const asOf = context.asOf ?? coveredTime(version, rows)
   const result: Base = { ...base, versionUid: subject.versionUid ?? version.id, asOf }
-  const items: VerifyItem[] = []
-  const exempt = new Set<VerifyItem>()
-  const stored: VerifyItem[] = []
   const currency: Currency = newCurrency()
-  const nested: Outcome['nested'] = []
 
   // What is newer than the Version shown.
   const latest = newerVersion(found.versions, version)
   currency.latestVersionUid = latest?.id
   currency.patched = context.asOf !== undefined && rows.some((row) => !row.revoked && row.timeCreated > asOf)
-  let latestRows = rows
-  let latestRead = true
+  let latestRows: IndexerRow[] | undefined = rows
   if (latest) {
     try {
       latestRows = await context.properties(latest)
       for (const row of latestRows) ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error
-      latestRead = false
+      latestRows = undefined
       currency.unknown.push(error.message)
     }
   }
 
   const keysOf = keysOfFields(context.models, subject.schemaName || modelOf(seed))
-  const current = fieldsOf(currentProperties(rows, asOf))
-  const all = fieldsOf(rows)
-  const newest = fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY))
-  const shownNames = new Set<string>()
-  const txIds = current.filter((field) => field.name === STORAGE_PROPERTY)
-
   const beforeAsOf = version.timeCreated <= asOf
-  // A nested object pins no Version, so without `asOf` it may have been read from an earlier one.
-  let earlierRead: Promise<Field[]> | undefined
-  const earlier = (): Promise<Field[]> =>
-    (earlierRead ??= (async () => {
-      if (subject.versionUid !== undefined || context.asOf !== undefined) return []
-      const fields: Field[] = []
-      for (const v of found.versions.filter((v) => v.id !== version.id)) {
-        for (const row of await context.properties(v)) {
-          ledger.add(row, fieldsOf([row])[0]?.name ?? 'property')
-          fields.push(...fieldsOf([row]))
-        }
-      }
-      return fields
-    })())
-  const identity: Record<string, string | undefined> = {
+  const env = { subject, seed, ledger, reads: context, keysOf, hasModels: context.models !== undefined }
+  const earlier = found.versions.slice(0, found.versions.findIndex((v) => v.id === version.id)).reverse()
+  const evaluation = beforeAsOf ? await evaluateRecord(version, earlier, viewOf, env) : undefined
+
+  const identity: Record<string, string> = {
     seedUid: seed.id,
     SeedUid: seed.id,
     versionUid: version.id,
     attester: seed.attester,
     Attester: seed.attester,
   }
-  const keys = new Set([...Object.keys(subject.data), ...Object.keys(subject.bodies)])
-  for (const key of keys) {
+  const all = fieldsOf(rows)
+  const items: VerifyItem[] = Object.entries(identity).flatMap(([key, expected]) => {
     const value = subject.data[key]
-    const body = subject.bodies[key]
-    if (value === undefined && body === undefined) continue
-    // A property can be named like a key query adds; then it is checked as a property.
-    const isProperty = matchKey(key, all, keysOf).kind !== 'none'
-    if (BOOKKEEPING.has(key) && !isProperty) continue
-    if (Object.hasOwn(identity, key) && !isProperty) {
-      if (lower(String(value)) !== lower(identity[key]!)) {
-        items.push({ key, status: 'failed', detail: `differs from ${identity[key]}` })
-      }
-      continue
-    }
-    if (!beforeAsOf) continue
+    const skip = value === undefined || matchKey(key, all, keysOf).kind !== 'none'
+    return skip || lower(String(value)) === lower(expected)
+      ? []
+      : [{ key, status: 'failed' as const, detail: `differs from ${expected}` }]
+  })
+  items.push(...(evaluation?.items ?? []))
 
-    let match = matchKey(key, current, keysOf)
-    // Attested only after `asOf`.
-    const later = match.kind === 'none'
-    if (later) match = matchKey(key, all, keysOf)
-    if (match.kind === 'none') match = matchKey(key, await earlier(), keysOf)
-    if (match.kind === 'ambiguous') {
-      items.push({ key, status: 'not_checked', detail: 'ambiguous list key; pass models' })
-      continue
-    }
-    if (match.kind === 'none') {
-      // Query adds `arweaveUrl` to an image it expands, from the image's own transaction id.
-      if (key === 'arweaveUrl' && txIds.length > 0) {
-        if (txIds.some((field) => isLegacyUrl(String(value), field))) {
-          items.push({ key, status: 'not_checked', detail: 'the URL holds the legacy bytes32 value' })
-          continue
-        }
-        const id = urlTransactionId(String(value), context.bases)
-        const ok = id !== undefined && txIds.some((field) => transactionIdOf(field) === id)
-        items.push({ key, status: ok ? 'passed' : 'failed', detail: ok ? undefined : 'names another transaction' })
-        continue
-      }
-      items.push({ key, status: 'unattested' })
-      if (body !== undefined) stored.push({ key, status: 'not_checked', detail: 'no attestation names stored content' })
-      continue
-    }
-
-    const { field } = match
-    shownNames.add(field.name)
-    let chosen = field
-    let outcome = await compare(chosen, key, subject, seed.attester, ledger, context)
-    // Without `asOf`, an earlier value on this Version passes and shows as outdated.
-    if (outcome.status === 'failed' && (context.asOf === undefined || later)) {
-      const others = [...all, ...(await earlier())]
-        .filter((f) => f.name === field.name && f.row.id !== field.row.id)
-        .sort(newestFirst)
-      for (const other of others) {
-        const tried = await compare(other, key, subject, seed.attester, ledger, context)
-        if (tried.status !== 'passed') continue
-        ;[chosen, outcome] = [other, tried]
-        break
-      }
-    }
-
-    // Attested after `asOf`: authentic, but not what was there then.
-    if (later && outcome.status === 'passed') currency.changed.add(key)
-    ledger.show(chosen.row, key)
-    const item: VerifyItem = { key, status: outcome.status, uid: chosen.row.id }
-    if (outcome.detail) item.detail = outcome.detail
-    items.push(item)
-    if (outcome.encrypted) exempt.add(item)
-    for (const { key: name, link } of outcome.links) {
-      for (const row of link.rows) ledger.show(row, `${name} storage`)
-      if (link.storage) stored.push(link.storage)
-      if (link.changed) currency.changed.add(key)
-      if (link.unknown) currency.unknown.push(link.unknown)
-    }
-    nested.push(...outcome.nested)
-
-    const now = newest.filter((f) => f.name === field.name).sort(newestFirst)[0]
+  for (const { row, key } of evaluation?.shown ?? []) ledger.show(row, key)
+  const newest = latestRows && fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY))
+  for (const { key, field } of evaluation?.matched ?? []) {
+    const now = newest && pickField(newest.filter((f) => f.name === field.name))
     const gone = !now?.record || now.row.revoked
-    if (latestRead && chosen.record && (gone || !equalValues(chosen.type, chosen.record.value, now.record!.value))) {
+    if (newest && field.record && (gone || !equalValues(field.type, field.record.value, now.record!.value))) {
       currency.changed.add(key)
     }
   }
-
-  for (const field of [...current].sort(newestFirst)) {
-    if (!field.record || field.row.revoked || shownNames.has(field.name)) continue
-    shownNames.add(field.name)
-    items.push({ key: keysOf(field).keys[0]!, status: 'omitted', uid: field.row.id })
+  for (const { key, link } of evaluation?.links ?? []) {
+    if (link.changed) currency.changed.add(key)
+    if (link.unknown) currency.unknown.push(link.unknown)
   }
 
-  await verifyNested(nested, result, currency, context, new Set([...ancestors, lower(seed.id)]))
+  await verifyNested(evaluation?.nested ?? [], result, currency, context, new Set([...ancestors, lower(seed.id)]))
+
+  // A uid with two rows vouches for nothing, wherever the second one turned up.
+  const unreliable = [seed.id, version.id].some((uid) => ledger.conflicted(uid))
+  const stored = evaluation?.stored ?? []
+  for (const item of [...items, ...stored]) {
+    const uids = [...(item.uid ? [item.uid] : []), ...(evaluation?.relies.get(item) ?? [])]
+    if (item.status === 'omitted' || !(unreliable || uids.some((uid) => ledger.conflicted(uid)))) continue
+    item.status = 'not_checked'
+    item.detail = 'the indexer gave two different rows under one uid'
+  }
 
   const onChain = await confirmOnChain(context.chain, ledger)
   const late = beforeAsOf ? undefined : notChecked(`Version ${version.id} was made after asOf`)
-  const attestations = attestationsCheck(ledger, onChain, seed.attester)
   return {
     ...result,
     ...(ledger.problem(seed) ? {} : { attester: seed.attester }),
-    attestations,
-    values: late && items.length === 0 ? late : valuesCheck(items, exempt),
+    attestations: attestationsCheck(ledger, onChain, seed.attester),
+    values: late && items.length === 0 ? late : valuesCheck(items, evaluation?.exempt ?? new Set()),
     storage: late ?? storageCheck(stored),
     currency: late ?? currencyCheck(currency),
     revocation: revocationCheck(ledger, onChain),
@@ -429,27 +269,41 @@ async function check(
 
 /** Checks each related object the record holds, once when two keys hold the same one. */
 async function verifyNested(
-  nested: Outcome['nested'],
+  nested: Nested[],
   result: Base,
   currency: Currency,
   context: Context,
   ancestors: ReadonlySet<string>,
 ): Promise<void> {
-  const seen = new Map<string, SeedVerification>()
-  for (const { key, data, uid } of nested) {
-    if (ancestors.has(lower(uid))) continue
-    const same = JSON.stringify(data)
+  const seen = new Map<unknown, SeedVerification>()
+  for (const { key, data, uid, item } of nested) {
+    // A reference back up is compared, and nothing under it is followed.
+    const shallow = ancestors.has(lower(uid))
+    const same = sameObject(data)
     let related = seen.get(same)
     if (!related) {
       const schemaName = typeof data.schemaName === 'string' ? data.schemaName : ''
-      const subject = { seedUid: uid, versionUid: undefined, schemaName, data, bodies: {} }
+      const subject = { seedUid: uid, versionUid: undefined, schemaName, data, bodies: {}, shallow }
       related = await verifySubject(subject, context, ancestors)
       seen.set(same, related)
       result.related[key] = related
     }
+    if (shallow && related.values.status === 'not_checked' && item.status === 'passed') {
+      item.status = 'not_checked'
+      item.detail = `the object for ${uid} couldn't be compared`
+    }
     const field = key.replace(/\[\d+\]$/, '')
     if (related.currency.status === 'failed') currency.changed.add(field)
     if (related.currency.status === 'not_checked') currency.unknown.push(`${key}: ${related.currency.detail}`)
+  }
+}
+
+/** Equal for objects with equal content; an object that can't be serialised only equals itself. */
+function sameObject(data: Record<string, unknown>): unknown {
+  try {
+    return JSON.stringify(data)
+  } catch {
+    return data
   }
 }
 

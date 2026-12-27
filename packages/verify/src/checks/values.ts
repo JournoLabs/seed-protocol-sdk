@@ -66,6 +66,23 @@ export function newestFirst(a: Field, b: Field): number {
   )
 }
 
+/**
+ * The one of several current attestations that a record holds under one key, as query assembles it:
+ * revoked and removed values write nothing, and of the rest, read newest first with each write
+ * replacing the last, the oldest stays.
+ */
+export function pickField(fields: readonly Field[]): Field | undefined {
+  const live = fields.filter((field) => !field.row.revoked)
+  const pool = live.length > 0 ? live : fields
+  const valued = pool.filter((field) => field.record)
+  return [...(valued.length > 0 ? valued : pool)].sort(
+    (a, b) =>
+      a.row.timeCreated - b.row.timeCreated ||
+      a.row.time - b.row.time ||
+      lower(a.row.id).localeCompare(lower(b.row.id)),
+  )[0]
+}
+
 export type KeysOf = (field: Field) => {
   /** The keys query gives the field with these models. */
   keys: string[]
@@ -84,7 +101,7 @@ export function keysOfFields(models: QueryModels | undefined, schemaName: string
 
 export type KeyMatch = { kind: 'none' } | { kind: 'ambiguous' } | { kind: 'match'; field: Field }
 
-/** The attestation among `fields` that a record holds under `key`. */
+/** The attestation among the current `fields` that a record holds under `key`. */
 export function matchKey(key: string, fields: readonly Field[], keysOf: KeysOf): KeyMatch {
   let found = fields.filter((field) => keysOf(field).keys.includes(key))
   if (found.length === 0) found = fields.filter((field) => keysOf(field).fallback.includes(key))
@@ -93,7 +110,7 @@ export function matchKey(key: string, fields: readonly Field[], keysOf: KeysOf):
   if (found.some((field) => field.isList) && new Set(found.map((field) => field.name)).size > 1) {
     return { kind: 'ambiguous' }
   }
-  return { kind: 'match', field: [...found].sort(newestFirst)[0]! }
+  return { kind: 'match', field: pickField(found)! }
 }
 
 const CASELESS = /^(address|bytes32)(\[\])?$/
@@ -113,7 +130,7 @@ export const equalValues = (type: string, attested: unknown, shown: unknown): bo
  */
 export function valuesCheck(items: VerifyItem[], exempt: ReadonlySet<VerifyItem>): VerifyCheck {
   const counted = items.filter((item) => !exempt.has(item))
-  const compared = items.some((item) => item.status === 'passed') || exempt.size > 0
+  const compared = items.some((item) => item.status === 'passed')
   const worst = worstStatus(counted.map((item) => item.status))
   const status = worst === 'passed' && !compared ? 'not_checked' : worst
   const named = counted.filter((item) => item.status === status).map((item) => `${item.key}: ${item.detail}`)
@@ -123,6 +140,8 @@ export function valuesCheck(items: VerifyItem[], exempt: ReadonlySet<VerifyItem>
       ? `the values compared are the attested ones${encrypted}`
       : named.length > 0
         ? named.join('; ')
-        : 'no value in the record has an attestation to compare with'
+        : exempt.size > 0
+          ? 'only encrypted content, which wasn\'t compared'
+          : 'no value in the record has an attestation to compare with'
   return { status, detail, items }
 }

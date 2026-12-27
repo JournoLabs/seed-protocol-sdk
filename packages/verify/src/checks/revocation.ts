@@ -4,12 +4,12 @@ import { type Ledger, type OnChainResult, worstStatus } from './attestations.js'
 
 export function revocationCheck(ledger: Ledger, onChain: OnChainResult | undefined): VerifyCheck {
   const items: VerifyItem[] = [...ledger.entries]
-    .filter(([, entry]) => entry.shown)
-    .map(([uid, { row, key }]) => {
-      const revoked = row.revoked || row.revocationTime > 0 || onChain?.revoked.has(uid) === true
-      return revoked
-        ? { key, uid: row.id, status: 'failed', detail: 'revoked' }
-        : { key, uid: row.id, status: 'passed' }
+    .filter(([, entry]) => entry.shown.size > 0)
+    .map(([uid, entry]) => {
+      const item = { key: entry.key, uid: [...entry.shown.values()][0]!.id }
+      return entry.revoked || onChain?.revoked.has(uid) === true
+        ? { ...item, status: 'failed', detail: 'revoked' }
+        : { ...item, status: 'passed' }
     })
   // A revocation either source reports stands, whether or not the other could be read.
   const status = worstStatus([...items.map((item) => item.status), onChain?.unavailable ? 'not_checked' : 'passed'])

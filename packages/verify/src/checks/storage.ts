@@ -3,13 +3,13 @@
  * `storage_transaction_id`, and the data item that id commits to.
  */
 import { checkDataItem, type DataItemHeader } from '../arweave/dataItem.js'
-import { readBody, readDataItemHeader } from '../arweave/gateway.js'
 import { type IndexerRow, type Io, ServiceError } from '../eas/indexer.js'
 import { currentProperties, type SeedAt } from '../eas/seedAt.js'
 import { normalizeArweaveLinks } from '../html/links.js'
 import type { CheckStatus, VerifyCheck, VerifyItem } from '../types.js'
 import { type Ledger, lower, worstStatus } from './attestations.js'
-import { type Field, fieldsOf, newestFirst } from './values.js'
+import { arweaveUrl, untrusted } from './urls.js'
+import { type Field, fieldsOf, newestFirst, pickField } from './values.js'
 
 /** What the walk reads; each call is cached for one `verifySeed`. */
 export type Reads = {
@@ -17,6 +17,8 @@ export type Reads = {
   gateways: readonly string[]
   /** Gateways and the app's own link bases. */
   bases: readonly string[]
+  header: (gateway: string, txId: string) => Promise<DataItemHeader | null>
+  body: (gateway: string, txId: string) => Promise<Uint8Array>
   io: Io
   seed: (uid: string) => Promise<SeedAt | undefined>
   properties: (version: IndexerRow) => Promise<IndexerRow[]>
@@ -25,7 +27,7 @@ export type Reads = {
 const TX_ID = '[A-Za-z0-9_-]{43}'
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
-const STORAGE_MODELS = new Set(['html', 'image', 'file'])
+export const STORAGE_MODELS = new Set(['html', 'image', 'file'])
 export const STORAGE_PROPERTY = 'storage_transaction_id'
 
 /** The transaction id a `storage_transaction_id` attestation holds; undefined when none can be read. */
@@ -39,31 +41,6 @@ export function transactionIdOf(field: Field): string | undefined {
   return bits.match(/.{6}/g)!.map((six) => BASE64URL[Number.parseInt(six, 2)]).join('')
 }
 
-/** The id an Arweave URL names: `ar://<id>`, `…/raw/<id>`, or `/<id>` at a root or under a base. */
-export function urlTransactionId(value: string, bases: readonly string[]): string | undefined {
-  const ar = new RegExp(`^ar://(${TX_ID})$`).exec(value)
-  if (ar) return ar[1]
-  if (!/^https?:\/\/\S+$/i.test(value)) return undefined
-  let url: URL
-  try {
-    url = new URL(value)
-  } catch {
-    return undefined
-  }
-  if (url.search || url.hash) return undefined
-  const found = new RegExp(`(?:^|/raw)/(${TX_ID})$`).exec(url.pathname)
-  if (found) return found[1]
-  const under = new RegExp(`/(${TX_ID})$`).exec(url.pathname)
-  const prefix = url.origin + url.pathname.slice(0, under?.index ?? 0)
-  return under && bases.some((base) => base.replace(/\/+$/, '') === prefix) ? under[1] : undefined
-}
-
-/** Query builds a legacy item's URL from the attested bytes32 value as it is. */
-export function isLegacyUrl(value: string, field: Field): boolean {
-  const raw = field.record?.value
-  return field.type === 'bytes32' && typeof raw === 'string' && lower(value).endsWith(`/raw/${lower(raw)}`)
-}
-
 type Stored = { header: DataItemHeader; bytes: Uint8Array }
 
 /**
@@ -73,7 +50,7 @@ type Stored = { header: DataItemHeader; bytes: Uint8Array }
 async function readStored(
   txId: string,
   shown: Uint8Array | undefined,
-  { gateways, io }: Reads,
+  { gateways, header: readHeader, body }: Reads,
 ): Promise<Stored | string> {
   const unindexed: string[] = []
   const problems: string[] = []
@@ -81,13 +58,13 @@ async function readStored(
   let wrongBytes = false
   for (const gateway of gateways) {
     try {
-      const header = await readDataItemHeader([gateway], txId, io)
+      const header = await readHeader(gateway, txId)
       if (!header) {
         unindexed.push(gateway)
         continue
       }
       if (shown && (await checkDataItem(txId, header, shown)).ok === true) return { header, bytes: shown }
-      const bytes = await readBody([gateway], txId, io)
+      const bytes = await body(gateway, txId)
       const checked = await checkDataItem(txId, header, bytes)
       if (checked.ok === true) return { header, bytes }
       if (checked.ok === 'unsupported') unsupported = checked.reason
@@ -139,6 +116,8 @@ export type Link = {
   storage?: VerifyItem
   /** Attestations the shown content rests on. */
   rows: IndexerRow[]
+  /** The storage seed Version the content was matched on, and the one current now. */
+  version?: { used: string; current: string | undefined }
   /** Whether the storage seed has something newer than what was checked. */
   changed: boolean
   /** Why it couldn't be said whether it has. */
@@ -163,8 +142,9 @@ export function versionAt(versions: readonly IndexerRow[], time: number): Indexe
 /** The name in a Seed's schema, `bytes32 <name>` (ADR 0008). */
 export const modelOf = (seed: IndexerRow): string => seed.schemaDefinition.replace(/^bytes32 /, '')
 
-type Candidate = { field: Field; version: IndexerRow; txId: string }
+export type Candidate = { field: Field; version: IndexerRow; txId: string }
 
+/** The attested transaction ids on a Version, newest first. */
 const candidatesOn = (version: IndexerRow, rows: readonly IndexerRow[]): Candidate[] =>
   fieldsOf(rows)
     .filter((field) => field.name === STORAGE_PROPERTY)
@@ -173,6 +153,13 @@ const candidatesOn = (version: IndexerRow, rows: readonly IndexerRow[]): Candida
       const txId = transactionIdOf(field)
       return txId ? [{ field, version, txId }] : []
     })
+
+/** The current id a record holds: the one `pickField` takes among those that can be read. */
+export function currentCandidate(version: IndexerRow, current: readonly Field[]): Candidate | undefined {
+  const readable = current.filter((field) => field.name === STORAGE_PROPERTY && transactionIdOf(field))
+  const field = pickField(readable)
+  return field && { field, version, txId: transactionIdOf(field)! }
+}
 
 /**
  * Follows the reference `uid`. A seed with no stored content is compared by uid alone; a storage
@@ -215,10 +202,11 @@ export async function walkLink(request: LinkRequest, ledger: Ledger, reads: Read
     for (const v of found.versions) ledger.add(v, `${key} storage Version`)
     for (const row of rows) ledger.add(row, `${key} storage property`)
 
-    const head = candidatesOn(version, current)[0]
+    const head = currentCandidate(version, fieldsOf(current))
     const latest = found.versions.filter((v) => !v.revoked).at(-1)
     const latestRows = latest ? await reads.properties(latest) : []
-    const newest = latest ? candidatesOn(latest, currentProperties(latestRows, Number.POSITIVE_INFINITY))[0] : undefined
+    const newest =
+      latest && currentCandidate(latest, fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY)))
     for (const row of latestRows) ledger.add(row, `${key} storage property`)
 
     // Without `asOf`, the record may have been read when an earlier id was current.
@@ -230,16 +218,19 @@ export async function walkLink(request: LinkRequest, ledger: Ledger, reads: Read
     }
     const candidates = head ? [head, ...earlier] : earlier
     if (candidates.length === 0) {
+      const url = typeof content === 'string' ? arweaveUrl(content, reads.bases) : undefined
       const link = unchecked('no recoverable transaction id')
+      if (url && !url.trusted) Object.assign(link, { value: 'failed', detail: untrusted(url) })
       return { ...link, rows: [found.seed, version] }
     }
 
     let first: Link | undefined
     for (const candidate of candidates) {
-      const link = await checkCandidate(found.seed, candidate, content, ledger, reads, key)
+      const link = await checkContent(found.seed, candidate, content, ledger, reads, key)
       // An envelope that isn't the current one can't vouch for the text shown.
       if (candidate !== head && link.value === 'encrypted') link.value = 'failed'
       link.rows.unshift(found.seed, candidate.version, candidate.field.row)
+      if (content !== undefined) link.version = { used: candidate.version.id, current: version.id }
       link.changed =
         candidate !== head ||
         (newest !== undefined && newest.txId !== candidate.txId) ||
@@ -255,7 +246,8 @@ export async function walkLink(request: LinkRequest, ledger: Ledger, reads: Read
   }
 }
 
-async function checkCandidate(
+/** `content` against the data item `candidate` names; undefined content checks the item alone. */
+export async function checkContent(
   seed: IndexerRow,
   { field, version, txId }: Candidate,
   content: string | Uint8Array | undefined,
@@ -275,32 +267,33 @@ async function checkCandidate(
       changed: false,
     }
   }
-  const url = typeof content === 'string' ? urlTransactionId(content, reads.bases) : undefined
+  const url = typeof content === 'string' ? arweaveUrl(content, reads.bases) : undefined
   const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
-  const stored = await readStored(txId, url === undefined ? bytes : undefined, reads)
+  const stored = await readStored(txId, url ? undefined : bytes, reads)
   const storage: VerifyItem =
     typeof stored === 'string'
       ? { key, uid, status: 'not_checked', detail: stored }
       : { key, uid, status: 'passed', detail: `the stored bytes are the ones ${txId} commits to` }
   const link = (value: LinkValue, detail?: string): Link => ({ value, detail, storage, rows: [], changed: false })
-  const differs = `differs from the content of ${txId}`
 
   if (content === undefined) return link('passed')
-  if (url === txId) return link('passed')
-  if (typeof content === 'string' && isLegacyUrl(content, field)) {
-    return link('not_checked', 'the URL holds the legacy bytes32 value, not a transaction id')
-  }
+  // A link names the content by its id, or by the attested word of a legacy item.
+  const raw = field.record?.value
+  const names = url && (url.target === txId || (typeof raw === 'string' && url.target === lower(raw)))
+  if (url?.trusted && names) return link('passed')
   if (typeof stored === 'string') {
-    return url === undefined ? link('not_checked', stored) : link('failed', `names ${url}, not ${txId}`)
+    if (!url) return link('not_checked', stored)
+    return link('failed', url.trusted ? `names ${url.target}, not ${txId}` : untrusted(url))
   }
   const tags = stored.header.tags
   const html = model === 'html' || tags.some((t) => t.name === 'Content-Type' && t.value.startsWith('text/html'))
+  // Also a body whose text is itself a link.
   if (sameBody(content, stored.bytes, html, reads.bases)) return link('passed')
-  if (url !== undefined) return link('failed', `names ${url}, not ${txId}`)
+  if (url) return link('failed', url.trusted ? `names ${url.target}, not ${txId}` : untrusted(url))
   if (tags.some((tag) => tag.name === 'Seed-Encryption')) {
     return link('encrypted', 'encrypted; the stored envelope was checked')
   }
-  return link('failed', differs)
+  return link('failed', `differs from the content of ${txId}`)
 }
 
 export function storageCheck(items: VerifyItem[]): VerifyCheck {
