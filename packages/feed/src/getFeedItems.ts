@@ -244,6 +244,9 @@ function withNestedCloneDefaults(
   options: SetFeedItemDefaultsOptions,
 ): Record<string, unknown> {
   const copy = { ...clone }
+  // `SeedRecord.readAt`, not content: it would change the ETag of a page rebuilt from the same
+  // attestations. A schema's own `readAt` field is a string and stays.
+  if (typeof copy.readAt === 'number') delete copy.readAt
   const nestedUid = (copy.seedUid || copy.SeedUid || '') as string
   const nestedSchema =
     typeof copy.schemaName === 'string' ? copy.schemaName : parentSchemaName

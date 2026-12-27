@@ -60,6 +60,8 @@ function cachedPost(): SeedRecord {
       html: '<p>hydrated body</p>',
       author: {
         seedUid: '0xauthor1',
+        SeedUid: '0xauthor1',
+        readAt: 1000,
         schemaName: 'identity',
         timeCreated: 50,
         name: 'Ada',
@@ -132,6 +134,8 @@ describe('getFeedItemsBySchemaName and the query collection cache', () => {
     expect(feedItem.link).toBeTruthy()
     expect(feedItem.Title).toBe('Cached post')
     expect((feedItem.author as Record<string, unknown>).Title).toBe('0xauthor1')
+    // Query's read time isn't content: in a feed it would change the ETag of a rebuilt page.
+    expect(feedItem.author).not.toHaveProperty('readAt')
     expect((feedItem.images as Record<string, unknown>[])[0]!.link).toBeUndefined()
     // Unmutated values are shared, not cloned.
     expect(feedItem.html).toBe('<p>hydrated body</p>')

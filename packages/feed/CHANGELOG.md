@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Changes
+
+- Feed items leave out the `readAt` that `@seedprotocol/query` puts on related seeds, so a feed built again from the same attestations has the same content.
+
 ## 0.8.6 (2026-12-27)
 
 #### Fixes

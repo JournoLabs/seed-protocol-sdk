@@ -67,7 +67,13 @@ export type Evaluation = {
 }
 
 /** Keys query adds to a record that hold no value to show. */
-const BOOKKEEPING = new Set(['timeCreated', 'schemaName', '_feedFieldStorageModels', '_feedListElementStorageModels'])
+const BOOKKEEPING = new Set([
+  'timeCreated',
+  'schemaName',
+  'readAt',
+  '_feedFieldStorageModels',
+  '_feedListElementStorageModels',
+])
 /** Keys query adds that name the seed, its Version and its author. */
 export const IDENTITY = new Set(['seedUid', 'SeedUid', 'versionUid', 'attester', 'Attester'])
 /** Keys query hydrates a stored body into. */

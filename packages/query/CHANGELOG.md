@@ -2,6 +2,16 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `SeedRecord.readAt`: the time, in unix seconds, as of which a record was read from EAS, for making a receipt of what a page shows, including from a cached record. It is the local clock just before the call's first EAS request, or `asOf` when the read was pinned to an earlier time. Related seeds nested in `data` carry the same value. A record read from the local database has none. A new `readAt` alone doesn't change the collection ETag.
+
+#### Changes
+
+- Records cached on disk by an earlier version are read again.
+
 ## 0.8.6 (2026-12-27)
 
 #### Features
