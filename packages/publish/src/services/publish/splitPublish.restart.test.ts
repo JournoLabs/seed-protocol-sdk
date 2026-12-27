@@ -535,6 +535,19 @@ describe('the bytes a publish uploaded', () => {
     return uploadedBytes
   }
 
+  it('is the data item of a publish sent in one transaction', async () => {
+    const proc = await startReadyProcess()
+    const post = await createPost(proc, { files: false })
+    await proc.helpers.waitForPropertyInstances(post)
+    const body = post.allProperties['bodyHtml']!
+    body.value = '<p>Body</p>'
+    await body.save()
+    const bytes = await finishedTotal(proc, await publishPost(proc, post.seedLocalId))
+    expect(world.sends).toHaveLength(1)
+    expect(world.sentBytes).toHaveLength(1)
+    expect(bytes).toBe(world.sentBytes[0])
+  }, 60_000)
+
   it('is every data item of a split publish, attachments included', async () => {
     const proc = await startReadyProcess()
     const post = await createPost(proc)
