@@ -8,7 +8,7 @@ All notable changes to this package are documented in this file.
 
 - `getSeedsBySchemaName` takes `timeCreated: { gte, lt }` (unix seconds) in its options, to list only the Seeds attested in that range.
 - Added `@seedprotocol/eas/lite`: attestation data coding, values, uids, names and chain deployments, without the GraphQL client, TanStack Query or undici. New `attestationUid` and `schemaUid` compute an attestation's and a schema's uid from its fields ([ADR 0042](../../docs/adr/0042-anyone-verifies-seed-content.md)).
-- `@seedprotocol/eas/lite` also exports the rules that turn a property attestation into a record field (`isRelationProperty`, `publicListRelationPropertyKey`, `relationPropertyKey`, `attestedFieldValue`, `recordKeysOf`, `toCamelCase`, `changelogValuesEqual`, `listRelationEasName`, `listRelationKeysByModel`, `listRelationKeyIn`, `QueryModels`) and `seedSchemaUid` and `seedSchemaModelName`. `attestationUid` takes an optional collision `bump`.
+- `@seedprotocol/eas/lite` also exports the rules that turn a property attestation into a record field (`isRelationProperty`, `publicListRelationPropertyKey`, `relationPropertyKey`, `attestedFieldValue`, `recordFieldValue`, `recordKeysOf`, `toCamelCase`, `changelogValuesEqual`, `listRelationEasName`, `listRelationKeysByModel`, `listRelationKeyIn`, `QueryModels`) and `seedSchemaUid` and `seedSchemaModelName`. `attestationUid` takes an optional collision `bump`.
 
 #### Fixes
 

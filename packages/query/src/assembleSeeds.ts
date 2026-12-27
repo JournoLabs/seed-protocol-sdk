@@ -1,13 +1,10 @@
 import {
-  decodeEasNumber,
-  isEasEmptyValue,
   isUnfilledReference,
-  isNumericEasType,
   setSchemaUidForSchemaDefinition,
   pickLatestPropertyAttestationsByRefAndSchema,
   keepAttestationsFromRefAttester,
 } from '@seedprotocol/eas'
-import { isRelationProperty, recordKeysOf } from '@seedprotocol/eas/lite'
+import { recordFieldValue, recordKeysOf } from '@seedprotocol/eas/lite'
 import { getArweaveUrlForTransaction } from '@seedprotocol/arweave'
 import { tryCoerceJsonStringArray } from './listRelationKey.js'
 import { modelListRelationKey } from './queryModels.js'
@@ -147,38 +144,20 @@ async function processItemProperty(
     return
   }
 
-  let isRelation = false
-  let isList = false
   const easType = metadata.type
   // A one-field attestation's schema is exactly `<type> <name>`.
   if (easType) setSchemaUidForSchemaDefinition({ text: `${easType} ${name}`, schemaUid: property.schemaId })
-  // A removed property (ADR 0021): absent from the seed, and a zero uid is no related seed
-  if (isEasEmptyValue(easType, metadata.value)) return
-  const seedUidForProperty = ctx.versionUidToSeedUid.get(property.refUID)
-  if (isRelationProperty(name, easType)) {
-    isRelation = true
-    isList = Array.isArray(metadata.value)
-    // A reference slot the publisher's multiPublish never filled names no seed: a relation holding
-    // one is absent, and a list keeps its other members.
-    if (Array.isArray(metadata.value)) {
-      metadata.value = metadata.value.filter((value: unknown) => !isUnfilledReference(value))
-      metadata.value.forEach((value: string) => addRelatedSeedUid(ctx, property, value))
-    } else if (isUnfilledReference(metadata.value)) {
-      return
-    } else {
-      addRelatedSeedUid(ctx, property, metadata.value as string)
+  // Null for a removed property (ADR 0021) and a reference never filled: absent from the seed
+  const field = recordFieldValue(name, easType, metadata.value)
+  if (!field) return
+  const { value: propertyValue, isRelation, isList } = field
+  if (isRelation) {
+    for (const uid of Array.isArray(propertyValue) ? propertyValue : [propertyValue]) {
+      addRelatedSeedUid(ctx, property, uid)
     }
   }
 
-  let propertyValue: string | string[] = metadata.value as string | string[]
-  if (isRelation && isList && Array.isArray(propertyValue)) {
-    propertyValue = propertyValue.map((v) => String(v))
-  } else if (typeof propertyValue !== 'string') {
-    // ADR 0010: an integer value as its decimal string, not the indexer's `{ type: 'BigNumber', hex }`.
-    const decimal = isNumericEasType(easType) ? decodeEasNumber(propertyValue) : undefined
-    propertyValue = decimal ?? JSON.stringify(propertyValue)
-  }
-
+  const seedUidForProperty = ctx.versionUidToSeedUid.get(property.refUID)
   if (!seedUidForProperty) {
     return
   }
@@ -186,7 +165,7 @@ async function processItemProperty(
   const modelName = ctx.seedUidToModelType.get(seedUidForProperty)
   const { key, alias } = recordKeysOf(
     name,
-    { isRelation, isList },
+    field,
     isList ? modelListRelationKey(name, modelName || undefined) : undefined,
   )
   const existingItem = ctx.assembledItems.get(seedUidForProperty) || {}

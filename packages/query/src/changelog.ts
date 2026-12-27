@@ -1,7 +1,8 @@
-import { decodeEasNumber, isEasEmptyValue, isNumericEasType, isUnfilledReference } from '@seedprotocol/eas'
+import { isEasEmptyValue } from '@seedprotocol/eas'
 import {
   changelogValuesEqual,
   isRelationProperty,
+  recordFieldValue,
   recordKeysOf,
   toCamelCase,
 } from '@seedprotocol/eas/lite'
@@ -40,30 +41,24 @@ export function decodePropertyAttestation(
   if (!name) return null
 
   const easType = metadata.type
-  const isRelation = isRelationProperty(name, easType)
-  const isList = isRelation && Array.isArray(metadata.value)
+  // A removed property is reported, with its empty value, so a diff can show the removal
+  const removed = isEasEmptyValue(easType, metadata.value)
+  const field = removed
+    ? { value: metadata.value as string, isRelation: isRelationProperty(name, easType), isList: false }
+    : recordFieldValue(name, easType, metadata.value)
+  if (!field) return null
+
   const { key, alias } = recordKeysOf(
     name,
-    { isRelation, isList },
-    isList ? modelListRelationKey(name, modelName) : undefined,
+    field,
+    field.isList ? modelListRelationKey(name, modelName) : undefined,
   )
-
-  let propertyValue: string | string[] = metadata.value as string | string[]
-  // An unfilled reference slot names no seed: absent, as in records
-  if (isRelation && !isList && isUnfilledReference(propertyValue)) return null
-  if (isRelation && isList && Array.isArray(propertyValue)) {
-    propertyValue = propertyValue.map((v) => String(v)).filter((v) => !isUnfilledReference(v))
-  } else if (typeof propertyValue !== 'string') {
-    // ADR 0010: an integer value as its decimal string, not the indexer's `{ type: 'BigNumber', hex }`.
-    const decimal = isNumericEasType(easType) ? decodeEasNumber(propertyValue) : undefined
-    propertyValue = decimal ?? JSON.stringify(propertyValue)
-  }
 
   return {
     propertyName: key,
-    value: propertyValue,
+    value: field.value,
     camelName: alias,
-    ...(isEasEmptyValue(easType, metadata.value) && { removed: true }),
+    ...(removed && { removed }),
   }
 }
 

@@ -6,6 +6,7 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
+- Numeric-array fields in records and changelogs hold decimal strings (`'["16","2"]'`). They held the JSON of the indexer's `{ type: 'BigNumber', hex }` objects.
 - `getSeedAttestations` gives the entries of an integer array property as decimal strings. Entries the indexer returns as `{ type: 'BigNumber', hex }` read as `[object Object]`.
 - `getClaims`, `claimsByIdentity` and `pendingFor` return a copy of a cached answer. They returned the cached object, so sorting or editing a result changed what later reads returned.
 - Clearing the query cache deletes only its own files, in `items/` and `collections/`. It also deleted every other `.json` file at the top of the cache folder, such as feed's.

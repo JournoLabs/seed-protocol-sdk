@@ -7,6 +7,7 @@ import {
   listRelationKeyIn,
   listRelationKeysByModel,
   publicListRelationPropertyKey,
+  recordFieldValue,
   recordKeysOf,
   relationPropertyKey,
   seedSchemaModelName,
@@ -84,6 +85,57 @@ describe('attestedFieldValue', () => {
 
   it('is null for a missing value', () => {
     expect(attestedFieldValue('title', 'string', undefined)).toBeNull()
+  })
+})
+
+describe('recordFieldValue', () => {
+  /** The value a record holds. */
+  const valueOf = (easName: string, easType: string, raw: unknown) => recordFieldValue(easName, easType, raw)?.value
+
+  it('holds a bool as a string', () => {
+    expect(recordFieldValue('featured', 'bool', true)).toEqual({ value: 'true', isRelation: false, isList: false })
+    expect(valueOf('featured', 'bool', false)).toBe('false')
+  })
+
+  it('holds an array that is not a relation as JSON', () => {
+    expect(recordFieldValue('keywords', 'string[]', ['a', 'b'])).toEqual({
+      value: '["a","b"]',
+      isRelation: false,
+      isList: false,
+    })
+  })
+
+  it('holds a relation list without its unfilled entries', () => {
+    expect(recordFieldValue('author_identity_ids', 'bytes32[]', [UID, UNFILLED])).toEqual({
+      value: [UID],
+      isRelation: true,
+      isList: true,
+    })
+  })
+
+  it('holds a number as its decimal string, from the indexer or the decoder', () => {
+    expect(valueOf('published_at', 'uint256', { type: 'BigNumber', hex: '0x10' })).toBe('16')
+    expect(valueOf('published_at', 'uint256', 16n)).toBe('16')
+  })
+
+  it('holds a number array as JSON of decimal strings, from the indexer or the decoder', () => {
+    const indexed = [
+      { type: 'BigNumber', hex: '0x10' },
+      { type: 'BigNumber', hex: '0x02' },
+    ]
+    expect(valueOf('scores', 'uint256[]', indexed)).toBe('["16","2"]')
+    expect(valueOf('scores', 'uint256[]', [16n, 2n])).toBe('["16","2"]')
+  })
+
+  it('leaves an address in the case it was given', () => {
+    const address = '0xABcd000000000000000000000000000000000000'
+    expect(valueOf('wallet', 'address', address)).toBe(address)
+  })
+
+  it('is null when a record leaves the key out', () => {
+    expect(recordFieldValue('summary', 'string', '')).toBeNull()
+    expect(recordFieldValue('author_id', 'bytes32', UNFILLED)).toBeNull()
+    expect(recordFieldValue('title', 'string', undefined)).toBeNull()
   })
 })
 
