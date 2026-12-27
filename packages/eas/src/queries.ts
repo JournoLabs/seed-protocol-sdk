@@ -26,31 +26,9 @@ export const GET_SCHEMA_BY_NAME = graphql(/* GraphQL */ `
   }
 `) as TypedDocumentNode<{ schemas: EASSchema[] }>
 
-export const GET_SEEDS = graphql(/* GraphQL */ `
-  query GetSeeds($where: AttestationWhereInput!, $take: Int, $skip: Int) {
-    itemSeeds: attestations(where: $where, orderBy: [{ timeCreated: desc }], take: $take, skip: $skip) {
-      id
-      decodedDataJson
-      attester
-      schema {
-        schemaNames {
-          name
-        }
-      }
-      refUID
-      revoked
-      revocationTime
-      schemaId
-      timeCreated
-      isOffchain
-    }
-  }
-`) as TypedDocumentNode<{ itemSeeds: Attestation[] }>
-
 /**
- * GET_SEEDS without `schema { schemaNames }`, which makes the request several times slower on
- * easscan. Callers that need seed schema names attach them from `schemaId`
- * (see getSchemaNamesBySchemaUids).
+ * Seeds without `schema { schemaNames }`, which makes the request several times slower on easscan.
+ * Callers that need seed schema names attach them from `schemaId` (see withSeedSchemaNames).
  */
 export const GET_SEEDS_LEAN = graphql(/* GraphQL */ `
   query GetSeedsLean($where: AttestationWhereInput!, $take: Int, $skip: Int) {
@@ -69,7 +47,7 @@ export const GET_SEEDS_LEAN = graphql(/* GraphQL */ `
 `) as TypedDocumentNode<{ itemSeeds: Attestation[] }>
 
 /**
- * DomainOwnership sidecar attestations. Unlike GET_SEEDS it selects `expirationTime`, which
+ * DomainOwnership sidecar attestations. Unlike GET_SEEDS_LEAN it selects `expirationTime`, which
  * {@link assessDomainOwnership} needs to report an expired claim.
  */
 export const GET_DOMAIN_OWNERSHIPS = graphql(/* GraphQL */ `

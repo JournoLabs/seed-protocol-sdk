@@ -4,9 +4,18 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** `GET_SEEDS` is removed. Use `GET_SEEDS_LEAN`, the same query without `schema { schemaNames }`. To get a seed's model name, pass the seeds to `withSeedSchemaNames`, which reads it from the schema's definition.
+- **Breaking:** The attestations `getPublishedByFromEas` returns have no `schema`. Every one is under the PublishedBy schema, or the `schemaUid` you passed; `schemaId` holds it.
+
 #### Features
 
 - `getSeedsBySchemaName` takes `timeCreated: { gte, lt }` (unix seconds) in its options, to list only the Seeds attested in that range.
+
+#### Changes
+
+- `getSeedsFromSchemaUids` and `getPublishedByFromEas` no longer ask the indexer to join schema names, which makes a request several times slower on easscan. `getSeedsFromSchemaUids` returns the same names as before, because it already took them from each schema's definition.
 
 #### Fixes
 

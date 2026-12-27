@@ -36,7 +36,7 @@ The solution follows the existing pattern used for Drizzle migration files:
 ### Key Points
 - **No file I/O at build time** - files are just string constants in the bundle
 - **Files are written to OPFS at runtime** when `setupFixtureFiles()` is called
-- **This matches the migration file pattern** - see `src/browser/db/Db.ts:copyDrizzleFiles()` which does the same thing
+- **Migration files are bundled the same way** - `src/browser/db/embeddedMigrations.ts` runs them from memory, without writing them to OPFS
 
 ### Example Flow
 
@@ -80,16 +80,15 @@ const file = await BaseFileManager.readFileAsString('/app-files/schema-with-ids.
 
 ### Comparison with Migration Files
 
-This is **exactly** how migration files work:
+Migration files are bundled the same way, but run from memory:
 
 ```typescript
 // src/browser/db/drizzleFiles.ts (bundled)
 export const migrationSql_0000_married_malice = `CREATE TABLE ...`
 
-// src/browser/db/Db.ts:copyDrizzleFiles() (runtime)
+// src/browser/db/embeddedMigrations.ts (runtime)
 import * as drizzleFiles from './drizzleFiles' // Bundled module
 const migrationContent = drizzleFiles.migrationSql_0000_married_malice // String from bundle
-await BaseFileManager.saveFile(`${filesDir}/db/0000_married_malice.sql`, migrationContent)
 ```
 
 ## Architecture

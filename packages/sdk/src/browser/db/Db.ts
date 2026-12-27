@@ -6,13 +6,10 @@ import { withSqliteBusyRetry } from "./sqliteBusyRetry"
 import { countDbStatements, countLiveQueryRuns } from "@/helpers/timing"
 import { withSeedDbLock } from "@/helpers/tabLocks"
 import { sql } from "drizzle-orm"
-import { BaseFileManager } from "@/helpers";
 import { DatabaseNotPersistentError } from "@/helpers/FileManager/errors";
 import * as schema from '@/seedSchema'
 import { SQLocalDrizzle } from 'sqlocal/drizzle'
 import type { Sqlite3Method } from 'sqlocal'
-import * as drizzleFiles from './drizzleFiles'
-import { journalJson, snapshotJson } from './drizzleFiles'
 import { createSqlocalDrizzle, raceSqlocalStartup } from './createSqlocalDrizzle'
 import { startChangeFeed, stopChangeFeed } from './changeFeed'
 import { recreateBackupPath, recreateIfOlderThanMinimumUpgradeVersion } from '@/db/minimumUpgradeVersion'
@@ -45,8 +42,8 @@ export class BrowserDb implements IDb {
 
     this.filesDir = filesDir
 
-    // Another tab may be preparing the same database: run file copies, migrations and the
-    // one-time data fixes one tab at a time. See docs/MULTI_TAB.md.
+    // Another tab may be preparing the same database: run the migrations and the one-time
+    // data fixes one tab at a time. See docs/MULTI_TAB.md.
     return withSeedDbLock('migrate', filesDir, () => this.prepareDbLocked(filesDir))
   }
 
@@ -91,24 +88,6 @@ export class BrowserDb implements IDb {
       // A database left open by an init that failed after opening it: close it, or this would
       // start a second SQLocal worker on the same file.
       await this.closeOpenDb()
-
-      // Copy drizzle migration files from src/db/drizzle to filesDir/db
-      await this.copyDrizzleFiles(filesDir)
-
-      // Ensure meta directory exists
-      const metaDirPath = `${filesDir}/db/meta`
-      await BaseFileManager.createDirIfNotExists(metaDirPath)
-
-      // Ensure _journal.json file exists in meta directory
-      const journalFilePath = `${metaDirPath}/_journal.json`
-      const journalExists = await BaseFileManager.pathExists(journalFilePath)
-      if (!journalExists) {
-        await BaseFileManager.saveFile(journalFilePath, JSON.stringify({
-          version: 1,
-          dialect: 'sqlite',
-          entries: [],
-        }, null, 2))
-      }
 
       // SQLite's OPFS VFS needs SharedArrayBuffer and Atomics. Without them SQLocal quietly
       // opens an in-memory database, so fail before starting the worker.
@@ -188,73 +167,6 @@ export class BrowserDb implements IDb {
 
   async connectToDb(_filesDir: string): Promise<string | undefined> {
     return undefined
-  }
-
-  async copyDrizzleFiles(filesDir: string): Promise<void> {
-    logger('[Db.copyDrizzleFiles] copying drizzle migration files')
-
-    try {
-      // Ensure db directory exists
-      const dbDirPath = `${filesDir}/db`
-      await BaseFileManager.createDirIfNotExists(dbDirPath)
-
-      // Ensure meta directory exists
-      const metaDirPath = `${dbDirPath}/meta`
-      await BaseFileManager.createDirIfNotExists(metaDirPath)
-
-      // Parse journal JSON to get all migration entries
-      const journal = JSON.parse(journalJson)
-      const entries = journal.entries || []
-
-      if (entries.length === 0) {
-        logger('[Db.copyDrizzleFiles] no migration entries found in journal')
-        return
-      }
-
-      // Copy each migration SQL file (always overwrite to ensure they're up-to-date)
-      // Each migration is exported as a separate variable (e.g., migrationSql_0000_married_malice)
-      for (let i = 0; i < entries.length; i++) {
-        const entry = entries[i]
-        const tag = entry.tag // e.g., "0000_married_malice"
-        const migrationFileName = `${tag}.sql`
-        const migrationPath = `${dbDirPath}/${migrationFileName}`
-        
-        // Get the SQL for this migration from the exported variable
-        const migrationVarName = `migrationSql_${tag}` as keyof typeof drizzleFiles
-        const migrationContent = drizzleFiles[migrationVarName] as string | undefined
-        
-        if (!migrationContent) {
-          logger(`[Db.copyDrizzleFiles] ERROR: No migration content found for ${migrationFileName} (variable: ${migrationVarName})`)
-          throw new Error(`No migration content found for ${migrationFileName}. Expected variable: ${migrationVarName}`)
-        }
-        
-        await BaseFileManager.saveFile(migrationPath, migrationContent.trim())
-        logger(`[Db.copyDrizzleFiles] copied/updated migration SQL file: ${migrationFileName}`)
-      }
-
-      // Copy journal JSON file (always overwrite to ensure it's up-to-date with all migrations)
-      const journalPath = `${metaDirPath}/_journal.json`
-      await BaseFileManager.saveFile(journalPath, journalJson)
-      logger('[Db.copyDrizzleFiles] copied/updated journal JSON file')
-
-      // Copy snapshot JSON file (use the latest snapshot based on the highest idx in journal)
-      // Snapshot files are named like: 0000_snapshot.json, 0001_snapshot.json, etc.
-      // The tag format is like "0000_married_malice", so we extract the numeric prefix
-      const latestEntry = entries[entries.length - 1]
-      const tagPrefixMatch = latestEntry.tag.match(/^(\d+_)/)
-      const tagPrefix = tagPrefixMatch ? tagPrefixMatch[1] : '0000_'
-      const snapshotFileName = `${tagPrefix}snapshot.json`
-      const snapshotPath = `${metaDirPath}/${snapshotFileName}`
-      // Always overwrite snapshot to ensure it's up-to-date
-      await BaseFileManager.saveFile(snapshotPath, snapshotJson)
-      logger(`[Db.copyDrizzleFiles] copied/updated snapshot JSON file: ${snapshotFileName}`)
-
-      logger('[Db.copyDrizzleFiles] drizzle files copied successfully')
-    } catch (error) {
-      logger('[Db.copyDrizzleFiles] error copying drizzle files', error)
-      // Don't throw - the files might already exist or migration might work without them
-      // The migration will fail later if the files are truly needed
-    }
   }
 
   /** Internal migration runner. Used by prepareDb before appDb is set. */

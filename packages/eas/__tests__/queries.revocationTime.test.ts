@@ -4,7 +4,7 @@ import {
   GET_DOMAIN_OWNERSHIPS,
   GET_PROPERTIES,
   GET_PUBLISH_AUTHORIZATIONS,
-  GET_SEEDS,
+  GET_SEEDS_LEAN,
   GET_VERSIONS,
 } from '../src/queries.js'
 
@@ -14,7 +14,7 @@ import {
  */
 describe('sync queries select revocationTime', () => {
   it.each([
-    ['GET_SEEDS', GET_SEEDS],
+    ['GET_SEEDS_LEAN', GET_SEEDS_LEAN],
     ['GET_VERSIONS', GET_VERSIONS],
     ['GET_PROPERTIES', GET_PROPERTIES],
   ])('%s selects revoked and revocationTime', (_name, document) => {

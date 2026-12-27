@@ -14,7 +14,8 @@ import type {
 import { GET_TRANSACTION_TAGS } from '../ArweaveClient/queries.js'
 import { fetchTransactionStatusAcrossGateways } from '../gateway/transactionStatus.js'
 import { getPreferredArweaveReadBaseUrls } from '../gateway/gatewayState.js'
-import { fetchArweaveRawFromBaseUrl } from '../gateway/readBaseUrls.js'
+import { DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS, fetchArweaveRawFromBaseUrl } from '../gateway/readBaseUrls.js'
+import { readBody } from '../gateway/readBody.js'
 import debug from 'debug'
 
 const logger = debug('seedArweave:ArweaveClient')
@@ -45,6 +46,12 @@ function fetchWithTimeout(timeoutMs: number) {
       callerSignal?.removeEventListener('abort', onCallerAbort)
     })
   }
+}
+
+/** The response's body in the form the caller asked for. Rejects when the gateway stalls partway. */
+async function readData(response: Response, options?: GetDataOptions): Promise<Uint8Array | string> {
+  const bytes = await readBody(response, { timeoutMs: DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS })
+  return options?.string ? new TextDecoder().decode(bytes) : bytes
 }
 
 // Cached Arweave instance (keyed by gateway so setHost / protocol changes apply)
@@ -99,10 +106,7 @@ export class DefaultArweaveClient implements IArweaveClient {
       const { response } = await fetchArweaveRawFromBaseUrl(base, transactionId)
       if (!response) continue
       try {
-        if (options?.string) {
-          return await response.text()
-        }
-        return new Uint8Array(await response.arrayBuffer())
+        return await readData(response, options)
       } catch (error) {
         logger('Error reading preferred gateway response:', error)
       }
@@ -115,10 +119,7 @@ export class DefaultArweaveClient implements IArweaveClient {
       if (!response.ok) {
         throw new Error(`Failed to fetch transaction data: HTTP ${response.status}`)
       }
-      if (options?.string) {
-        return response.text()
-      }
-      return new Uint8Array(await response.arrayBuffer())
+      return readData(response, options)
     }
 
     const arweave = await getArweaveInstance()
@@ -211,7 +212,7 @@ export class DefaultArweaveClient implements IArweaveClient {
           continue
         }
 
-        const data = new Uint8Array(await response.arrayBuffer())
+        const data = await readBody(response, { timeoutMs: DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS })
         const contentType = response.headers.get('content-type') || undefined
 
         results.push({

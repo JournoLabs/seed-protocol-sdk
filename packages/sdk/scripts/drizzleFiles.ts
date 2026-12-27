@@ -2,9 +2,9 @@
  * Renders packages/sdk/src/browser/db/drizzleFiles.ts from the SDK's drizzle migration folder.
  *
  * The browser can't read the migration folder at runtime, so drizzleFiles.ts embeds it: one
- * `migrationSql_<tag>` export per journal entry (the .sql file verbatim), the journal, and the
- * newest snapshot. Used by scripts/update-drizzle.ts, and by drizzleMigrations.test.ts to check
- * the committed file is exactly what this renders.
+ * `migrationSql_<tag>` export per journal entry (the .sql file verbatim) and the journal.
+ * Used by scripts/update-drizzle.ts, and by drizzleMigrations.test.ts to check the committed file
+ * is exactly what this renders.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -34,9 +34,6 @@ export function renderDrizzleFilesTs(drizzleDir: string = SDK_DRIZZLE_DIR): stri
     return `export const migrationSql_${tag} = \`${escapeTemplateLiteral(sql)}\``
   })
 
-  const latestTag = journal.entries[journal.entries.length - 1]!.tag
-  const snapshotJson = read(path.join(metaDir, `${latestTag.slice(0, 4)}_snapshot.json`))
-
   return `// This file embeds the drizzle migration files as strings for browser runtime
 // These files are copied from packages/sdk/src/db/drizzle at build time
 
@@ -45,9 +42,5 @@ ${migrationExports.join('\n\n')}
 
 // Journal JSON file
 export const journalJson = \`${escapeTemplateLiteral(journalJson)}\`
-
-// Snapshot JSON file - this is large, so we'll import it dynamically if needed
-// For now, we'll read it from the actual file if ?raw works, otherwise we'll need to embed it
-export const snapshotJson = \`${escapeTemplateLiteral(snapshotJson)}\`
 `
 }
