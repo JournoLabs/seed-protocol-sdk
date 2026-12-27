@@ -220,7 +220,8 @@ deployment for it and no endpoint given by the caller, every check is `not_check
    content with no entry, then claimed values. Otherwise it is `not_checked` when any of this
    couldn't be read.
 8. **Revocation.** `failed` when the Seed, the Version or an attestation a claim rests on is revoked
-   now. Without an RPC endpoint the indexer is trusted for this.
+   now, as the indexer or the RPC reports it. Without an RPC endpoint it is otherwise `not_checked`,
+   as is each item, with the detail "the EAS indexer was trusted for this (no rpcUrl)".
 
 **RPC.** With an RPC endpoint, `eth_chainId` must answer the chain being checked, else revocation
 and on-chain confirmation are `not_checked`. Each attestation a claim rests on is read with

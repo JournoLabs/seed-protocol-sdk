@@ -279,22 +279,22 @@
       "status": "passed"
     },
     "revocation": {
-      "status": "passed",
+      "status": "not_checked",
       "items": [
         {
           "key": "seed",
           "uid": "0xa705b3741da7f7b14c46ad3e208785d6939189e56e238e455e453242a164e012",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "version",
           "uid": "0x299ef508e284bf29faca721ff9ac8acd0a74eed919e976c35f50161afdefd25b",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "title",
           "uid": "0x6511644581cc1ad28324f1ab62ff11c7c5155c9120025ffc4a216030b34313f5",
-          "status": "passed"
+          "status": "not_checked"
         }
       ]
     }

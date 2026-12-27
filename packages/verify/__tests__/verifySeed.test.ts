@@ -2,6 +2,7 @@ import { DEFAULT_ARWEAVE_GATEWAYS } from '@seedprotocol/arweave'
 import { describe, expect, it } from 'vitest'
 
 import { DEFAULT_GATEWAYS } from '../src/checks/urls.js'
+import { seedVerificationState } from '../src/state.js'
 import type { IndexerRow } from '../src/eas/indexer.js'
 import { verifySeed, type SeedRecordLike } from '../src/verifySeed.js'
 import type { SeedVerification, VerifySeedOptions } from '../src/types.js'
@@ -167,7 +168,8 @@ const PASSED = {
   values: 'passed',
   storage: 'passed',
   currency: 'passed',
-  revocation: 'passed',
+  // No rpcUrl: the indexer alone doesn't confirm it.
+  revocation: 'not_checked',
 }
 const item = (result: SeedVerification, check: 'values' | 'storage' | 'attestations' | 'revocation', key: string) =>
   result[check].items?.find((i) => i.key === key)
@@ -587,12 +589,22 @@ describe('verifySeed', () => {
     })
   })
 
+  it('does not pass revocation on the word of the indexer alone', async () => {
+    const result = await run(record())
+    expect(result.revocation).toMatchObject({ status: 'not_checked' })
+    expect(result.revocation.detail).toContain('the EAS indexer was trusted for this (no rpcUrl)')
+    expect(seedVerificationState(result)).toEqual({
+      state: 'verified',
+      reasons: [`revocation: not checked; ${result.revocation.detail}`],
+    })
+  })
+
   describe('with an rpcUrl', () => {
     const options = { asOf: 1000, rpcUrl: RPC }
 
     it('confirms on chain', async () => {
       const result = await run(record(), {}, options)
-      expect(statuses(result)).toEqual(PASSED)
+      expect(statuses(result)).toEqual({ ...PASSED, revocation: 'passed' })
       expect(result.revocation.detail).toContain('confirmed on chain')
     })
 
@@ -604,7 +616,7 @@ describe('verifySeed', () => {
     it('fails attestations for a uid the contract lacks or holds differently', async () => {
       for (const rpc of [{ missing: [title.id] }, { changes: { [title.id]: { time: 999 } } }]) {
         const result = await run(record(), { rpc }, options)
-        expect(statuses(result)).toEqual({ ...PASSED, attestations: 'failed' })
+        expect(statuses(result)).toEqual({ ...PASSED, attestations: 'failed', revocation: 'passed' })
         expect(item(result, 'attestations', 'title')?.status).toBe('failed')
       }
     })
@@ -769,7 +781,7 @@ describe('verifySeed', () => {
       const all = [seed, revoked, ...moved, ...html.rows, newer, newTitle, newSummary, newBody]
       const result = await run(named({}), { rows: all }, {})
       expect(result.values.status).toBe('passed')
-      expect(item(result, 'revocation', 'version')?.status).toBe('passed')
+      expect(item(result, 'revocation', 'version')?.status).toBe('not_checked')
       expect(result.revocation.status).toBe('failed')
     })
 
@@ -982,6 +994,79 @@ describe('an earlier Version with encrypted content', () => {
     const result = await run(subject, { rows: unsound, items: [envelope] }, {})
     expect(item(result.related.post!, 'values', 'title')?.status).toBe('not_checked')
   })
+})
+
+describe('a relation patched to another storage seed, without asOf', () => {
+  const one = dataItem(utf8('<p>old</p>'))
+  const two = dataItem(utf8('<p>new</p>'))
+  const before = storageSeed('html', one.txId)
+  const after = storageSeed('html', two.txId, { time: 200 })
+  const first = propertyRow(version, { definition: 'bytes32 html', values: [before.seed.id], time: 120 })
+  const second = propertyRow(version, { definition: 'bytes32 html', values: [after.seed.id], time: 300 })
+  const rows = [seed, version, first, second, ...before.rows, ...after.rows]
+  const subject: SeedRecordLike = { ...record(), data: { seedUid: seed.id, html: '<p>old</p>' } }
+
+  it('is outdated when both bodies can be read', async () => {
+    const result = await run(subject, { rows, items: [one, two] }, {})
+    expect(item(result, 'values', 'html')).toMatchObject({ status: 'passed', uid: first.id })
+    expect(seedVerificationState(result).state).toBe('outdated')
+  })
+
+  it.each([
+    ['no gateway has the earlier body', { items: [two] }],
+    [
+      'the earlier storage seed cannot be read',
+      {
+        items: [one, two],
+        easDown: ({ variables }: { variables: any }) =>
+          (variables.where.id ?? variables.where.refUID).in.includes(before.seed.id),
+      },
+    ],
+  ])('is unverifiable, not altered, when %s', async (_, world) => {
+    const result = await run(subject, { rows, ...world }, {})
+    const html = item(result, 'values', 'html')!
+    expect(html.status).toBe('not_checked')
+    expect(html.detail).toMatch(/^an earlier attestation may hold this value: ./)
+    expect(seedVerificationState(result).state).toBe('unverifiable')
+  })
+})
+
+describe('related objects', () => {
+  const author = seedRow({ definition: 'bytes32 identity', time: 100, attester: OTHER })
+  const authorVersion = versionRow(author, { time: 110, attester: OTHER })
+  const name = propertyRow(authorVersion, { definition: 'string name', values: ['Ada'], time: 120, attester: OTHER })
+  const writer = propertyRow(version, { definition: 'bytes32 author_id', values: [author.id], time: 120 })
+  const editor = propertyRow(version, { definition: 'bytes32 editor_id', values: [author.id], time: 120 })
+  const rows = [...ROWS, writer, editor, author, authorVersion, name]
+
+  it('lists a related seed under every key that holds it', async () => {
+    const nested = { seedUid: author.id, name: 'Ada' }
+    const result = await run(record({ author: nested, editor: { ...nested } }), { rows })
+    expect(Object.keys(result.related).sort()).toEqual(['author', 'editor'])
+    expect(result.related.editor).toBe(result.related.author)
+  })
+
+  it('passes a related seed with nothing to compare, as its Version was checked', async () => {
+    const result = await run(record({ author: { seedUid: author.id } }), { rows })
+    expect(result.related.author!.values).toMatchObject({ status: 'passed', detail: 'the Version was checked' })
+    expect(seedVerificationState(result).state).toBe('verified')
+  })
+})
+
+it("matches List relations with the Seed schema's model, whatever schemaName the record holds", async () => {
+  const uid = `0x${'ab'.repeat(32)}`
+  const lists = ['bytes32[] author_identity_ids', 'bytes32[] author_bio_identity_ids'].map((definition, i) =>
+    propertyRow(version, { definition, values: [[i === 0 ? uid : `0x${'cd'.repeat(32)}`]], time: 120 }),
+  )
+  const models = {
+    Post: {
+      properties: { authors: { type: 'List', ref: 'Identity' }, authorBios: { type: 'List', ref: 'Identity' } },
+    },
+    Page: { properties: { authors: { type: 'List', ref: 'BioIdentity' } } },
+  }
+  const subject = { ...record({ authors: [uid] }), schemaName: 'page' }
+  const result = await run(subject, { rows: [...ROWS, ...lists] }, { asOf: 1000, models })
+  expect(item(result, 'values', 'authors')?.status).toBe('passed')
 })
 
 describe('default gateways', () => {

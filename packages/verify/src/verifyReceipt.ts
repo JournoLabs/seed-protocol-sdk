@@ -31,6 +31,7 @@ import {
   STORAGE_MODELS,
   STORAGE_PROPERTY,
   storageCheck,
+  HOLDS_ENCRYPTED,
   transactionIdOf,
   versionAt,
   walkLink,
@@ -260,7 +261,7 @@ async function checkStorage(run: Run, claim: StorageClaim, key: string): Promise
   if (typeof stored === 'string') return item('not_checked', stored)
   if (hex(sha256(stored.bytes)) !== claim.sha256) return item('failed', `the content of ${txId} has another sha256`)
   const encrypted = stored.header.tags.some((tag) => tag.name === 'Seed-Encryption')
-  return encrypted ? item('passed', `${checked.detail}; encrypted content`) : checked
+  return encrypted ? item('passed', `${checked.detail}${HOLDS_ENCRYPTED}`) : checked
 }
 
 async function checkStorageClaims(run: Run, claims: readonly StorageClaim[]): Promise<void> {
@@ -321,7 +322,9 @@ async function checkUnlistedContent(
     listed.add(uid)
     const link = await walk(run, uid, key)
     follow(run, key, link)
-    if (link.storage) addStored(run.stored, link.storage)
+    const item = link.storage
+    if (!item) continue
+    addStored(run.stored, link.envelope ? { ...item, detail: `${item.detail}${HOLDS_ENCRYPTED}` } : item)
   }
 }
 

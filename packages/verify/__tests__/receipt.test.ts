@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { IndexerRow } from '../src/eas/indexer.js'
 import { parseReceipt, readReceipt, ReceiptError, type SeedReceipt } from '../src/receipt.js'
+import { seedVerificationState } from '../src/state.js'
 import type { SeedVerification, VerifyOptions } from '../src/types.js'
 import { verifyReceipt } from '../src/verifyReceipt.js'
 import { dataItem, utf8 } from './fixtures/dataItem.js'
@@ -77,7 +78,8 @@ const PASSED = {
   values: 'passed',
   storage: 'passed',
   currency: 'passed',
-  revocation: 'passed',
+  // No rpcUrl: the indexer alone doesn't confirm it.
+  revocation: 'not_checked',
 }
 const item = (result: SeedVerification, check: 'values' | 'storage' | 'attestations', key: string) =>
   result[check].items?.find((i) => i.key === key)
@@ -351,6 +353,22 @@ describe('verifyReceipt', () => {
       expect(item(result, 'values', 'caption')).toMatchObject({ status: 'failed' })
       expect(result.values.status).toBe('failed')
     })
+  })
+
+  it('reports encrypted content behind a field with no storage entry', async () => {
+    const envelope = dataItem(utf8('seed-private/v1\n…'), {
+      tags: [{ name: 'Seed-Encryption', value: 'seed-private/v1' }],
+    })
+    const secret = storageSeed(envelope.txId)
+    const link = propertyRow(version, { definition: 'bytes32 html', values: [secret.seed.id], time: 120 })
+    const subject = receipt({
+      properties: [{ key: 'html', easName: 'html', uid: link.id }],
+      storage: [],
+      related: [],
+    })
+    const result = await run(subject, { rows: [seed, version, link, ...secret.rows], items: [envelope] })
+    expect(result.storage.status).toBe('passed')
+    expect(seedVerificationState(result).reasons).toContain('encrypted content')
   })
 
   describe('related claims', () => {

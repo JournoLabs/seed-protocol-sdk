@@ -313,11 +313,17 @@ async function evaluate(view: View, env: Env): Promise<Evaluation> {
     // Without `asOf`, an earlier attestation on the Version passes and shows as outdated.
     if (outcome.status === 'failed' && reads.asOf === undefined) {
       const earlier = view.all.filter((f) => f.name === found.name && f.row.id !== found.row.id).sort(newestFirst)
+      let unsure: string | undefined
       for (const other of earlier) {
         const tried = await compare(other, key, env)
+        if (tried.status === 'not_checked') unsure = tried.detail
         if (tried.status !== 'passed') continue
         ;[field, outcome] = [other, tried]
         break
+      }
+      // A failed request must not turn an earlier value into a changed one.
+      if (outcome.status === 'failed' && unsure) {
+        outcome = { ...outcome, status: 'not_checked', detail: `an earlier attestation may hold this value: ${unsure}` }
       }
     }
 

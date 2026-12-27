@@ -138,6 +138,11 @@ describe('seedVerificationState', () => {
     })
   })
 
+  it('does not take an empty detail for encrypted content', () => {
+    const item: VerifyItem = { key: 'body', status: 'not_checked', detail: '' }
+    expect(stateOf({ values: skipped(item) })).toBe('unverifiable')
+  })
+
   it('reports encrypted content a receipt claims', () => {
     const item: VerifyItem = { key: 'body', status: 'passed', detail: 'the stored bytes match; encrypted content' }
     expect(seedVerificationState(result({ storage: { ...passed, items: [item] } }))).toEqual({

@@ -70,12 +70,14 @@ Each check is `{ status, detail, items? }`, with `status` `passed`, `failed` or 
 | `values` | Each value compared is the one attested at `asOf`. | A value differs from its attestation. |
 | `storage` | Each stored body is the one its Arweave transaction id commits to. | What is shown isn't that content, or a receipt's claim about it doesn't hold. |
 | `currency` | The indexer reports nothing newer. | The content is outdated: there is a newer Version, property or stored body. |
-| `revocation` | Nothing behind what is shown is revoked. | The Seed, the Version or a shown attestation is revoked. |
+| `revocation` | The chain, read over `rpcUrl`, reports nothing behind what is shown as revoked. Without `rpcUrl` it is `not_checked`. | The Seed, the Version or a shown attestation is revoked. |
 
 A request to EAS, an RPC or a gateway that fails gives `not_checked`, never `failed`. Items under
 `values` can also be `unattested` (a key in the record with no attestation) or `omitted` (attested,
 not in the record); neither fails the check. Related objects are checked as seeds of their own, under
-`related`. Only attestations by the Seed's attester count.
+`related`, under every key that holds them. A related object that names no values has `values`
+`passed` with the detail "the Version was checked"; one that refers back to a seed above it is
+`not_checked`. Only attestations by the Seed's attester count.
 
 For an encrypted body, `storage` checks the stored envelope and the body's `values` item is
 `not_checked`: nothing is decrypted.
@@ -104,6 +106,8 @@ data item, which can be a different key.
 
 ## Limits
 
+- Without `rpcUrl` the indexer is trusted that the attestations exist and are live. A recomputed uid
+  shows only that a row's fields are consistent with each other.
 - The latest Version and revocations are as the indexer reports them. An indexer can leave out a
   newer Version or a revocation. `rpcUrl` confirms revocation and data for the uids shown, not that
   no newer Version exists.

@@ -2,14 +2,17 @@
 import type { VerifyCheck, VerifyItem } from '../types.js'
 import { type Ledger, type OnChainResult, worstStatus } from './attestations.js'
 
+const NO_RPC = 'the EAS indexer was trusted for this (no rpcUrl)'
+
 export function revocationCheck(ledger: Ledger, onChain: OnChainResult | undefined): VerifyCheck {
   const items: VerifyItem[] = [...ledger.entries]
     .filter(([, entry]) => entry.shown.size > 0)
     .map(([uid, entry]) => {
       const item = { key: entry.key, uid: [...entry.shown.values()][0]!.id }
       if (entry.revoked || onChain?.revoked.has(uid) === true) return { ...item, status: 'failed', detail: 'revoked' }
+      if (!onChain) return { ...item, status: 'not_checked', detail: NO_RPC }
       // The contract doesn't have it yet, so nothing on chain says it isn't revoked.
-      return onChain?.pending.has(uid)
+      return onChain.pending.has(uid)
         ? { ...item, status: 'not_checked', detail: 'not on chain yet (the RPC node may lag)' }
         : { ...item, status: 'passed' }
     })
@@ -17,7 +20,7 @@ export function revocationCheck(ledger: Ledger, onChain: OnChainResult | undefin
   const status = worstStatus([...items.map((item) => item.status), onChain?.unavailable ? 'not_checked' : 'passed'])
   const missing = onChain?.unavailable ?? (onChain?.pending.size ? 'some are not on chain yet' : undefined)
   const trusted = !onChain
-    ? 'the EAS indexer was trusted for this (no rpcUrl)'
+    ? NO_RPC
     : missing
       ? `the EAS indexer was trusted for this: ${missing}`
       : 'confirmed on chain'

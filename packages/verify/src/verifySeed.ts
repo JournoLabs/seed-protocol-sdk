@@ -210,7 +210,7 @@ async function check(
   currency.patched = context.asOf !== undefined && rows.some((row) => !row.revoked && row.timeCreated > asOf)
   const latestRows = await readLatestRows(latest, rows, context.properties, ledger, currency)
 
-  const keysOf = keysOfFields(context.models, subject.schemaName || modelOf(seed))
+  const keysOf = keysOfFields(context.models, modelOf(seed))
   const beforeAsOf = version.timeCreated <= asOf
   const env = { subject, seed, ledger, reads: context, keysOf, hasModels: context.models !== undefined }
   const earlier = found.versions.slice(0, found.versions.findIndex((v) => v.id === version.id)).reverse()
@@ -247,11 +247,19 @@ async function check(
 
   const onChain = await confirmOnChain(context.chain, ledger)
   const late = beforeAsOf ? undefined : notChecked(`Version ${version.id} was made after asOf`)
+  const values = late && items.length === 0 ? late : valuesCheck(items, evaluation?.exempt ?? new Set())
+  // A related object that names no values has nothing that could fail. A reference back up stays
+  // unchecked, since its fields are all that compare it.
+  const isRelated = ancestors.size > 0 && !subject.shallow
+  if (isRelated && !late && items.every((item) => item.status === 'omitted')) {
+    const conflicted = [seed.id, version.id].some((uid) => ledger.conflicted(uid))
+    Object.assign(values, { status: conflicted ? 'not_checked' : 'passed', detail: 'the Version was checked' })
+  }
   return {
     ...result,
     ...(ledger.problem(seed) ? {} : { attester: seed.attester }),
     attestations: attestationsCheck(ledger, onChain, seed.attester),
-    values: late && items.length === 0 ? late : valuesCheck(items, evaluation?.exempt ?? new Set()),
+    values,
     storage: late ?? storageCheck(stored),
     currency: late ?? currencyCheck(currency),
     revocation: revocationCheck(ledger, onChain),
@@ -277,8 +285,8 @@ async function verifyNested(
       const subject = { seedUid: uid, versionUid: undefined, schemaName, data, bodies: {}, shallow }
       related = await verifySubject(subject, context, ancestors)
       seen.set(same, related)
-      result.related[key] = related
     }
+    result.related[key] = related
     if (shallow && related.values.status === 'not_checked' && item.status === 'passed') {
       item.status = 'not_checked'
       item.detail = `the object for ${uid} couldn't be compared`

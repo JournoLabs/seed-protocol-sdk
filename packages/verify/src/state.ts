@@ -1,5 +1,5 @@
 /** The one display state derived from the separate checks of a `SeedVerification`. */
-import { ENCRYPTED_DETAIL } from './checks/storage.js'
+import { ENCRYPTED_DETAIL, HOLDS_ENCRYPTED } from './checks/storage.js'
 import type { SeedVerification, VerifyItem } from './types.js'
 
 export type SeedVerificationState = {
@@ -38,13 +38,13 @@ function seedsOf(result: SeedVerification, path = '', above: ReadonlySet<string>
 /** A value item for an encrypted body: its detail is the marker, once per body of a list. */
 const isEncrypted = (item: VerifyItem): boolean =>
   item.status === 'not_checked' &&
-  item.detail !== undefined &&
+  !!item.detail &&
   item.detail.split(ENCRYPTED_DETAIL).every((between) => between === '' || between === '; ')
 
 /** A receipt's storage item passes for an encrypted body and says so at the end of its detail. */
 const holdsEncrypted = ({ result }: Seed): boolean =>
   (result.values.items ?? []).some(isEncrypted) ||
-  (result.storage.items ?? []).some((item) => item.detail?.endsWith('; encrypted content'))
+  (result.storage.items ?? []).some((item) => item.detail?.endsWith(HOLDS_ENCRYPTED))
 
 function reasonFor(check: CheckName, item: VerifyItem, attester: string | undefined): string {
   const by = attester ? `, attested by ${attester}` : ''

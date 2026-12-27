@@ -246,42 +246,42 @@
       "status": "passed"
     },
     "revocation": {
-      "status": "passed",
+      "status": "not_checked",
       "items": [
         {
           "key": "seed",
           "uid": "0xa705b3741da7f7b14c46ad3e208785d6939189e56e238e455e453242a164e012",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "version",
           "uid": "0x299ef508e284bf29faca721ff9ac8acd0a74eed919e976c35f50161afdefd25b",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "title",
           "uid": "0x6511644581cc1ad28324f1ab62ff11c7c5155c9120025ffc4a216030b34313f5",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "html",
           "uid": "0xafadc81f86ff45306277f2cbc85d4fc592483a387f2c480021d4f93976218502",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "html storage property",
           "uid": "0xf3776312e6524997d600248291fc75231fd4767d7311d9c07c11064f493b5a5e",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "html storage",
           "uid": "0x6c57dc8f674b24c3eb4eef2a7927ad606229a873c4dcff3a21b50fa3dbcca656",
-          "status": "passed"
+          "status": "not_checked"
         },
         {
           "key": "html storage",
           "uid": "0x009593705229cfca0256f315bf64d40b18ff8c7ba75e93a6870c231eb64757ff",
-          "status": "passed"
+          "status": "not_checked"
         }
       ]
     }

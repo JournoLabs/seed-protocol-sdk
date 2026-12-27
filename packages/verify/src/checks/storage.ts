@@ -110,6 +110,9 @@ function sameBody(shown: string | Uint8Array, stored: Uint8Array, html: boolean,
 /** The detail of a body that is encrypted, so its shown text isn't compared. */
 export const ENCRYPTED_DETAIL = 'encrypted; the stored envelope was checked'
 
+/** What a storage item's detail ends with when the item passed and is an encrypted envelope. */
+export const HOLDS_ENCRYPTED = '; encrypted content'
+
 /** `encrypted`: the envelope was checked and there is nothing to compare the shown text with. */
 export type LinkValue = CheckStatus | 'encrypted'
 
@@ -121,6 +124,8 @@ export type Link = {
   rows: IndexerRow[]
   /** The storage seed Version the content was matched on, and the one current now. */
   version?: { used: string; current: string | undefined }
+  /** Set when the item alone was checked and it is an encrypted envelope. */
+  envelope?: boolean
   /** Whether the storage seed has something newer than what was checked. */
   changed: boolean
   /** Why it couldn't be said whether it has. */
@@ -309,7 +314,8 @@ export async function checkContent(
       : { key, uid, status: 'passed', detail: `the stored bytes are the ones ${txId} commits to` }
   const link = (value: LinkValue, detail?: string): Link => ({ value, detail, storage, rows: [], changed: false })
 
-  if (content === undefined) return link('passed')
+  const encrypted = typeof stored !== 'string' && stored.header.tags.some((tag) => tag.name === 'Seed-Encryption')
+  if (content === undefined) return { ...link('passed'), envelope: encrypted }
   // A link names the content by its id, or by the attested word of a legacy item.
   const raw = field.record?.value
   const names = url && namesContent(url, txId, raw)
@@ -325,7 +331,7 @@ export async function checkContent(
   if (url) return link('failed', url.trusted ? `names ${url.target}, not ${txId}` : untrusted(url))
   // A link isn't decrypted text.
   if (typeof content === 'string' && isBareLink(content)) return link('failed', `is a link that doesn't name ${txId}`)
-  if (tags.some((tag) => tag.name === 'Seed-Encryption')) {
+  if (encrypted) {
     return link('encrypted', ENCRYPTED_DETAIL)
   }
   return link('failed', `differs from the content of ${txId}`)

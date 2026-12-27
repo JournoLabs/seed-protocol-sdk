@@ -1,5 +1,5 @@
-import { type Io, ServiceError } from '../eas/indexer'
-import { base64url, type DataItemHeader } from './dataItem'
+import { type Io, ServiceError } from '../eas/indexer.js'
+import { base64url, type DataItemHeader } from './dataItem.js'
 
 // GraphQL has no signature type, so `signatureType` comes from the signature and owner lengths.
 const QUERY = `query VerifyDataItem($id: ID!) {
