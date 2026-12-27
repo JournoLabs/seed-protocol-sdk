@@ -86,6 +86,8 @@ export async function readSeedAt(
     allProperties
       .filter((row) => row.timeCreated <= covered)
       .map((row) => ({
+        id: row.id,
+        time: row.time,
         schemaId: lower(row.schemaId),
         refUID: lower(row.refUID),
         timeCreated: row.timeCreated,

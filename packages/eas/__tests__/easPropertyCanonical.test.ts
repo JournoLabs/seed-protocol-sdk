@@ -43,14 +43,25 @@ describe('pickLatestPropertyAttestationsByRefAndSchema', () => {
     expect(out).toHaveLength(2)
   })
 
-  it('keeps first-seen on equal timeCreated and treats missing timeCreated as 0', () => {
+  it('breaks a tie on timeCreated by the greater time, then the lower id, in either input order', () => {
     const v = '0x' + 'ab'.repeat(32)
     const s = '0x' + '01'.repeat(32)
-    const tie = pickLatestPropertyAttestationsByRefAndSchema([
-      { schemaId: s, refUID: v, timeCreated: 100, id: 'first' },
-      { schemaId: s, refUID: v, timeCreated: 100, id: 'second' },
-    ])
-    expect(tie.map((a) => a.id)).toEqual(['first'])
+    const row = (id: string, time?: number, revoked = false) => ({ schemaId: s, refUID: v, timeCreated: 100, time, id, revoked })
+    const winners = (rows: ReturnType<typeof row>[]) =>
+      [rows, [...rows].reverse()].map((input) =>
+        pickLatestPropertyAttestationsByRefAndSchema(input, { ifAllRevoked: 'newestRevoked' }).map((a) => a.id),
+      )
+
+    expect(winners([row('0xbb', 99), row('0xaa', 98)])).toEqual([['0xbb'], ['0xbb']])
+    expect(winners([row('0xbb', 99), row('0xaa', 99)])).toEqual([['0xaa'], ['0xaa']])
+    // Ids compare in lower case: 0xAB sorts after 0xaa, though 'B' is below 'a'.
+    expect(winners([row('0xAB'), row('0xaa')])).toEqual([['0xaa'], ['0xaa']])
+    expect(winners([row('0xbb', undefined, true), row('0xaa', undefined, true)])).toEqual([['0xaa'], ['0xaa']])
+  })
+
+  it('treats a missing timeCreated as 0', () => {
+    const v = '0x' + 'ab'.repeat(32)
+    const s = '0x' + '01'.repeat(32)
     const missing = pickLatestPropertyAttestationsByRefAndSchema([
       { schemaId: s, refUID: v, id: 'noTime' } as { schemaId: string; refUID: string; id: string; timeCreated?: number },
       { schemaId: s, refUID: v, timeCreated: 1, id: 'timed' },

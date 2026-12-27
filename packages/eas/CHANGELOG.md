@@ -13,6 +13,7 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
+- `pickLatestPropertyAttestationsByRefAndSchema`: two attestations of one schema at the same second: the current one no longer depends on the indexer's row order. The greater `time` wins, then the lower `id`.
 - `decodePublishedByData` and `decodePublishAuthorizationData` read `bytes32` fields from the indexer's rows. `seedUid`, `versionUid`, `batchHash` and `permissionsHash` came back as `''`, so `verifyPublishedByBatch` was false for every valid row.
 - `decodePublishAuthorizationData` and `decodeDomainOwnershipData` read `uint64` fields from the indexer's rows. `grantedAt`, `expiresAt` and `verifiedAt` came back as 0, so `assessPublishAuthorization` checked only the attestation's own expiry, not the grant's.
 

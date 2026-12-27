@@ -41,7 +41,10 @@ const SELECTION = `
     schema { schema resolver revocable }
   `
 
-/** Newest first, the order query reads in: its pick among attestations of one second follows it. */
+/**
+ * Newest `timeCreated` first, as query reads. Rows of one second come in the indexer's order, which
+ * the current-attestation and Version picks don't depend on.
+ */
 const query = (operation: string): string =>
   `query ${operation}($where: AttestationWhereInput!) {
   attestations(where: $where, orderBy: [{ timeCreated: desc }]) {${SELECTION}}

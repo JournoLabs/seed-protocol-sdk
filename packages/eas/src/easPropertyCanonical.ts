@@ -2,13 +2,16 @@
  * When multiple property attestations exist for the same Version (refUID) and schema
  * (e.g. after a same-Version patch publish), the canonical value is the **newest**
  * non-revoked attestation: greatest `timeCreated` per `(refUID, schemaId)`.
- * Revoked attestations are ignored, even when they are newer. On equal `timeCreated`
- * the first one in input order wins; a missing `timeCreated` counts as 0.
+ * Revoked attestations are ignored, even when they are newer. On equal `timeCreated` the
+ * greater `time` wins, then the lower `id` compared in lower case, so rows with distinct ids
+ * give the same winner in any input order. A missing `timeCreated` or `time` counts as 0.
  *
  * Use this after `getItemPropertiesFromEas` (or any flat list) before displaying
  * values or writing to DB so duplicate schemas resolve to one row.
  */
 export type AttestationLikeForCanonical = {
+  id?: string | null
+  time?: number | null
   schemaId?: string | null
   timeCreated?: number | null
   refUID?: string | null
@@ -26,6 +29,15 @@ export type PickLatestPropertyAttestationsOptions = {
   ifAllRevoked?: 'omit' | 'newestRevoked'
 }
 
+/** Whether `a` is the current one of two attestations of one Version and schema. */
+const isNewer = (a: AttestationLikeForCanonical, b: AttestationLikeForCanonical): boolean => {
+  const created = (a.timeCreated ?? 0) - (b.timeCreated ?? 0)
+  if (created !== 0) return created > 0
+  const attested = (a.time ?? 0) - (b.time ?? 0)
+  if (attested !== 0) return attested > 0
+  return (a.id ?? '').toLowerCase() < (b.id ?? '').toLowerCase()
+}
+
 const pickNewestPerKey = <T extends AttestationLikeForCanonical>(
   attestations: T[],
 ): Map<string, T> => {
@@ -35,9 +47,7 @@ const pickNewestPerKey = <T extends AttestationLikeForCanonical>(
     if (!sid) continue
     const key = `${att.refUID ?? ''}:${sid}`
     const existing = byKey.get(key)
-    const t = att.timeCreated ?? 0
-    const t0 = existing?.timeCreated ?? 0
-    if (!existing || t > t0) {
+    if (!existing || isNewer(att, existing)) {
       byKey.set(key, att)
     }
   }

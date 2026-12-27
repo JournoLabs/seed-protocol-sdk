@@ -76,17 +76,43 @@ describe('readSeedAt', () => {
     expect(at?.asOf).toBe(450)
   })
 
-  it('breaks a same-second tie as pickLatestPropertyAttestationsByRefAndSchema does', async () => {
-    const first = propertyRow(version, { time: 120, values: ['First'] })
-    const second = propertyRow(version, { time: 120, values: ['Second'] })
+  it('breaks a same-second tie as pickLatestPropertyAttestationsByRefAndSchema does, in either order', async () => {
+    const rows = ['First', 'Second'].map((value) => propertyRow(version, { time: 120, values: [value] }))
+    const later = propertyRow(version, { time: 121, timeCreated: 120, values: ['Later'] })
+    const lowest = [...ids(rows)].sort()[0]!
 
-    for (const order of [
-      [first, second],
-      [second, first],
-    ]) {
-      const expected = pickLatestPropertyAttestationsByRefAndSchema(order)
-      const at = await readSeedAt(ENDPOINT, seed.id, undefined, fakeEas([seed, version, ...order]))
-      expect(ids(at!.properties)).toEqual(ids(expected))
+    const cases: [typeof rows, string][] = [
+      [rows, lowest],
+      [[...rows, later], later.id],
+    ]
+    for (const [tied, winner] of cases) {
+      for (const order of [tied, [...tied].reverse()]) {
+        const at = await readSeedAt(ENDPOINT, seed.id, undefined, fakeEas([seed, version, ...order]))
+        expect(ids(at!.properties)).toEqual([winner])
+        expect(ids(pickLatestPropertyAttestationsByRefAndSchema(order))).toEqual([winner])
+      }
+    }
+  })
+
+  it('does not count a property made after asOf as current', async () => {
+    const old = propertyRow(version, { time: 120, values: ['Old'] })
+    const newer = propertyRow(version, { time: 300, values: ['New'] })
+    const at = await readSeedAt(ENDPOINT, seed.id, 200, fakeEas([seed, version, old, newer]))
+    expect(ids(at!.properties)).toEqual([old.id])
+    expect(ids(at!.allProperties)).toEqual([newer.id, old.id])
+  })
+
+  it('does not take a Version revoked by asOf as the head', async () => {
+    const revoked = versionRow(seed, { time: 200, revocationTime: 300 })
+    const { fetch } = fakeEas([seed, version, revoked])
+
+    const before = await readSeedAt(ENDPOINT, seed.id, 299, { fetch })
+    expect(before?.version?.id).toBe(revoked.id)
+
+    for (const asOf of [300, undefined]) {
+      const after = await readSeedAt(ENDPOINT, seed.id, asOf, { fetch })
+      expect(after?.version?.id).toBe(version.id)
+      expect(ids(after!.versions)).toEqual([version.id, revoked.id])
     }
   })
 
