@@ -251,7 +251,7 @@ export async function renameModelProperty(
     .then(
       () => {},
       (err) => {
-        logger('Deferred schema apply after rename failed:', err)
+        console.warn(`[seed] could not apply schema ${schemaName} v${schemaFile.version} after a property rename:`, err)
       },
     )
     .finally(() => deferredSchemaReloads.delete(reload))

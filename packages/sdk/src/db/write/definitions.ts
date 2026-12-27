@@ -495,3 +495,58 @@ export async function upsertPropertyRow(
     .returning()
   return { row, changed: true }
 }
+
+/**
+ * Frees the names a schema file gives one model's properties, before {@link upsertPropertyRow}
+ * writes them. `(name, model_id)` is unique, so a property found by its id can't take a name
+ * another row still has. Such a row is renamed `<name>_dropped_<row id>`:
+ *
+ * - A property the file no longer has keeps that name. Its row stays, since it can hold a published
+ *   schema uid and item values can point at it. A file that brings the id back renames it back.
+ * - A property the file has under another name (a swap) gets that name from its own upsert. A
+ *   locally edited row, which that upsert leaves alone, gets it here and keeps its other fields.
+ *
+ * A name no stored id claims is left where it is: `upsertPropertyRow` takes that row by name.
+ * @param fileIds - The file's properties: name → id
+ * @returns The schema_file_ids of the renamed rows
+ */
+export async function freePropertyNames(
+  db: DefinitionsDb,
+  modelId: number,
+  fileIds: ReadonlyMap<string, string>,
+): Promise<string[]> {
+  type NameRow = Pick<PropertyType, 'id' | 'name' | 'schemaFileId' | 'isEdited'>
+  const rows: NameRow[] = await db
+    .select({ id: properties.id, name: properties.name, schemaFileId: properties.schemaFileId, isEdited: properties.isEdited })
+    .from(properties)
+    .where(eq(properties.modelId, modelId))
+  const rowByName = new Map(rows.map((row) => [row.name, row]))
+  const nameInFile = new Map([...fileIds].map(([name, id]) => [id, name]))
+  const fileNameOf = (row: NameRow) => (row.schemaFileId ? nameInFile.get(row.schemaFileId) : undefined)
+
+  // Rows that take their file name: every unedited one, and an edited one that loses its name
+  const renaming = rows.filter((row) => row.isEdited !== true)
+  const displaced = new Set<NameRow>()
+  for (const row of renaming) {
+    const name = fileNameOf(row)
+    const holder = name === undefined || name === row.name ? undefined : rowByName.get(name)
+    if (!holder || displaced.has(holder)) continue
+    displaced.add(holder)
+    if (holder.isEdited === true) renaming.push(holder)
+  }
+
+  const rename = (row: NameRow, name: string) => db.update(properties).set({ name }).where(eq(properties.id, row.id))
+  const taken = new Set([...rowByName.keys(), ...fileIds.keys()])
+  for (const row of displaced) {
+    let aside = `${row.name}_dropped_${row.id}`
+    while (taken.has(aside)) aside += '_'
+    taken.add(aside)
+    await rename(row, aside)
+    logger(`Property row ${row.id} (${row.schemaFileId}) gives up the name ${row.name}; now ${aside}`)
+  }
+  for (const row of displaced) {
+    const name = fileNameOf(row)
+    if (row.isEdited === true && name !== undefined) await rename(row, name)
+  }
+  return [...displaced].map((row) => row.schemaFileId).filter((id): id is string => !!id)
+}

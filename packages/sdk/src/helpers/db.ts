@@ -14,6 +14,7 @@ import { easName } from '@seedprotocol/eas'
 import { and, eq, inArray } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { BaseDb } from '@/db/Db/BaseDb'
+import { isSqliteBusyError } from '@/browser/db/sqliteBusyRetry'
 import { SchemaType, schemas } from '@/seedSchema/SchemaSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { ModelPropertyMachineContext } from '@/ModelProperty/service/modelPropertyMachine'
@@ -32,6 +33,7 @@ import { normalizePropertyRecordSchema } from '@/helpers/property'
 import { propertyDefinitionFromRow } from '@/helpers/propertyDefinition'
 import {
   findOrCreateModelRow,
+  freePropertyNames,
   inDefinitionsTransaction,
   linkModelToSchemaRow,
   renameModelRow,
@@ -206,6 +208,13 @@ export const renameModelInDb = async (
   return inDefinitionsTransaction((tx) => renameModelRow(tx, oldName, newName, schemaNameOrId))
 }
 
+/** The innermost cause's message: Drizzle's own is the whole failed query. */
+const rootMessage = (error: unknown): string => {
+  let current = error
+  for (let depth = 0; depth < 5 && current instanceof Error && current.cause != null; depth++) current = current.cause
+  return current instanceof Error ? current.message : String(current)
+}
+
 /**
  * Writes a schema file's models, their property rows and their model_schemas links.
  * @param models - Models to write besides those in schemaFileData.propertyDefinitions
@@ -216,6 +225,7 @@ export const renameModelInDb = async (
  *   instances with the returned ids once it has committed. Without it the write runs in its own
  *   transaction and refreshes them itself.
  * @returns The schemaFileIds of the property rows this call changed
+ * @throws One error naming every model that couldn't be written; the caller's transaction must roll back
  */
 export const addModelsToDb = async (
   models: ModelDefinitions,
@@ -265,7 +275,7 @@ export const addModelsToDb = async (
   }
 
   const modelRecords = new Map<string, NewModelRecord>()
-  const modelProcessingErrors: Array<{ modelName: string; error: string }> = []
+  const failures: Array<{ modelName: string; error: unknown }> = []
   // Property rows this call changed, so cached ModelProperty instances can be given the new values
   const updatedPropertyFileIds: string[] = []
   const { generateId } = await import('./generateId')
@@ -279,12 +289,14 @@ export const addModelsToDb = async (
       modelRecords.set(modelName, modelRecord)
 
       const definitions = schemaFileData?.propertyDefinitions?.get(modelName) ?? {}
+      const propertyFileIds = schemaFileData?.propertyFileIds?.get(modelName)
+      if (propertyFileIds) updatedPropertyFileIds.push(...(await freePropertyNames(db, modelRecord.id!, propertyFileIds)))
       for (const [propertyName, propertyValues] of Object.entries(definitions)) {
         if (!propertyValues) {
           throw new Error(`Property values not found for ${propertyName}`)
         }
         // IDs are assigned before this is called; a generated one doesn't replace a stored id.
-        const propertyFileId = schemaFileData?.propertyFileIds?.get(modelName)?.get(propertyName)
+        const propertyFileId = propertyFileIds?.get(propertyName)
 
         let refModelId: number | null = null
         const refModelName = propertyValues.ref || propertyValues.refModelName
@@ -320,16 +332,20 @@ export const addModelsToDb = async (
         )
         if (changed && row?.schemaFileId) updatedPropertyFileIds.push(row.schemaFileId)
       }
-    } catch (error: any) {
-      const errorMessage = error?.message || String(error)
-      logger(`Error processing model "${modelName}": ${errorMessage}`)
-      modelProcessingErrors.push({ modelName, error: errorMessage })
-      // Continue processing other models even if one fails
+    } catch (error) {
+      // Go on, so the error thrown below names every model that fails
+      failures.push({ modelName, error })
     }
   }
 
-  if (modelProcessingErrors.length > 0) {
-    console.warn(`[addModelsToDb] Errors occurred while processing ${modelProcessingErrors.length} model(s):`, modelProcessingErrors.map(e => `${e.modelName}: ${e.error}`).join('; '))
+  // Thrown so the transaction rolls back: rows committed without these models' properties would
+  // carry the file's content hash, and the next apply would skip the file.
+  if (failures.length > 0) {
+    throw new Error(
+      `Could not write ${failures.map(({ modelName, error }) => `model "${modelName}": ${rootMessage(error)}`).join('; ')}`,
+      // A locked database is retried whole (BaseDb.transaction), which looks for it in the cause
+      { cause: (failures.find(({ error }) => isSqliteBusyError(error)) ?? failures[0]).error },
+    )
   }
 
   if (schemaRecord?.id) {

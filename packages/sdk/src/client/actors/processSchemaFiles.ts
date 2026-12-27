@@ -50,7 +50,7 @@ export async function processSchemaFilesOnce(
     const applied = await applySchemaFile(internalSchema as SchemaFileFormat, { store: false })
     appliedNames.add(applied.schemaFile.metadata.name)
   } catch (error) {
-    logger('Error loading internal seed-protocol schema:', error)
+    console.warn('[seed] could not apply the internal Seed Protocol schema:', error)
   }
 
   // The app's schema (canonical) takes precedence over schemaFile
@@ -144,7 +144,8 @@ async function applyPendingSchemaFiles(appliedNames: Set<string>): Promise<void>
       const file = await readSchemaFile(info.filePath)
       if (file) await applySchemaFile({ ...file, id: file.id ?? info.schemaFileId }, { store: false })
     } catch (error) {
-      logger(`Error applying schema file ${info.filePath}:`, error)
+      // The schema stays as its rows have it; the next init tries the file again
+      console.warn(`[seed] could not apply schema file ${info.filePath}:`, error)
     }
   }
 }

@@ -14,6 +14,7 @@ All notable changes to this package are documented in this file.
 - **Breaking:** The `claimUnpublishedDrafts` export is removed. Use `client.claimUnpublishedDrafts(publisher)`, which also updates loaded Items.
 - **Breaking:** `parseAddressesPersistedPayload` is removed. An `ADDRESSES_PERSISTED_EVENT` payload is an `AddressesPersistedPayload` already.
 - **Breaking:** `DbConfig.schemaDir` (`config.dbConfig`) is removed. Nothing read it; delete it from your config.
+- **Breaking:** `@seedprotocol/sdk/vite` is removed, with its CommonJS build. Import `seedVitePlugin` from `@seedprotocol/vite`, the same function, and list that package in your own dependencies. The SDK no longer has an optional peer on it.
 - **Breaking:** `client.addModel` is removed. It saved the model's name and ignored its properties. Use `Model.create`.
 - **Breaking:** `MachineIds` keeps only `CLIENT_MANAGER`, `EAS_SYNC_MANAGER` and `ITEM`. No machine used the other ids.
 - **Breaking:** The client context (`ClientManagerContext`, read from `client.getService()`) has no `addressesSet`, `schemas`, `addresses`, `isSaving` or `saveError`. The first two were never set, and `ownedAddresses` holds what `addresses` did. `client.setAddresses` rejects with what `saveError` held. The service no longer takes a `setAddresses` event; call `client.setAddresses`.
@@ -38,6 +39,8 @@ All notable changes to this package are documented in this file.
 - `client.onReady` registered after `client.stop()` waits for the next `init`. It ran at once, on a stopped client. A callback registered before an `init` that follows a stop now fires; it was attached to the stopped one.
 - `client.init` has one 120 s deadline. When it passes, `init` rejects naming the step it was in, and the client ends in `initFailed`, so the next `init` runs. The client could go on to finish an init that had already rejected, and a later `init` with another config then resolved without applying it.
 - `ensureImageLocal`, `normalizeArweaveTxIdForEnsure` and the Html body read no longer take the first 43 characters of an EAS uid, or of any longer run, as an Arweave transaction id. `ensureImageLocal` with only a uid answers `missing-id`; it tried to download that id.
+- Applying a schema file writes all of its models or nothing. A model that couldn't be written was skipped with a warning, the rest was committed and the file was recorded as applied, so the missing properties were never written. The apply now throws one error naming each model that failed, and the next apply tries the file again. `client.init` rejects when the file is `config.schema` or `config.schemaFile`; any other schema file that fails is reported with one `console.warn` and the other schemas load. A database that already recorded a partial apply isn't repaired until a changed file is applied, such as one with a higher `version`.
+- A schema file can give a property (matched by `id`) the name of a property the file drops, or swap names between properties. Both failed on the unique property name. The dropped property's row and its item values stay, and it is listed under the name `<name>_dropped_<row id>`; a file that brings its `id` back renames it back. After a swap, looking a loaded `ModelProperty` up by name finds the one that has the name now.
 
 ## 0.8.5 (2026-12-11)
 
