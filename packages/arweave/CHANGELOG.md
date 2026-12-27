@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `downloadFiles`, and `getTransactionData` through a path-prefixed proxy, give up on a gateway that sends no response within 10 seconds. They waited for as long as `fetch` did.
+
 ## 0.8.6 (2026-12-27)
 
 #### Features
@@ -12,7 +18,6 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - A gateway that sends part of a body and then stalls no longer hangs the read. `readArweaveRawAcrossGateways`, `fetchArweaveRawBytesAcrossGateways` and `fetchArweaveRawTextAcrossGateways` record `'timeout'` and ask the next gateway when no more of the body arrives for `timeoutMs` (default 10 seconds). `getTransactionData` moves on from a stalled preferred gateway and rejects when the configured proxy stalls, and `downloadFiles` reports the transaction as failed. A slow body that keeps arriving is still read to the end.
-- `downloadFiles`, and `getTransactionData` through a path-prefixed proxy, give up on a gateway that sends no response within 10 seconds. They waited for as long as `fetch` did.
 - `queryArweaveGatewayTransactionWithFallback` keeps the port of the GraphQL URL it is given. `http://127.0.0.1:4000/graphql` was asked as `http://127.0.0.1`, so a gateway on a non-default port was never reached and the data item id went to the default public gateways.
 
 #### Other
