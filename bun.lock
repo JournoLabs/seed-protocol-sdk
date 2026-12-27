@@ -42,7 +42,7 @@
     },
     "packages/archive": {
       "name": "@seedprotocol/archive",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@noble/hashes": "^2.5.0",
         "@seedprotocol/arweave": "workspace:*",
@@ -69,7 +69,7 @@
     },
     "packages/arweave": {
       "name": "@seedprotocol/arweave",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@graphql-typed-document-node/core": "^3.2.0",
         "arweave": "^3.1.0",
@@ -90,7 +90,7 @@
     },
     "packages/bundler-core": {
       "name": "@seedprotocol/bundler-core",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "devDependencies": {
         "rimraf": "^6.0.1",
         "typescript": "~5.9.3",
@@ -99,7 +99,7 @@
     },
     "packages/eas": {
       "name": "@seedprotocol/eas",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@graphql-typed-document-node/core": "^3.2.0",
         "@noble/hashes": "^2.5.0",
@@ -125,7 +125,7 @@
     },
     "packages/encryption": {
       "name": "@seedprotocol/encryption",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@noble/curves": "^2.4.0",
         "@noble/post-quantum": "^0.8.0",
@@ -144,7 +144,7 @@
     },
     "packages/feed": {
       "name": "@seedprotocol/feed",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@seedprotocol/arweave": "workspace:*",
         "@seedprotocol/eas": "workspace:*",
@@ -166,7 +166,7 @@
     },
     "packages/feed-hyper": {
       "name": "@seedprotocol/feed-hyper",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "bin": {
         "seed-feed": "./dist/bin.js",
       },
@@ -191,7 +191,7 @@
     },
     "packages/gateway-hyper": {
       "name": "@seedprotocol/gateway-hyper",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "bin": {
         "seed-gateway": "./dist/bin.js",
       },
@@ -210,7 +210,7 @@
     },
     "packages/ipfs": {
       "name": "@seedprotocol/ipfs",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "devDependencies": {
         "@seedprotocol/publish": "workspace:*",
         "@seedprotocol/sdk": "workspace:*",
@@ -229,7 +229,7 @@
     },
     "packages/licensing": {
       "name": "@seedprotocol/licensing",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@noble/hashes": "^2.5.0",
       },
@@ -244,7 +244,7 @@
     },
     "packages/mapping": {
       "name": "@seedprotocol/mapping",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "rss-parser": "^3.13.0",
       },
@@ -269,7 +269,7 @@
     },
     "packages/mcp": {
       "name": "@seedprotocol/mcp",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "bin": {
         "seed-mcp": "./dist/bin.js",
       },
@@ -289,7 +289,7 @@
     },
     "packages/next": {
       "name": "@seedprotocol/next",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "devDependencies": {
         "@seedprotocol/bundler-core": "workspace:*",
         "@seedprotocol/react": "workspace:*",
@@ -309,7 +309,7 @@
     },
     "packages/publish": {
       "name": "@seedprotocol/publish",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@noble/curves": "^2.4.0",
         "@seedprotocol/archive": "workspace:*",
@@ -353,7 +353,7 @@
     },
     "packages/query": {
       "name": "@seedprotocol/query",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@noble/hashes": "^2.5.0",
         "@seedprotocol/arweave": "workspace:*",
@@ -381,7 +381,7 @@
     },
     "packages/rdf": {
       "name": "@seedprotocol/rdf",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "bin": {
         "seed-rdf": "./dist/bin.js",
       },
@@ -406,8 +406,9 @@
     },
     "packages/react": {
       "name": "@seedprotocol/react",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
+        "@seedprotocol/eas": "workspace:*",
         "debug": "^4.4.1",
         "drizzle-orm": "^0.45.4",
         "lodash-es": "^4.18.1",
@@ -417,6 +418,7 @@
       },
       "devDependencies": {
         "@seedprotocol/sdk": "workspace:*",
+        "@seedprotocol/verify": "workspace:*",
         "@tanstack/react-query": "^5.104.1",
         "@testing-library/react": "^16.3.1",
         "@types/react": "^19.0.2",
@@ -436,7 +438,7 @@
     },
     "packages/sdk": {
       "name": "@seedprotocol/sdk",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@libsql/client": "^0.15.15",
         "@noble/hashes": "^2.5.0",
@@ -477,7 +479,7 @@
     },
     "packages/verify": {
       "name": "@seedprotocol/verify",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@noble/curves": "^2.4.0",
         "@noble/hashes": "^2.5.0",
@@ -494,7 +496,7 @@
     },
     "packages/vite": {
       "name": "@seedprotocol/vite",
-      "version": "0.8.5",
+      "version": "0.8.6",
       "dependencies": {
         "@rollup/pluginutils": "^5.1.0",
         "vite-plugin-node-polyfills": "^0.27.0",

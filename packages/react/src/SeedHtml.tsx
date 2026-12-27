@@ -1,5 +1,6 @@
 import React from 'react'
 import { mapUrlAttribute, nextArweaveGatewayUrl, rehostArweaveLinksInHtml } from '@seedprotocol/sdk'
+import { SeedReceipt, type SeedReceiptData } from './SeedReceipt'
 
 type DivProps = Omit<
   React.DetailedHTMLProps<React.HTMLAttributes<HTMLDivElement>, HTMLDivElement>,
@@ -15,6 +16,11 @@ export type SeedHtmlProps = DivProps & {
    * Attach {@link attachArweaveLoadFailover} to that container to keep the load failover.
    */
   render?: (props: { html: string }) => React.ReactNode
+  /**
+   * A verification receipt for the content shown, embedded with {@link SeedReceipt} right after the
+   * container or `render`'s output. It is embedded even when `html` is empty.
+   */
+  receipt?: SeedReceiptData
 }
 
 function hasRenderableHtml(html: string | null | undefined): html is string {
@@ -62,6 +68,7 @@ export function SeedHtml({
   html,
   sanitize,
   render,
+  receipt,
   ...divProps
 }: SeedHtmlProps): React.ReactNode {
   const ref = React.useRef<HTMLDivElement>(null)
@@ -74,11 +81,18 @@ export function SeedHtml({
     return container ? attachArweaveLoadFailover(container) : undefined
   }, [safe, render])
 
-  if (safe === undefined) {
-    return null
+  let body: React.ReactNode = null
+  if (safe !== undefined) {
+    body = render ? (
+      <>{render({ html: safe })}</>
+    ) : (
+      <div {...divProps} ref={ref} dangerouslySetInnerHTML={{ __html: safe }} />
+    )
   }
-  if (render) {
-    return <>{render({ html: safe })}</>
-  }
-  return <div {...divProps} ref={ref} dangerouslySetInnerHTML={{ __html: safe }} />
+  return (
+    <>
+      {body}
+      {receipt ? <SeedReceipt receipt={receipt} /> : null}
+    </>
+  )
 }

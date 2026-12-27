@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- `SeedReceipt` embeds a verification receipt as a `<script type="application/seed-receipt+json">` block. `SeedHtml` takes a `receipt` prop that embeds one right after its container or `render`'s output, also when `html` is empty. The receipt's type is exported as `SeedReceiptData`.
+
 ## 0.8.6 (2026-12-27)
 
 - `useItemProperty`, `useDebouncedItemProperty` and `useItemProperties` re-render when a loaded property's definition changes, for example its `dataType`. The property itself had the new definition, but the component kept showing the old one until something else re-rendered it. `useItemProperties` returns a new array of the same instances. A definition that arrives again unchanged doesn't re-render.
