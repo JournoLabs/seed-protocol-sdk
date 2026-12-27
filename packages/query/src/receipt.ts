@@ -108,7 +108,15 @@ function comparable(easType: string, value: unknown): unknown {
 }
 
 /** A relation entry shown, matched to the attested list: `n` is its attested position. */
-type RelationEntry = { key: string; field: HeldField; n?: number; target?: string; shown: ShownTarget }
+type RelationEntry = {
+  key: string
+  field: HeldField
+  n?: number
+  target?: string
+  shown: ShownTarget
+  /** Names no seed the attestation names: left out, while the other entries stand. */
+  unmatched?: true
+}
 
 /** One record's claims before related seeds are read. */
 type Draft = {
@@ -133,14 +141,20 @@ function relationEntries(key: string, shown: unknown, field: HeldField): Relatio
   const entries: RelationEntry[] = []
   for (const entry of Array.isArray(value) ? value : [value]) {
     const target = shownTarget(entry)
-    if (target.kind === 'other') return null
+    if (target.kind === 'other') {
+      entries.push({ key, field, shown: target, unmatched: true })
+      continue
+    }
     if (target.kind === 'content') {
       // A single relation names one seed; a list's entry is matched by its content (Task 3).
       entries.push({ key, field, shown: target, ...(!field.isList && { n: 0, target: attested[0] }) })
       continue
     }
     const n = attested.findIndex((uid, i) => uid === target.uid && !used.has(i))
-    if (n < 0) return null
+    if (n < 0) {
+      entries.push({ key, field, shown: target, unmatched: true })
+      continue
+    }
     used.add(n)
     entries.push({ key, field, n, target: target.uid, shown: target })
   }
@@ -220,6 +234,10 @@ function relatedOf(
     if (!out.leftOut.some((l) => l.reason === reason)) out.leftOut.push({ key, reason })
   }
   for (const entry of entries) {
+    if (entry.unmatched) {
+      leaveOut(DIFFERS)
+      continue
+    }
     if (!targets) {
       leaveOut(failure!)
       continue

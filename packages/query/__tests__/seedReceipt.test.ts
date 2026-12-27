@@ -329,6 +329,23 @@ describe('seedReceipt', () => {
     expect(result.receipt!.related.map((r) => r.key)).toEqual(['author'])
   })
 
+  it('keeps the matched entries of a list when one names a seed the attestation does not', async () => {
+    const record = await read(post.id, 'expand')
+    const [, graceShown] = record.data.authors as unknown[]
+    const shown = { ...record, data: { ...record.data, authors: [graceShown, other.seed.id, { name: 'No uid' }] } }
+    const result = await seedReceipt(shown, { asOf: NOW })
+    expect('leftOut' in result && result.leftOut).toEqual([
+      { key: 'authors', reason: 'differs from the attestation at asOf' },
+      storageLeftOut,
+    ])
+    expect(result.receipt!.related.filter((r) => r.key.startsWith('authors'))).toEqual([
+      { key: 'authors[1]', seedUid: lower(grace.seed.id), versionUid: lower(grace.version.id), asOf: NOW },
+    ])
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
   it('throws RangeError for an asOf that is not unix seconds', async () => {
     const record = await read(post.id)
     await expect(seedReceipt(record, { asOf: Number.NaN })).rejects.toThrow(RangeError)
