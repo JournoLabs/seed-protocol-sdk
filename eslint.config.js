@@ -5,6 +5,8 @@ import tseslint from 'typescript-eslint'
 export default tseslint.config(
     {
         ignores: [
+            // Git worktrees nested in the main checkout: ESLint would load each one's own config.
+            '.claude/worktrees/**',
             '**/*.njk',
             '**/dist/**',
             '**/.vite-inspect/**',

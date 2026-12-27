@@ -23,7 +23,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { optimismSepolia } from 'viem/chains'
 import { setConfigRef } from '../../config'
 import { easAbi } from '../../helpers/abi/eas'
-import { encodeEncryptionKeyData } from './index'
+import { encodeEncryptionKeyData, getVerifiedEncryptionKey } from './index'
 import { openEncryptionIdentity } from './openEncryptionIdentity'
 
 // Real manifests and registrations. The gateways and the RPC node are answered by `fetch` below, and
@@ -174,6 +174,19 @@ describe('openEncryptionIdentity', () => {
       expect(opened.keyId).toBe(identity.keyId)
       expect(opened.secret).toEqual(identity.secret)
     }
+  })
+
+  test('finds the key of an account given without 0x, in another case or with spaces around it', async () => {
+    const identity = await createEncryptionIdentity()
+    const phrase = generateRecoveryPhrase()
+    const { uid } = await register(identity, [await phraseStanza(identity, phrase)])
+    const unlock = { recoveryPhrase: phrase }
+    for (const account of [ACCOUNT.slice(2), ACCOUNT.toLowerCase(), ` ${ACCOUNT} `]) {
+      expect((await getVerifiedEncryptionKey({ account }))?.uid).toBe(uid)
+      expect((await openEncryptionIdentity({ account, unlock })).keyId).toBe(identity.keyId)
+      expect((await openEncryptionIdentity({ account, unlock, includeRevoked: true })).current?.keyId).toBe(identity.keyId)
+    }
+    expect(await getVerifiedEncryptionKey({ account: 'not an address' })).toBeUndefined()
   })
 
   test('NO_REGISTRATION when none passes the checks, without a gateway read or a prompt', async () => {

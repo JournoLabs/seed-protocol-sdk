@@ -4,6 +4,7 @@ import {
   ENCRYPTION_KEY_SCHEMA_NAME,
   ENCRYPTION_KEY_SCHEMA_UID,
   arweaveTxIdToBytes32,
+  checksumAddresses,
   getEncryptionKeysFromEas,
   type EncryptionKeyRegistration,
   encodeEasData,
@@ -241,9 +242,12 @@ export async function registrationStatusOnChain(
  * than falling back to an unchecked key.
  *
  * Reads the publish chain from `initPublish`'s config, so call `initPublish` first, also in an app
- * that only reads keys.
+ * that only reads keys. `account` may be in any case and without `0x`; undefined for a string that
+ * isn't an address.
  */
-export async function getVerifiedEncryptionKey({ account }: { account: string }): Promise<EncryptionKeyRegistration | undefined> {
+export async function getVerifiedEncryptionKey({ account: given }: { account: string }): Promise<EncryptionKeyRegistration | undefined> {
+  const [account] = checksumAddresses([given])
+  if (!account) return undefined
   const chainId = getPublishViemChain().id
   for (const registration of await getEncryptionKeysFromEas({ attester: account })) {
     if (!isUsableKey(registration, account, chainId)) continue
