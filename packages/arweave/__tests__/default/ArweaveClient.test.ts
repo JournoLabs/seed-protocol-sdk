@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ARWEAVE_GRAPHQL_TIMEOUT_MS, DefaultArweaveClient } from '../../src/index.js'
 import { NodeArweaveClient } from '../../src/node/ArweaveClient.js'
 import { setPreferredArweaveReadBaseUrls } from '../../src/gateway/gatewayState.js'
+import { DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS } from '../../src/gateway/readBaseUrls.js'
 import { BaseArweaveClient } from '../../src/ArweaveClient/BaseArweaveClient.js'
 
 const TX = 'a'.repeat(43)
@@ -55,6 +56,53 @@ describe('DefaultArweaveClient.getTransactionData', () => {
 
     await new DefaultArweaveClient().getTransactionData(TX, { decode: false, string: true })
     expect(fetchMock.mock.calls.every(([url]) => !String(url).includes('sidecar'))).toBe(true)
+  })
+})
+
+describe('DefaultArweaveClient when a gateway stalls mid-body', () => {
+  /** A 2xx whose body sends one byte and then stays open. */
+  const stalled = () =>
+    new Response(new ReadableStream<Uint8Array>({ start: (c) => c.enqueue(new Uint8Array([1])) }))
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    BaseArweaveClient.setHost('app.example.com/api/seed-gateway')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    setPreferredArweaveReadBaseUrls([])
+    BaseArweaveClient.setHost('arweave.net')
+    vi.unstubAllGlobals()
+  })
+
+  it.each([true, false])('getTransactionData moves on from a preferred gateway (string: %s)', async (string) => {
+    setPreferredArweaveReadBaseUrls(['https://sidecar.example.com'])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => (url.startsWith('https://sidecar.example.com/') ? stalled() : new Response('ok'))),
+    )
+    const pending = new DefaultArweaveClient().getTransactionData(TX, { string })
+    await vi.advanceTimersByTimeAsync(DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS)
+    const data = await pending
+    expect(typeof data === 'string' ? data : new TextDecoder().decode(data)).toBe('ok')
+  })
+
+  it('getTransactionData rejects when the configured gateway stalls', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => stalled()))
+    const settled = expect(new DefaultArweaveClient().getTransactionData(TX)).rejects.toThrow(/stalled/)
+    await vi.advanceTimersByTimeAsync(DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS)
+    await settled
+  })
+
+  it('downloadFiles reports the stalled transaction and downloads the rest', async () => {
+    const other = 'b'.repeat(43)
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.endsWith(TX) ? stalled() : new Response('ok'))))
+    const pending = new DefaultArweaveClient().downloadFiles({ transactionIds: [TX, other] })
+    await vi.advanceTimersByTimeAsync(DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS)
+    expect(await pending).toMatchObject([
+      { transactionId: TX, success: false, error: expect.stringMatching(/stalled/) },
+      { transactionId: other, success: true },
+    ])
   })
 })
 

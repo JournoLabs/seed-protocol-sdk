@@ -271,7 +271,7 @@ describe('readArweaveRawAcrossGateways', () => {
   })
 })
 
-describe('readArweaveRawAcrossGateways with maxBytes and accept', () => {
+describe('readArweaveRawAcrossGateways reading bodies', () => {
   const FIRST = 'https://first.example'
   const SECOND = 'https://second.example'
 
@@ -327,6 +327,33 @@ describe('readArweaveRawAcrossGateways with maxBytes and accept', () => {
     const { text, attempts } = await read({ maxBytes: 4, timeoutMs: 20 })
     expect(text).toBe('good')
     expect(attempts[0]).toEqual({ baseUrl: FIRST, outcome: 'timeout' })
+  })
+
+  it('passes over a gateway that stalls mid-body without maxBytes', async () => {
+    const cancelled = vi.fn()
+    serve(() => new Response(openBody(['1'], cancelled)))
+    const { text, attempts } = await read({ timeoutMs: 20 })
+    expect(text).toBe('good')
+    expect(attempts[0]).toEqual({ baseUrl: FIRST, outcome: 'timeout' })
+    expect(cancelled).toHaveBeenCalled()
+  })
+
+  it('reads a slow body that keeps arriving for longer than timeoutMs when there is no maxBytes', async () => {
+    vi.useFakeTimers()
+    const slow = () =>
+      new ReadableStream<Uint8Array>({
+        async start(c) {
+          for (const chunk of ['a', 'b', 'c', 'd']) {
+            await new Promise((resolve) => setTimeout(resolve, 60))
+            c.enqueue(new TextEncoder().encode(chunk))
+          }
+          c.close()
+        },
+      })
+    serve(() => new Response(slow()))
+    const result = read({ timeoutMs: 100 })
+    await vi.advanceTimersByTimeAsync(400)
+    expect(await result).toEqual({ text: 'abcd', attempts: [{ baseUrl: FIRST, outcome: 200 }] })
   })
 
   it('passes over a body accept refuses', async () => {

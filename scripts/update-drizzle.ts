@@ -13,7 +13,7 @@
  *    packages/sdk/src/db/drizzle/meta and writes the next NNNN_<name>.sql, its snapshot and the
  *    journal entry there. With no schema changes it writes nothing.
  * 2. Regenerates packages/sdk/src/browser/db/drizzleFiles.ts from that folder (one
- *    `migrationSql_<tag>` export per migration, the journal, the newest snapshot; see
+ *    `migrationSql_<tag>` export per migration and the journal; see
  *    packages/sdk/scripts/drizzleFiles.ts).
  *
  * After hand-editing a migration's SQL (a `--custom` one, or a generated one you extended), run

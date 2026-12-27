@@ -60,8 +60,6 @@ describe('drizzle migrations folder', () => {
   it("matches the browser's embedded copies in drizzleFiles.ts", () => {
     const embedded = drizzleFiles as Record<string, string>
     expect(JSON.parse(embedded.journalJson!)).toEqual(journal)
-    const latestTag = journal.entries[journal.entries.length - 1]!.tag
-    expect(JSON.parse(embedded.snapshotJson!)).toEqual(readSnapshot(latestTag))
     for (const { tag } of journal.entries) {
       const sql = fs.readFileSync(path.join(drizzleDir, `${tag}.sql`), 'utf-8')
       expect(embedded[`migrationSql_${tag}`]?.trim(), tag).toBe(sql.trim())

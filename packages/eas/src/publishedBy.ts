@@ -3,7 +3,7 @@ import { withExcludeRevokedFilter } from './easRevokedFilter.js'
 import { indexerUid } from './indexerUid.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
-import { GET_SEEDS } from './queries.js'
+import { GET_SEEDS_LEAN } from './queries.js'
 import { PUBLISHED_BY_SCHEMA_DEF, PUBLISHED_BY_SCHEMA_NAME } from './publishedByHelpers.js'
 import type { Attestation } from './graphql/gql/schema.js'
 import { seedSchemaUid } from './seedSchemaUid.js'
@@ -60,7 +60,7 @@ export async function getPublishedByFromEas(
       [...refUIDs].sort(),
     ],
     queryFn: async () =>
-      easClient.request(GET_SEEDS, {
+      easClient.request(GET_SEEDS_LEAN, {
         where,
       }),
   })) as { itemSeeds: Attestation[] }

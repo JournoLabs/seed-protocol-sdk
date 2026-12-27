@@ -4,12 +4,21 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** `GET_SEEDS` is removed. Use `GET_SEEDS_LEAN`, the same query without `schema { schemaNames }`. To get a seed's model name, pass the seeds to `withSeedSchemaNames`, which reads it from the schema's definition.
+- **Breaking:** The attestations `getPublishedByFromEas` returns have no `schema`. Every one is under the PublishedBy schema, or the `schemaUid` you passed; `schemaId` holds it.
+
 #### Features
 
 - `getSeedsBySchemaName` takes `timeCreated: { gte, lt }` (unix seconds) in its options, to list only the Seeds attested in that range.
 - Added `@seedprotocol/eas/lite`: attestation data coding, values, uids, names and chain deployments, without the GraphQL client, TanStack Query or undici. New `attestationUid` and `schemaUid` compute an attestation's and a schema's uid from its fields ([ADR 0042](../../docs/adr/0042-anyone-verifies-seed-content.md)).
 - `@seedprotocol/eas/lite` also exports the rules that turn a property attestation into a record field (`isRelationProperty`, `publicListRelationPropertyKey`, `relationPropertyKey`, `attestedFieldValue`, `recordFieldValue`, `recordKeysOf`, `toCamelCase`, `changelogValuesEqual`, `listRelationEasName`, `listRelationKeysByModel`, `listRelationKeyIn`, `QueryModels`) and `seedSchemaUid` and `seedSchemaModelName`. `attestationUid` takes an optional collision `bump`.
 - `@seedprotocol/eas/lite` also exports what a reader needs to pick a Seed's current attestations: `pickLatestPropertyAttestationsByRefAndSchema`, `keepAttestationsFromRefAttester`, `partitionByRefAttester`, `isSeedAttestation`, `checksumAddresses`, and the schema definitions and uids of Versions, bag anchors and license offers.
+
+#### Changes
+
+- `getSeedsFromSchemaUids` and `getPublishedByFromEas` no longer ask the indexer to join schema names, which makes a request several times slower on easscan. `getSeedsFromSchemaUids` returns the same names as before, because it already took them from each schema's definition.
 
 #### Fixes
 
