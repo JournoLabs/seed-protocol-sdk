@@ -27,6 +27,11 @@ function enqueueSaveWrite(seedLocalId: string, write: () => Promise<void>): Prom
   return next
 }
 
+/** Resolves once the seed's writes asked for so far have ended. */
+export async function publishSavesSettled(seedLocalId: string): Promise<void> {
+  await saveWriteTailBySeed.get(seedLocalId)
+}
+
 // A write the database closes under is lost, and the next client restores and runs what the row
 // still says: a publish the host stopped, or one that finished. Loops because a write finishing can
 // queue another.
@@ -186,6 +191,7 @@ export function writePublishSnapshot(seedLocalId: string, persistedSnapshot: unk
       item?: { seedLocalId: string; seedUid?: string; modelName?: string; schemaId?: string }
       error?: unknown
       errorStep?: string
+      uploadedBytes?: number | null
     }
   }
 
@@ -208,6 +214,7 @@ export function writePublishSnapshot(seedLocalId: string, persistedSnapshot: unk
     const status = statusFromSnapshot(snapshot)
     const now = Date.now()
     const errorFields = errorFieldsFromContext(snapshot.context, status)
+    const uploadedBytes = snapshot.context?.uploadedBytes ?? null
 
     if (existing.length > 0) {
       const rec = existing[0]
@@ -217,6 +224,7 @@ export function writePublishSnapshot(seedLocalId: string, persistedSnapshot: unk
           persistedSnapshot: snapshotStr,
           status,
           updatedAt: now,
+          uploadedBytes,
           ...(snapshot.status === 'done' && status !== 'in_progress' ? { completedAt: now } : {}),
           ...errorFields,
         })
@@ -263,6 +271,7 @@ export function writePublishSnapshot(seedLocalId: string, persistedSnapshot: unk
         persistedSnapshot: snapshotStr,
         createdAt: now,
         updatedAt: now,
+        uploadedBytes,
         ...errorFields,
       })
     }

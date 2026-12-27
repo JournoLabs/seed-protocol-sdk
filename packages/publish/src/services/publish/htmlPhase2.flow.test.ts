@@ -12,10 +12,11 @@ describe('Html phase 2, direct EAS', () => {
   test('is uploaded and attested together with phase 1', async () => {
     setConfigRef({ uploadApiBaseUrl: 'http://127.0.0.1:9' } as never)
     const calls: string[] = []
-    let attestedWith: { publishUploads?: unknown[] } | undefined
+    let attestedWith: { publishUploads?: unknown[]; uploadedBytes?: number | null } | undefined
     const context = {
       attestationStrategy: 'directEas',
       item: { seedLocalId: 'post-2' },
+      uploadedItems: [],
     }
     // The real machine, entered after checking.
     const fromPrepare = createMachine(
@@ -28,6 +29,7 @@ describe('Html phase 2, direct EAS', () => {
         createArweaveDataItems: fromPromise(async () => ({
           arweaveTransactions: [{ transaction: { id: 'image-item' } }],
           publishUploads: [{ itemPropertyName: 'image' }],
+          uploadSizes: [1_100],
           signedDataItems: [{ id: 'image-item', raw: new Uint8Array([1]) }],
           bundlerUploadNotNeeded: false,
         })) as never,
@@ -41,6 +43,7 @@ describe('Html phase 2, direct EAS', () => {
         createArweaveDataItemsPhase2: fromPromise(async () => ({
           arweaveTransactions: [{ transaction: { id: 'html-item' } }],
           publishUploads: [{ itemPropertyName: 'body' }],
+          uploadSizes: [1_020],
           signedDataItems: [{ id: 'html-item', raw: new Uint8Array([2]) }],
           bundlerUploadNotNeeded: false,
         })) as never,
@@ -61,6 +64,7 @@ describe('Html phase 2, direct EAS', () => {
       'image',
       'body',
     ])
+    expect(attestedWith?.uploadedBytes).toBe(2_120)
   })
 })
 

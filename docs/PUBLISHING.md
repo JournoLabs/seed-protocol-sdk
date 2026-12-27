@@ -358,6 +358,42 @@ up the registered one.
 A publish whose tab closes doesn't wait for a reload: an open tab of the app whose wallet publishes as
 that address takes it over and resumes it the same way. See [Multiple tabs](MULTI_TAB.md).
 
+## Bytes uploaded
+
+A publish reports how many bytes it uploaded: the sum of its data items as sent, each with its
+signature and tags, attachments included. Read `snapshot.context.uploadedBytes` from the run, or the
+`uploaded_bytes` column of its `publish_processes` row (`latestRecord.uploadedBytes` from
+`useItemPublishStatus`):
+
+```ts
+const run = await PublishManager.createPublish(post, address, wallet, { nonceKey })
+if (run) {
+  await waitForPublishActor(run, post.seedLocalId)
+  const { uploadedBytes } = run.getSnapshot().context
+}
+```
+
+After `item.publish()`, `PublishManager.query(seedLocalId)?.context.uploadedBytes` has it until the
+page or process ends.
+
+The total is set once the uploads are done, before attesting, so a publish split across transactions
+has one total for all its parts. It is `0` when there was nothing to upload. It also counts the
+uploads of:
+
+- the publish it resumed, after a reload or from a closed tab
+- the waiting publish it replaced
+- the item's earlier runs under the same `nonceKey`, read from their `publish_processes` rows, so a
+  run whose row was deleted or is in another database isn't counted
+
+Each data item counts once, however many runs used it. A file signed and sent again is a second data
+item, and both count. An upload step that failed or was cut off adds nothing, even if the upload API
+had taken some of its items. A publish that fails before its uploads are done has no total.
+
+The total is `null`, rather than too low, when a size isn't known: the app's `signDataItems` did the
+upload, the blob store's `prepare` returns no `sizes`, or a run it counts was saved by a version
+without this field. `ipfsMirror` gives the wrapped store's sizes, without the IPFS copies, and
+`ipfsBlobStore` gives none.
+
 ## Resuming a publish on a server
 
 A server host that publishes under its own `nonceKey` and restarts between tries, or ends a try that

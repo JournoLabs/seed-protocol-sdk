@@ -9,6 +9,11 @@ All notable changes to this project will be documented in this file.
 - **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.sponsorPaymaster` is set on any sender but the EIP-7702 one (`bundlerUrl`). Its deposit is read on EntryPoint v0.8, so on a ManagedAccount (v0.6) or the connected wallet the publish preflight, `getSponsorStatus` and `useSponsorStatus` read the wrong deposit.
 - **Breaking:** `PublishConfig` no longer has `gatewayTransport`, `gatewayHyperKey`, `modularAccountModuleData` or `useArweaveBundler`. Publish read none of them, except that `useArweaveBundler: false` threw. Delete them from the config: uploads go to `uploadApiBaseUrl`, or to Turbo with `payment.storage: 'user'`.
 
+#### Features
+
+- A publish reports the bytes it uploaded, the sum of its data items as sent, in `snapshot.context.uploadedBytes` and in the `uploaded_bytes` column of its `publish_processes` row (`latestRecord.uploadedBytes` from `useItemPublishStatus`). A publish split across transactions has one total for all its parts. Uploads of the publish it resumed or replaced count, and so do those of the item's earlier saved runs under the same `nonceKey`; each data item counts once. It is `0` with nothing to upload, and `null` when a size isn't known: the app's `signDataItems` uploaded, or an earlier version saved the run. See [Bytes uploaded](../../docs/PUBLISHING.md#bytes-uploaded).
+- `BlobStore.prepare` can return `sizes`, the bytes it will send for each id. `arweaveBlobStore` does. A store that leaves it out makes `uploadedBytes` `null`.
+
 #### Fixes
 
 - `ensureSmartWalletThenPublish` without `useModularExecutor` signs data items with `PublishConfig.dataItemSigner` when the caller passes no signer, as every other publish entry point does. It used the registered session's signer or the wallet's admin EOA ahead of the config's.

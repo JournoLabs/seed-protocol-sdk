@@ -19,6 +19,7 @@ import {
   rewritingHtmlEmbedded,
   revokeRetractedProperties,
 } from './actors'
+import { totalUploadedBytes, withFinishedUploads } from './helpers/uploadedItems'
 import { giveUpWaitsMessage, type GiveUpCheck } from './actors/checkGiveUp'
 import {
   PublishMachineStates,
@@ -123,6 +124,8 @@ export const publishMachine = setup({
       error     : ( { event, }, ) => getErrorFromEvent(event,),
       errorStep : () => 'revokingRetractedProperties',
     },),
+    addFinishedUploads : assign({ uploadedItems : ( { context, }, ) => withFinishedUploads(context,) },),
+    assignUploadedBytes : assign({ uploadedBytes : ( { context, }, ) => totalUploadedBytes(context.uploadedItems,) },),
     assignResumeAttemptId : assign({
       resumeAttemptId : ( { event, }, ) =>
         ((event as unknown as { output: Extract<ReconcileResult, { outcome: 'send' }> }).output).resumeAttemptId,
@@ -232,17 +235,17 @@ export const publishMachine = setup({
                     .attestationStrategy ?? context.attestationStrategy,
               }),
             target: 'creatingAttestationsDirectToEas',
-            actions: assign({
+            actions: ['assignUploadedBytes', assign({
               arweaveTransactions: () => [],
               publishUploads: () => [],
               attestationStrategy: ({ event }) =>
                 (event as { attestationStrategy?: PublishMachineContext['attestationStrategy'] })
                   .attestationStrategy,
-            }),
+            })],
           },
           {
             target: 'creatingAttestations',
-            actions: assign({
+            actions: ['assignUploadedBytes', assign({
               arweaveTransactions: () => [],
               publishUploads: () => [],
               attestationStrategy: ({ event }) =>
@@ -252,7 +255,7 @@ export const publishMachine = setup({
                 (event as { expectedPublishTransactions?: number }).expectedPublishTransactions,
               partsSent: ({ event }) => (event as { partsSent?: number }).partsSent,
               expectedParts: ({ event }) => (event as { expectedParts?: number }).expectedParts,
-            }),
+            })],
           },
         ],
       },
@@ -287,6 +290,7 @@ export const publishMachine = setup({
           actions : assign({
             arweaveTransactions : ( { event, }, ) => event.output.arweaveTransactions as ArweaveTransactionInfo[],
             publishUploads : ( { event, }, ) => event.output.publishUploads as PublishUpload[],
+            uploadSizes : ( { event, }, ) => event.output.uploadSizes,
             signedDataItems : ( { event, }, ) => (event.output as { signedDataItems?: { id: string; raw: Uint8Array }[] }).signedDataItems,
             bundlerUploadNotNeeded : ( { event, }, ) => (event.output as { bundlerUploadNotNeeded?: boolean }).bundlerUploadNotNeeded === true,
           },),
@@ -304,31 +308,31 @@ export const publishMachine = setup({
             guard: (args) =>
               ((args.context?.htmlEmbeddedDeferredHtmlSeedLocalIds?.length ?? 0) > 0),
             target: 'rewritingHtmlEmbedded',
-            actions: assign({
+            actions: ['addFinishedUploads', assign({
               htmlEmbeddedPhase1PublishUploads: ({ context }) =>
                 (context.publishUploads ?? []) as PublishUpload[],
               htmlEmbeddedPhase1ArweaveTransactions: ({ context }) =>
                 (context.arweaveTransactions ?? []) as ArweaveTransactionInfo[],
               signedDataItems: () => undefined,
               arweaveUploadData: () => undefined,
-            }),
+            })],
           },
           {
             guard: ({ context }) => attestationUsesDirectEas(context),
             target: 'creatingAttestationsDirectToEas',
-            actions: assign({
+            actions: ['addFinishedUploads', 'assignUploadedBytes', assign({
               completionPercentage: 100,
               signedDataItems: () => undefined,
               arweaveUploadData: () => undefined,
-            }),
+            })],
           },
           {
             target: 'creatingAttestations',
-            actions: assign({
+            actions: ['addFinishedUploads', 'assignUploadedBytes', assign({
               completionPercentage: 100,
               signedDataItems: () => undefined,
               arweaveUploadData: () => undefined,
-            }),
+            })],
           },
         ],
         uploadError : {
@@ -353,6 +357,7 @@ export const publishMachine = setup({
               (event.output as { arweaveTransactions: ArweaveTransactionInfo[] }).arweaveTransactions,
             publishUploads: ({ event }) =>
               (event.output as { publishUploads: PublishUpload[] }).publishUploads,
+            uploadSizes: ({ event }) => event.output.uploadSizes,
             signedDataItems: ({ event }) =>
               (event.output as { signedDataItems?: PublishMachineContext['signedDataItems'] })
                 .signedDataItems,
@@ -374,7 +379,7 @@ export const publishMachine = setup({
           {
             guard: ({ context }) => attestationUsesDirectEas(context),
             target: 'creatingAttestationsDirectToEas',
-            actions: assign({
+            actions: ['addFinishedUploads', 'assignUploadedBytes', assign({
               completionPercentage: 100,
               signedDataItems: () => undefined,
               arweaveUploadData: () => undefined,
@@ -388,11 +393,11 @@ export const publishMachine = setup({
                   ...((context.htmlEmbeddedPhase1ArweaveTransactions ?? []) as ArweaveTransactionInfo[]),
                   ...((context.arweaveTransactions ?? []) as ArweaveTransactionInfo[]),
                 ],
-            }),
+            })],
           },
           {
             target: 'creatingAttestations',
-            actions: assign({
+            actions: ['addFinishedUploads', 'assignUploadedBytes', assign({
               completionPercentage: 100,
               signedDataItems: () => undefined,
               arweaveUploadData: () => undefined,
@@ -406,7 +411,7 @@ export const publishMachine = setup({
                   ...((context.htmlEmbeddedPhase1ArweaveTransactions ?? []) as ArweaveTransactionInfo[]),
                   ...((context.arweaveTransactions ?? []) as ArweaveTransactionInfo[]),
                 ],
-            }),
+            })],
           },
         ],
         uploadError: {
@@ -614,7 +619,11 @@ export const publishMachine = setup({
       invoke : {
         src     : 'revokeRetractedProperties',
         input   : ( { context } ) => ({ context } as { context: PublishMachineContext }),
-        onDone  : { target : SUCCESS },
+        // A run an older version saved past its uploads has no total: it finishes with an unknown one.
+        onDone  : {
+          target  : SUCCESS,
+          actions : assign({ uploadedBytes : ( { context } ) => context.uploadedBytes ?? null }),
+        },
         onError : {
           target  : 'retractionFailureRecoverable',
           actions : [ 'assignErrorRevokingRetractedProperties', 'handleError', ],
