@@ -102,7 +102,8 @@ export interface PublishMachineContext {
    */
   bundlerUploadNotNeeded?: boolean
   /**
-   * Per-publish: sign DataItems (from createPublish options).
+   * Per-publish: signs and uploads each DataItem (from createPublish options). Publish uploads
+   * nothing itself on this path: it records the ids returned, in the order of `uploads`.
    * Each upload has `tags` (content + arweaveUploadTags); use when building DataItems.
    */
   signDataItems?: (

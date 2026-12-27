@@ -5,7 +5,7 @@ import type {
   CachedItemData,
   QueryCacheConfig,
 } from './types.js'
-import { sanitizeSeedUidForPath } from './types.js'
+import { toPathSegment } from './types.js'
 
 /**
  * File-based persistent cache for collections and items (Node / best-effort).
@@ -48,11 +48,11 @@ export class FileCache {
 
   /** Under `collections/`, so feed's own `{schema}-{format}.json` cleanup never matches it. */
   private collectionPath(schemaName: string, optionsKey: string): string {
-    return join(this.collectionsDir(), `${sanitizeSeedUidForPath(schemaName)}.${optionsKey}.json`)
+    return join(this.collectionsDir(), `${toPathSegment(schemaName)}.${optionsKey}.json`)
   }
 
   private itemPath(seedUid: string, optionsKey: string): string {
-    const safe = sanitizeSeedUidForPath(seedUid)
+    const safe = toPathSegment(seedUid)
     return join(this.cacheDir, 'items', `${safe}-${optionsKey}.json`)
   }
 
@@ -144,7 +144,7 @@ export class FileCache {
   }
 
   async clearCollection(schemaName: string): Promise<void> {
-    const prefix = `${sanitizeSeedUidForPath(schemaName)}.`
+    const prefix = `${toPathSegment(schemaName)}.`
     try {
       const files = await fs.readdir(this.collectionsDir())
       for (const file of files) {

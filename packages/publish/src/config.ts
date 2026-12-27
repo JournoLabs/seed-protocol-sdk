@@ -236,7 +236,8 @@ export interface PublishConfig {
    */
   dataItemSigner?: ethers.Wallet | import('./helpers/seedSigner').SeedSigner
   /**
-   * Optional fallback: Sign DataItems. Prefer passing at createPublish time.
+   * Optional fallback: signs and uploads each DataItem. Prefer passing at createPublish time.
+   * Publish uploads nothing itself on this path: it records the ids returned, in the order of `uploads`.
    * Each upload includes `tags` (content + configured {@link arweaveUploadTags}); forward them into the DataItem.
    */
   signDataItems?: (
@@ -298,8 +299,9 @@ export interface CreatePublishOptions {
   /** `patch` (default): pending properties only. `new_version`: new Version attestation + all properties. */
   publishMode?: import('./types').PublishMode
   /**
-   * Sign DataItems (wallet flow). This or `dataItemSigner` is needed unless the config sets one.
-   * Use each upload's `tags` when building the signed DataItem.
+   * Signs and uploads each DataItem (wallet flow). Publish uploads nothing itself on this path: it
+   * records the ids returned, in the order of `uploads`. This or `dataItemSigner` is needed unless
+   * the config sets one. Use each upload's `tags` when building the signed DataItem.
    */
   signDataItems?: (
     uploads: import('./services/publish/helpers/getPublishUploadData').PublishUploadData[]

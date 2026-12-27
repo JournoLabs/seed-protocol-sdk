@@ -91,7 +91,7 @@ export function recreateBackupPath(dbFilePath: string, now = Date.now()): string
  *
  * The database is first copied to `backupPath` with `VACUUM INTO`, since a 0.7.7 database whose
  * marker task never ran looks the same as an older one (see {@link MIN_VERSION_APP_STATE_KEY}).
- * Without a `backupPath` (a remote libsql URL), or if the copy fails, the database is kept as it is:
+ * Without a `backupPath` (a `file::memory:` database), or if the copy fails, the database is kept as it is:
  * losing drafts is worse than opening an old one. Call it before migrations, holding the migrate
  * lock. Returns true if it recreated the database.
  */

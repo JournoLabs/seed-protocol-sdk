@@ -119,6 +119,14 @@ testDescribe('Html body from its storage seed', () => {
     expect(warn.mock.calls.filter(([line]) => String(line).includes(tx))).toHaveLength(1)
   }, 30000)
 
+  it('asks no gateway for part of an EAS uid', async () => {
+    const htmlSeedLocalId = await htmlSeedWithOnlyItsTransaction(`https://arweave.net/0x${'ab'.repeat(32)}`)
+    const urls = stubGateways(() => new Response(BODY, { status: 200 }))
+
+    expect(await readHtmlBodyForStorageSeedPropertyValue(htmlSeedLocalId)).toBeUndefined()
+    expect(rawBaseUrls(urls)).toEqual([])
+  }, 30000)
+
   it('does not take an encrypted envelope as the body, or warn about it', async () => {
     const tx = txId('D')
     const htmlSeedLocalId = await htmlSeedWithOnlyItsTransaction(tx)
