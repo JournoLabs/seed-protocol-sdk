@@ -29,6 +29,16 @@
         "default": "./dist/index.js"
       }
     },
+    "./lite": {
+      "import": {
+        "types": "./dist/lite/index.d.ts",
+        "default": "./dist/lite.js"
+      },
+      "require": {
+        "types": "./dist/lite/index.d.ts",
+        "default": "./dist/lite.js"
+      }
+    },
     "./node": {
       "import": {
         "types": "./dist/node/index.d.ts",

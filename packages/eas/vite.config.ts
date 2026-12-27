@@ -15,6 +15,7 @@ export default defineConfig({
       entry: {
         index: resolve(__dirname, 'src/index.ts'),
         node: resolve(__dirname, 'src/node/index.ts'),
+        lite: resolve(__dirname, 'src/lite/index.ts'),
       },
       formats: ['es'],
     },

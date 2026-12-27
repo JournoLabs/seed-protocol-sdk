@@ -58,6 +58,7 @@
       "entry": [
         "src/index.ts",
         "src/node/index.ts",
+        "src/lite/index.ts",
         "codegen.ts",
         // graphql-codegen reads these fragments; queries.ts spreads them by name.
         "src/graphql/fragments/*.ts",

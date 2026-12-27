@@ -39,4 +39,13 @@ describe('findThirdwebImports', () => {
     assert.ok(!imports.some(({ chain }) => chain.includes('lazy.ts') || chain.includes('typesOnly.ts')))
     assert.equal(reached, 4)
   })
+
+  it('follows a .js specifier to its .ts or .tsx source', () => {
+    write('esm.ts', "export * from './esmChild.js'\nexport * from './view.jsx'\n")
+    write('esmChild.ts', "import { a } from 'thirdweb'\nexport const c = a\n")
+    write('view.tsx', 'export const v = 1\n')
+    const { imports, reached } = findThirdwebImports(src, join(src, 'esm.ts'))
+    assert.deepEqual(imports, [{ spec: 'thirdweb', chain: ['esm.ts', 'esmChild.ts'] }])
+    assert.equal(reached, 3)
+  })
 })

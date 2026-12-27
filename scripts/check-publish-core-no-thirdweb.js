@@ -32,12 +32,16 @@ export function findThirdwebImports(srcDir, entry) {
 
 /**
  * Static imports reachable from `entry` whose specifier `matches`, each with the import chain that
- * reaches it (paths relative to `srcDir`). Follows relative and `~/` (= `srcDir`) imports.
+ * reaches it (paths relative to `srcDir`). Follows relative and `~/` (= `srcDir`) imports, with or
+ * without a `.js` extension.
  */
 export function findStaticImports(srcDir, entry, matches) {
   const resolve = (fromFile, spec) => {
     const base = spec.startsWith('~/') ? path.join(srcDir, spec.slice(2)) : path.resolve(path.dirname(fromFile), spec)
-    const candidates = [base, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]
+    // An ESM specifier names the emitted file: './a.js' is a.ts or a.tsx on disk.
+    const stem = base.replace(/\.jsx?$/, '')
+    const emitted = stem === base ? [] : [`${stem}.ts`, `${stem}.tsx`]
+    const candidates = [base, ...emitted, `${base}.ts`, `${base}.tsx`, path.join(base, 'index.ts'), path.join(base, 'index.tsx')]
     return candidates.find(isFile)
   }
   const parent = new Map([[entry, null]])
