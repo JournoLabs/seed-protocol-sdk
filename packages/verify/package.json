@@ -1,6 +1,6 @@
 {
   "name": "@seedprotocol/verify",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "description": "Check a Seed Protocol record against EAS and Arweave without the SDK",
   "keywords": [
     "seed-protocol",

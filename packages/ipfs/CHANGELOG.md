@@ -2,11 +2,17 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Features
 
 - `ipfsMirror` passes on the wrapped store's upload `sizes`, so a publish through it reports `uploadedBytes`. The IPFS copies aren't counted. `ipfsBlobStore` reports no sizes, and a publish through it has `uploadedBytes` `null`.
+
+### Commits
+
+#### Features
+
+- publish: a finished publish reports the bytes it uploaded (49fe0256)
 
 ## 0.8.5 (2026-12-11)
 

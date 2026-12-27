@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Breaking
 
@@ -37,6 +37,42 @@ All notable changes to this project will be documented in this file.
 - The `PublishChainConfigError` for an RPC that cannot be reached gives the host, a short reason and the HTTP status.
 - Publishing an item with nothing to upload takes the attestation route chosen for the wallet. From an EOA without `useDirectEas` the first attempt failed with "EOA publishing must use the direct EAS path", and a retry worked.
 - A publish refused because its seed is already being checked no longer lets a third one start beside the first. A publish stopped while its ownership was being read could block later publishes of that seed until a reload.
+
+### Commits
+
+#### Breaking
+
+- drop the config fields publish never read (fd1b3ee5)
+
+#### Features
+
+- a finished publish reports the bytes it uploaded (49fe0256)
+- open an encryption identity from its registered keystore manifest (5ecb8f20)
+
+#### Fixes
+
+- encryption key lookups accept an account without 0x (58de6451)
+- the L1 follow-up keeps the gateway's port and stops with the client (b63b7aae)
+- ensureSmartWalletThenPublish signs data items with the config's signer first (521ed553)
+- a disconnect wins over a wallet that is still registering (7232e2a4)
+- report a paymaster failure on a ManagedAccount send as PublishGasError (05f0ac62)
+- refuse an archive anchor before upload when the wallet isn't the attester (2af09b67)
+- gas estimates match what publishes use (e10bc952)
+- sdk: one readiness test and one init deadline (61dc30bd)
+- a checking run releases only the seed it holds (e5485d5a)
+- a publish with nothing to upload takes the wallet's route (0dc5320c)
+- an unreachable RPC is reported by host only (adcf3526)
+- stops sent before restore ends are honoured (6016cf08)
+- client.stop() finishes pending publish row writes (0fd36af5)
+- refuse sponsorPaymaster outside the EIP-7702 sender (1bd98cf3)
+
+#### Other
+
+- signDataItems signs and uploads (109bd9e7)
+- one path registers schemas and sends one-off attestations (dd4c6b4e)
+- direct EAS publishes use the shared request normalizer (b624f744)
+- publishItem reads waiting states from PUBLISH_RUN_STATE_PHASES (8d4fe122)
+- one function prepares both upload phases (b630ffe8)
 
 ## 0.8.5 (2026-12-11)
 
