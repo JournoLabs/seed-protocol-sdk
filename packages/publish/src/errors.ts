@@ -550,6 +550,40 @@ export class EncryptionKeySchemaNotRegisteredError extends Error {
   }
 }
 
+export type EncryptionIdentityErrorCode =
+  | 'NO_REGISTRATION'
+  | 'NO_KEYSTORE'
+  | 'KEYSTORE_UNAVAILABLE'
+  | 'KEYSTORE_MISMATCH'
+
+/**
+ * `openEncryptionIdentity` found no keystore manifest to unlock:
+ * - `NO_REGISTRATION`: the account has no encryption key registration that EAS on chain confirms.
+ * - `NO_KEYSTORE`: the registration names no manifest.
+ * - `KEYSTORE_UNAVAILABLE`: a gateway didn't return the manifest and none had it. Try again later.
+ * - `KEYSTORE_MISMATCH`: every gateway asked answered with something other than this key's manifest.
+ *
+ * An unlock that doesn't open the manifest is an `EnvelopeError` from `@seedprotocol/encryption`.
+ */
+export class EncryptionIdentityError extends Error {
+  /** The registration attestation, when one was found. */
+  readonly registrationUid?: string
+  readonly keyId?: string
+  /** Arweave transaction id of the manifest. */
+  readonly keystoreTx?: string
+  constructor(
+    readonly code: EncryptionIdentityErrorCode,
+    message: string,
+    registration?: { uid: string; keyId: string; keystoreTx: string },
+  ) {
+    super(message)
+    this.name = 'EncryptionIdentityError'
+    this.registrationUid = registration?.uid
+    this.keyId = registration?.keyId
+    this.keystoreTx = registration?.keystoreTx
+  }
+}
+
 /** The Inclusion or Staff schema isn't registered on the publish chain. */
 export class PairSchemaNotRegisteredError extends Error {
   readonly code = 'PAIR_SCHEMA_NOT_REGISTERED'
