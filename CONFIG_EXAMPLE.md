@@ -1,23 +1,53 @@
 # Configuration Example for Seed Protocol SDK
 
-After removing the config files, SDK users need to pass configuration values when initializing the client. Here are examples of how to do this:
-
-## Current Implementation
-
-The SDK currently accepts configuration through `client.init()`. Here's the basic structure:
+Configuration is passed to `client.init()`. Every field of `config` is optional:
 
 ```typescript
 import { client } from '@seedprotocol/sdk'
 
 await client.init({
   config: {
-    endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
     models: {
       // Your model definitions
     },
     filesDir: '.seed' // Directory where .seed data is stored
   },
   addresses: { owned: ['0x...'], watched: [] } // or legacy `['0x...']` (owned only)
+})
+```
+
+## Config Fields
+
+| Field | What it sets |
+|---|---|
+| `filesDir` | Directory for the database and files: in OPFS in the browser, under `<cwd>/.seed` on Node when relative. Default `.seed`. |
+| `dbConfig` | Where the Node database lives. See [Database Configuration](#database-configuration). |
+| `schema` | The app's schema, as an object or a path to a JSON file. See [Schema](#schema). |
+| `schemaFile` | Path to a schema JSON file to import. Ignored when `schema` is set. |
+| `models` | Model instances by name, merged with the models loaded from the database. |
+| `eas` | `{ chainId, indexerUrl }`: the EAS chain the SDK reads from. Default Optimism Sepolia, or `PublishConfig.chain` when `@seedprotocol/publish` is initialized. It must match the publish chain. A chain in `EAS_CHAIN_DEPLOYMENTS` needs no `indexerUrl`. |
+| `arweaveDomain` | Arweave gateway host. Default `arweave.net`. |
+| `uploadApiBaseUrl` | Upload API origin, reported by `getResolvedSeedGatewayEndpoints()`. Publishing doesn't read it: pass `uploadApiBaseUrl` to `initPublish` or `PublishProvider` too. |
+| `gateway` | How the gateway and the upload API are reached: plain HTTP (the default), an app-server proxy or a Hyper sidecar. See [GATEWAY_HYPER.md](docs/GATEWAY_HYPER.md). Its `preferredReadBaseUrls` lists gateways to read from first. |
+| `blobSources` | Where to read files whose storage id isn't an Arweave transaction id, such as `ipfs://` ids. See [IPFS.md](docs/IPFS.md). |
+| `entityCache` | `{ unloadGraceMs }`: how long an Item or ItemProperty that nothing holds stays cached, in ms. Default 60000. |
+| `endpoints` | `{ filePaths, files }`, labels that both default to `filesDir`. Leave it out. |
+
+## Schema
+
+`schema` is applied on every init, so a changed schema adds and updates its models and properties. `init` rejects if it can't be read or applied. An object needs `metadata.name` and `models`:
+
+```typescript
+await client.init({
+  config: {
+    filesDir: '.seed',
+    schema: {
+      metadata: { name: 'Blog' },
+      models: {
+        Post: { properties: { title: { type: 'Text' } } },
+      },
+    },
+  },
 })
 ```
 
@@ -28,7 +58,6 @@ You can load a schema from a JSON file on init by passing `schemaFile`:
 ```typescript
 await client.init({
   config: {
-    endpoints: { filePaths: '...', files: '.seed' },
     filesDir: '.seed',
     schemaFile: 'schema.json',  // Path relative to project root (Node) or working dir (browser)
   },
@@ -46,7 +75,7 @@ To customize database settings, you'll need to pass a `dbConfig` object. The `Db
 
 ```typescript
 interface DbConfig {
-  dbUrl?: string      // Database URL (defaults to `${filesDir}/db/seed.db`)
+  dbUrl?: string      // File path or file: URL (defaults to seed.db in outDir)
   outDir?: string     // Directory for the SQLite file + applied SDK SQL migrations (defaults to `${filesDir}/db`)
 }
 ```
@@ -60,7 +89,6 @@ import { client } from '@seedprotocol/sdk'
 
 await client.init({
   config: {
-    endpoints: { filePaths: '/files', files: '.seed' },
     models: {
       Post: PostModel,
       User: UserModel
@@ -81,7 +109,6 @@ await client.init({
 ```typescript
 await client.init({
   config: {
-    endpoints: { filePaths: '/files', files: '.seed' },
     models: { /* ... */ },
     filesDir: '.seed',
     dbConfig: {
@@ -97,7 +124,6 @@ await client.init({
 ```typescript
 await client.init({
   config: {
-    endpoints: { filePaths: '/files', files: '.seed' },
     models: { /* ... */ },
     filesDir: '.seed'
     // dbConfig is optional - defaults will be used:
@@ -135,38 +161,8 @@ In browser environments, the database is automatically configured using OPFS (Or
 // Browser - same API, but dbConfig.dbUrl is not used
 await client.init({
   config: {
-    endpoints: { filePaths: '/files', files: '.seed' },
     models: { /* ... */ },
     filesDir: '.seed' // Virtual path in OPFS
-  },
-  addresses: ['0x...']
-})
-```
-
-## Migration from Config Files
-
-If you were previously using config files (which have been removed from the SDK), here's how to migrate:
-
-### Before (using config files):
-```typescript
-// Config was automatically loaded from SDK internal config files
-await client.init({
-  config: { /* ... */ },
-  addresses: ['0x...']
-})
-```
-
-### After (manual configuration):
-```typescript
-await client.init({
-  config: {
-    // ... your existing config
-    filesDir: '.seed',
-    endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
-    dbConfig: {
-      dbUrl: '.seed/db/seed.db',      // Previously: `${dotSeedDir}/db/seed.db`
-      outDir: '.seed/db'               // Previously: `${dotSeedDir}/db`
-    }
   },
   addresses: ['0x...']
 })
@@ -175,7 +171,7 @@ await client.init({
 ## Notes
 
 - All `dbConfig` properties are optional. If not provided, sensible defaults are used based on `filesDir`.
-- The `dbUrl` can be a relative path or a `file:` URL.
+- The `dbUrl` is a relative or absolute path, or a `file:` URL. `init` fails for `:memory:` and for other URLs, such as `libsql://`.
 - The SDK will create directories automatically if they don't exist.
 - For production deployments, use absolute paths for `dbUrl` to avoid path resolution issues.
 

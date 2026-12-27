@@ -1,6 +1,6 @@
 # 0028. A reproducible bag's bytes are a versioned format
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-30
 - **Scope:** `packages/sdk/src/archive`, `@seedprotocol/archive`
 

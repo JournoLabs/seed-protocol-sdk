@@ -83,4 +83,18 @@ describe('encryption key registrations', () => {
     expect(keys[0]!.revocationTime).toBe(9)
     expect(calls[0].AND).toBeUndefined()
   })
+
+  it.each([
+    ['without 0x', 'aA'.repeat(20)],
+    ['with spaces around it', ` ${ATTESTER} `],
+  ])('finds the keys of an address %s', async (_name, attester) => {
+    answer([registration('mine', ATTESTER, 1), registration('forged', '0x' + 'bb'.repeat(20), 2)])
+    expect((await getEncryptionKeysFromEas({ attester })).map((k) => k.uid)).toEqual(['mine'])
+  })
+
+  it.each(['', '0x1234', 'name.eth'])('answers no keys for %j, which is no address, without a request', async (attester) => {
+    const calls = answer([registration('other', ATTESTER, 1)])
+    expect(await getEncryptionKeysFromEas({ attester })).toEqual([])
+    expect(calls).toEqual([])
+  })
 })

@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import {
   relationsModeOf,
   type ChangelogInclude,
@@ -144,8 +146,11 @@ export function buildAssembleOptionsKey(options?: {
 }
 
 /**
- * Sanitize seedUid for use as a filename segment.
+ * `name` as one path segment: letters, digits, `-` and `_`. A name of up to 120 of those is returned
+ * as it is. In any other, the rest become `_`, it is cut to 120, and a hash of the whole name is
+ * added, so two names don't share a file.
  */
-export function sanitizeSeedUidForPath(seedUid: string): string {
-  return seedUid.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)
+export function toPathSegment(name: string): string {
+  const safe = name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120)
+  return safe === name ? name : `${safe}-${bytesToHex(sha256(utf8ToBytes(name))).slice(0, 16)}`
 }

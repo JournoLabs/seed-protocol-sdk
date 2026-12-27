@@ -1,6 +1,6 @@
 # Create and Destroy Hooks
 
-The SDK provides a consistent set of React hooks for creating and destroying entity instances (Schema, Model, ModelProperty, Item, ItemProperty). Each hook exposes **loading state**, **error state**, and optional **resetError**, so SDK users can create and destroy entities without manually tracking loading, handling errors, or cleaning up.
+`@seedprotocol/react` has a set of React hooks for creating and destroying entity instances (Schema, Model, ModelProperty, Item, ItemProperty). Each hook exposes **loading state**, **error state**, and optional **resetError**, so SDK users can create and destroy entities without manually tracking loading, handling errors, or cleaning up.
 
 ## Return shape
 
@@ -8,7 +8,7 @@ All create and destroy hooks follow the same pattern:
 
 **Create hooks** return:
 
-- `create` – function to create an entity (signature varies by entity). `useCreateModelProperty`'s returns a promise, since it resolves the schema name first.
+- `create` – function to create an entity (signature varies by entity). `useCreateSchema` names this `createSchema` and `useCreateItem` names it `createItem`. `useCreateModelProperty`'s returns a promise, since it resolves the schema name first.
 - `isLoading` – `true` from the call until the entity is idle or in error. An entity that was already loaded clears it at once.
 - `error` – `Error | null`; set when the operation fails, including when `create` throws (the error is also rethrown)
 - `resetError` – call to clear `error` (e.g. when dismissing UI)
@@ -45,6 +45,8 @@ All five entity classes (Schema, Model, ModelProperty, Item, ItemProperty) have 
 ## Usage example
 
 ```tsx
+import { useCreateItem } from '@seedprotocol/react'
+
 const { createItem, isLoading, error, resetError } = useCreateItem()
 
 const handleCreate = async () => {
@@ -59,6 +61,8 @@ const handleCreate = async () => {
 ```
 
 ```tsx
+import { useDestroySchema } from '@seedprotocol/react'
+
 const { destroy, isLoading, error, resetError } = useDestroySchema()
 
 const handleUnload = async () => {
@@ -68,7 +72,7 @@ const handleUnload = async () => {
 
 ## Exports
 
-All of these hooks are exported from the package entrypoint (e.g. `@seedprotocol/sdk`):
+All of these hooks are exported from `@seedprotocol/react`, not from `@seedprotocol/sdk`:
 
 - `useCreateSchema`, `useDestroySchema`
 - `useCreateModel`, `useDestroyModel`
