@@ -1,0 +1,1 @@
+ALTER TABLE `publish_processes` ADD `uploaded_bytes` integer;

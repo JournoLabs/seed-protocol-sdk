@@ -15,6 +15,11 @@ export const publishProcesses = sqliteTable('publish_processes', {
   errorCode: text('error_code'), // e.g. ManagedAccountPublishError.code
   /** PublishServiceUnreachableError only: JSON `{ url, userOpSent? }`. */
   errorService: text('error_service'),
+  /**
+   * Bytes the publish uploaded: its data items as sent, those of earlier tries it went on from
+   * included. Null until its uploads are done, and when a data item's size isn't known.
+   */
+  uploadedBytes: int('uploaded_bytes'),
   persistedSnapshot: text('persisted_snapshot').notNull(),
   seedId: text('seed_id'),
   existingSeedUid: text('existing_seed_uid'),

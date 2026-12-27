@@ -43,6 +43,7 @@ import { type RestoredRun } from './actors/restoreRun'
 import { forgetRestoredRunId, isRestoredRunId } from './actors/restoredRunIds'
 import { settleAttestationAttempt, type AttestationSettleResult } from './settleAttestationAttempt'
 import { interruptPublish } from './interruptPublish'
+import { uploadsUnderNonceKey } from './uploadsUnderNonceKey'
 import {
   beginPublishStart,
   endPublishStart,
@@ -64,6 +65,8 @@ export type ReplaceParked = {
   reuseUploads: Array<import('../../types').PublishUpload & { txId: string }>
   nonceKey?: string
   licenseOffer?: import('../licenseOffer').LicenseOfferInput
+  /** What the parked run uploaded; absent when it doesn't know. */
+  uploadedItems?: import('../../types').UploadedItem[]
 }
 
 /**
@@ -95,7 +98,7 @@ export interface PublishManagerMachineContext {
 type PublishManagerEvent =
   | { type: 'RESTORE_FROM_DB_DONE'; status: PublishRestoreStatus; heldElsewhere?: string[] }
   | ({ type: 'PUBLISH_RESUMED'; seedLocalId: string } & RestoredRun)
-  | { type: 'CREATE_PUBLISH'; item: import('@seedprotocol/sdk').Item<any>; address: string; account?: unknown; options?: import('../../config').CreatePublishOptions; createToken?: number; replaceParked?: ReplaceParked; start?: PublishStart }
+  | { type: 'CREATE_PUBLISH'; item: import('@seedprotocol/sdk').Item<any>; address: string; account?: unknown; options?: import('../../config').CreatePublishOptions; createToken?: number; replaceParked?: ReplaceParked; earlierUploads?: import('../../types').UploadedItem[]; start?: PublishStart }
   | { type: 'ADD_SUBSCRIPTION'; seedLocalId: string; newSubscription?: import('xstate').ActorRef<any, any> }
   | { type: 'REQUEST_SAVE_PUBLISH'; seedLocalId: string; publishProcess?: unknown; triggerPublishDone?: boolean }
   | { type: 'SAVE_PUBLISH_DONE'; seedLocalId: string; triggerPublishDone?: boolean }
@@ -271,6 +274,7 @@ async function replaceParkedFrom(seedLocalId: string): Promise<ReplaceParked | u
   })
   return {
     reuseUploads,
+    uploadedItems: context?.uploadedItems,
     ...(context?.nonceKey !== undefined && { nonceKey: context.nonceKey }),
     ...(context?.licenseOffer !== undefined && { licenseOffer: context.licenseOffer }),
   }
@@ -448,12 +452,16 @@ export const PublishManager = {
       if (publishManagerStarted && publishManager.getSnapshot().value !== 'active') await PublishManager.ready()
       const blocker = await PublishManager.publishBlocker(seedLocalId)
       const replaceParked = blocker === 'parked' ? await replaceParkedFrom(seedLocalId) : undefined
+      // Read before the run starts: its first save may go to the row of an earlier run (stopAll
+      // leaves one in progress) and replace what it holds.
+      const earlierUploads =
+        blocker === 'none' || blocker === 'parked' ? await uploadsUnderNonceKey(seedLocalId, options?.nonceKey) : undefined
       const publishProcess =
         start.stopped || blocker === 'running' || blocker === 'attempt_open'
           ? undefined
           : await new Promise<import('xstate').ActorRef<any, any> | undefined>((resolve) => {
               const createToken = registerCreatePublishResolver(resolve)
-              publishManager.send({ type: 'CREATE_PUBLISH', item, address, account, options, createToken, replaceParked, start })
+              publishManager.send({ type: 'CREATE_PUBLISH', item, address, account, options, createToken, replaceParked, earlierUploads, start })
             })
       // Nothing spawned (e.g. no address, or stopped): don't keep a lock that no run and no other
       // Publish of the seed uses.

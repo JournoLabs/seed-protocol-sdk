@@ -49,6 +49,16 @@ const world = vi.hoisted(() => ({
   /** While set, blob store prepare never answers. */
   holdPrepare: false,
   onPrepareHeld: undefined as (() => void) | undefined,
+  /** The bytes of each data item the store was sent, in order. */
+  sentBytes: [] as number[],
+  /** Whether the store's `prepare` reports sizes. */
+  reportSizes: true,
+  /** While set, the store's `send` takes the items and then fails. */
+  failUpload: false,
+  /** While set, every gas estimate fails, so the attestation fails before anything is sent. */
+  failEstimates: false,
+  /** Every request's gas in an estimate. */
+  estimatePerRequest: 0n,
 }))
 
 vi.mock('~/helpers/chainClient', async (importOriginal) => {
@@ -56,12 +66,13 @@ vi.mock('~/helpers/chainClient', async (importOriginal) => {
   const { decodeFunctionData } = await import('viem')
   const { multiPublishAbi } = await import('~/helpers/abi/publisher')
   const estimateGas = async ({ data }: { data: Hex }) => {
+    if (world.failEstimates) throw new Error('the gas estimate failed')
     if (world.stopAfterFirstPart && world.sends.length >= 1) {
       world.onStoppedAfterFirstPart?.()
       return new Promise<bigint>(() => {})
     }
     const { args } = decodeFunctionData({ abi: multiPublishAbi, data })
-    return BigInt((args[0] as unknown[]).length) * ESTIMATE_PER_REQUEST
+    return BigInt((args[0] as unknown[]).length) * world.estimatePerRequest
   }
   const readContract = async ({ functionName, args }: { functionName: string; args: [Address, bigint] }) => {
     if (functionName !== 'getNonce') throw new Error(`unexpected read ${functionName}`)
@@ -158,7 +169,7 @@ async function multiPublishReceipt(data: Hex, eas: Address, attester: Address) {
 const blobStore = {
   id: 'memory',
   usesUploadApi: false,
-  async prepare(uploads: unknown[], ctx: { dataItemSigner?: unknown }) {
+  async prepare(uploads: Array<{ blob: Blob }>, ctx: { dataItemSigner?: unknown }) {
     world.prepareSigners.push(ctx.dataItemSigner)
     if (world.holdPrepare) {
       world.onPrepareHeld?.()
@@ -166,9 +177,14 @@ const blobStore = {
     }
     const ids = uploads.map(() => keccak256(toHex(`blob ${++world.nextUid}`)).slice(2, 45))
     for (const id of ids) world.storedIds.add(id)
-    return { ids }
+    // As a data item is: the file and its envelope.
+    const sizes = uploads.map(({ blob }) => blob.size + 1_000)
+    return { ids, pending: sizes, ...(world.reportSizes && { sizes }) }
   },
-  async send() {},
+  async send(sizes: number[]) {
+    world.sentBytes.push(...sizes)
+    if (world.failUpload) throw new Error('the upload failed')
+  },
   async assertStored(ids: string[]) {
     for (const id of ids) if (!world.storedIds.has(id)) throw new Error(`blob ${id} not stored`)
   },
@@ -287,6 +303,11 @@ beforeEach(() => {
     storedIds: new Set(),
     holdPrepare: false,
     onPrepareHeld: undefined,
+    sentBytes: [],
+    reportSizes: true,
+    failUpload: false,
+    failEstimates: false,
+    estimatePerRequest: ESTIMATE_PER_REQUEST,
   })
 })
 
@@ -457,4 +478,210 @@ describe('a split publish under a host nonceKey, resumed by a new client on the 
     },
     60_000,
   )
+})
+
+describe('the bytes a publish uploaded', () => {
+  type Run = { getSnapshot: () => { value: unknown; context: Record<string, unknown> } }
+
+  const total = (sizes: number[]) => sizes.reduce((sum, bytes) => sum + bytes, 0)
+
+  /** A process whose publish wallet is registered and whose manager is ready. */
+  async function startReadyProcess() {
+    const proc = await startProcess(project)
+    await proc.publish.setPublishWallet(proc.wallet)
+    await proc.publish.PublishManager.ready()
+    return proc
+  }
+
+  /** A Post with a published-with-it author and, by default, an Html body and a File attachment. */
+  async function createPost(proc: Process, { files = true } = {}) {
+    if (files) {
+      const post = await createDraftPost(proc)
+      const attachment = post.allProperties['attachment']!
+      attachment.value = new File([new Uint8Array(5_000).fill(7)], 'attachment.bin', { type: 'application/octet-stream' }) as never
+      await attachment.save()
+      return post
+    }
+    proc.sdk.setGetPublisherForNewSeeds(async () => MANAGED)
+    const author = await proc.sdk.Item.create({ modelName: 'Author', schemaName: SCHEMA_NAME, name: 'Ada' })
+    return proc.sdk.Item.create({ modelName: 'Post', schemaName: SCHEMA_NAME, title: 'No files', author: author.seedLocalId })
+  }
+
+  const publishPost = async (proc: Process, seedLocalId: string, options: { nonceKey?: string } = { nonceKey: NONCE_KEY }) => {
+    const post = await proc.sdk.Item.find({ seedLocalId })
+    const run = await proc.publish.PublishManager.createPublish(post!, MANAGED, proc.wallet, options)
+    expect(run).toBeDefined()
+    return run as unknown as Run
+  }
+
+  const waitForState = (run: Run, state: string) => waitFor(() => run.getSnapshot().value === state)
+
+  const rowsOf = async ({ sdk }: Process) =>
+    (await sdk.BaseDb.getAppDb()!.select().from(sdk.publishProcesses)) as Array<{
+      id: number
+      status: string
+      uploadedBytes: number | null
+      persistedSnapshot: string
+    }>
+
+  /** The total on the finished run's state, once the completed row holds the same one. */
+  async function finishedTotal(proc: Process, run: Run) {
+    await waitForState(run, 'success')
+    let completed: Awaited<ReturnType<typeof rowsOf>> = []
+    for (let i = 0; i < 100 && completed.length === 0; i++) {
+      completed = (await rowsOf(proc)).filter((row) => row.status === 'completed')
+      if (completed.length === 0) await new Promise((r) => setTimeout(r, 25))
+    }
+    expect(completed).toHaveLength(1)
+    const { uploadedBytes } = run.getSnapshot().context
+    expect(completed[0]!.uploadedBytes).toBe(uploadedBytes)
+    return uploadedBytes
+  }
+
+  it('is the data item of a publish sent in one transaction', async () => {
+    world.estimatePerRequest = ESTIMATE_PER_REQUEST / 10n
+    const proc = await startReadyProcess()
+    const post = await createPost(proc, { files: false })
+    await proc.helpers.waitForPropertyInstances(post)
+    const body = post.allProperties['bodyHtml']!
+    body.value = '<p>Body</p>'
+    await body.save()
+    const bytes = await finishedTotal(proc, await publishPost(proc, post.seedLocalId))
+    expect(world.sends).toHaveLength(1)
+    expect(world.sentBytes).toHaveLength(1)
+    expect(bytes).toBe(world.sentBytes[0])
+  }, 60_000)
+
+  it('is every data item of a split publish, attachments included', async () => {
+    const proc = await startReadyProcess()
+    const post = await createPost(proc)
+    const run = await publishPost(proc, post.seedLocalId, {})
+    const bytes = await finishedTotal(proc, run)
+    expect(world.sends.length).toBeGreaterThan(1)
+    expect(world.sentBytes).toHaveLength(2)
+    expect(Math.max(...world.sentBytes)).toBe(6_000)
+    expect(bytes).toBe(total(world.sentBytes))
+  }, 60_000)
+
+  it('is 0 when there was nothing to upload', async () => {
+    const proc = await startReadyProcess()
+    const post = await createPost(proc, { files: false })
+    expect(await finishedTotal(proc, await publishPost(proc, post.seedLocalId))).toBe(0)
+  }, 60_000)
+
+  it("is null when the store doesn't say how large its uploads were", async () => {
+    world.reportSizes = false
+    const proc = await startReadyProcess()
+    const post = await createPost(proc)
+    expect(await finishedTotal(proc, await publishPost(proc, post.seedLocalId))).toBeNull()
+  }, 60_000)
+
+  it('is kept by a run resumed after a restart', async () => {
+    const seedLocalId = await landFirstPartThenStop(await startProcess(project))
+    const second = await startReadyProcess()
+    const run = second.publish.PublishManager.getPublish(seedLocalId) as unknown as Run
+    expect(await finishedTotal(second, run)).toBe(total(world.sentBytes))
+    expect(world.sentBytes).toHaveLength(1)
+  }, 60_000)
+
+  it('is null for a resumed run an older version saved', async () => {
+    const first = await startProcess(project)
+    const seedLocalId = await landFirstPartThenStop(first, () => asSavedByOlderVersion(first))
+    const second = await startReadyProcess()
+    const run = second.publish.PublishManager.getPublish(seedLocalId) as unknown as Run
+    expect(await finishedTotal(second, run)).toBeNull()
+  }, 60_000)
+
+  /** Rewrites the saved runs without the fields this version adds. */
+  async function asSavedByOlderVersion(proc: Process) {
+    const { eq } = await import('drizzle-orm')
+    // The write of the state the run stopped in may still be queued.
+    await new Promise((r) => setTimeout(r, 300))
+    for (const row of await rowsOf(proc)) {
+      const saved = JSON.parse(row.persistedSnapshot, (key, value) =>
+        ['uploadedItems', 'uploadedBytes', 'uploadSizes'].includes(key) ? undefined : value,
+      )
+      await proc.sdk.BaseDb.getAppDb()!
+        .update(proc.sdk.publishProcesses)
+        .set({ persistedSnapshot: JSON.stringify(saved), uploadedBytes: null })
+        .where(eq(proc.sdk.publishProcesses.id, row.id))
+    }
+  }
+
+  it.each(['stopPublish', 'stopAll'] as const)(
+    'counts what an earlier run under the same nonceKey uploaded, ended with %s',
+    async (stop) => {
+      const first = await startProcess(project)
+      const seedLocalId = await landFirstPartThenStop(first, (post) => {
+        if (stop === 'stopPublish') first.publish.PublishManager.stopPublish(post.seedLocalId)
+        else first.publish.PublishManager.stopAll()
+      })
+      // stopAll leaves the row in progress; restore with no wallet leaves it there too, and the new
+      // run's first save goes to that row.
+      const second = await startProcess(project)
+      await second.publish.PublishManager.ready()
+      const run = await publishPost(second, seedLocalId)
+      expect(await finishedTotal(second, run)).toBe(total(world.sentBytes))
+      expect(world.sentBytes).toHaveLength(1)
+    },
+    60_000,
+  )
+
+  it('counts both copies of a file an earlier run under the same nonceKey sent and this one sent again', async () => {
+    const first = await startReadyProcess()
+    const post = await createPost(first)
+    world.failEstimates = true
+    await waitForState(await publishPost(first, post.seedLocalId), 'attestationFailureRecoverable')
+    first.publish.PublishManager.stopPublish(post.seedLocalId)
+    world.failEstimates = false
+    const run = await publishPost(first, post.seedLocalId)
+    expect(await finishedTotal(first, run)).toBe(total(world.sentBytes))
+    expect(world.sentBytes).toHaveLength(4)
+  }, 60_000)
+
+  it('is null when an earlier run under the same nonceKey was saved by an older version', async () => {
+    const first = await startProcess(project)
+    const seedLocalId = await landFirstPartThenStop(first, async (post) => {
+      first.publish.PublishManager.stopPublish(post.seedLocalId)
+      await asSavedByOlderVersion(first)
+    })
+    const second = await startReadyProcess()
+    expect(await finishedTotal(second, await publishPost(second, seedLocalId))).toBeNull()
+  }, 60_000)
+
+  it("leaves out an earlier run's uploads without a nonceKey", async () => {
+    const first = await startReadyProcess()
+    const post = await createPost(first)
+    world.failEstimates = true
+    await waitForState(await publishPost(first, post.seedLocalId, {}), 'attestationFailureRecoverable')
+    first.publish.PublishManager.stopPublish(post.seedLocalId)
+    world.failEstimates = false
+    const run = await publishPost(first, post.seedLocalId, {})
+    expect(await finishedTotal(first, run)).toBe(total(world.sentBytes.slice(2)))
+  }, 60_000)
+
+  it('counts the uploads of the waiting publish it replaced once', async () => {
+    const proc = await startReadyProcess()
+    const post = await createPost(proc)
+    world.failEstimates = true
+    await waitForState(await publishPost(proc, post.seedLocalId, {}), 'attestationFailureRecoverable')
+    world.failEstimates = false
+    const run = await publishPost(proc, post.seedLocalId, {})
+    expect(await finishedTotal(proc, run)).toBe(total(world.sentBytes))
+    expect(world.sentBytes).toHaveLength(2)
+  }, 60_000)
+
+  it("leaves out a failed upload step's items", async () => {
+    const proc = await startReadyProcess()
+    const post = await createPost(proc)
+    world.failUpload = true
+    const failed = await publishPost(proc, post.seedLocalId)
+    await waitForState(failed, 'failure')
+    expect(failed.getSnapshot().context.uploadedBytes).toBeUndefined()
+    await waitFor(() => proc.publish.PublishManager.getService().getSnapshot().context.publishProcesses.size === 0)
+    world.failUpload = false
+    const run = await publishPost(proc, post.seedLocalId)
+    expect(await finishedTotal(proc, run)).toBe(total(world.sentBytes.slice(2)))
+    expect(world.sentBytes).toHaveLength(4)
+  }, 60_000)
 })

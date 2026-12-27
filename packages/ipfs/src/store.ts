@@ -225,7 +225,8 @@ export function ipfsMirror(store: BlobStore, options: IpfsMirrorOptions): BlobSt
         inner: inner.pending,
         ipfs: dags.map((dag, i) => ({ kind: 'ipfs', dag, id: inner.ids[i]! })),
       }
-      return { ids: inner.ids, pending: [pending] }
+      // The wrapped store's bytes only: the IPFS copies aren't counted.
+      return { ids: inner.ids, sizes: inner.sizes, pending: [pending] }
     },
     async send(pending, ctx) {
       const batches = pending as MirrorPending[]

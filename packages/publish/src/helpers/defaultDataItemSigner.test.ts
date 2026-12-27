@@ -33,6 +33,8 @@ describe('signing data items', () => {
     const result = await arweaveBlobStore.prepare([upload], { dataItemSigner: signer })
     expect(result.ids).toHaveLength(1)
     expect(result.pending).toHaveLength(1)
+    // The size of the signed data item, envelope included, not of the file.
+    expect(result.sizes).toEqual([(result.pending![0] as { raw: Uint8Array }).raw.byteLength])
   })
 
   test("a smart account's signature (not ECDSA from the owner address) is refused", async () => {

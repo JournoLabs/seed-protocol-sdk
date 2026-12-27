@@ -31,6 +31,11 @@ export interface PublishProcessRecord {
    * response and whether the bundler had taken the UserOp.
    */
   errorService?: string
+  /**
+   * Bytes the publish uploaded: the sum of its data items as sent. `0` when it had nothing to
+   * upload. Null until its uploads are done, and when a size isn't known.
+   */
+  uploadedBytes?: number | null
   persistedSnapshot: string
   createdAt?: number
   updatedAt?: number

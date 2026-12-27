@@ -9,6 +9,11 @@ export type PreparedBlobs = {
   /** One id per upload, in upload order. Publish writes it as the storage seed's `storageTransactionId`. */
   ids: string[]
   /**
+   * The bytes `send` uploads for each id, in the same order, as sent: for Arweave, the signed data
+   * item. They make up the publish's `uploadedBytes`, which is null when a store leaves them out.
+   */
+  sizes?: number[]
+  /**
    * What {@link BlobStore.send} uploads. Held in memory only, so a publish restored after a reload
    * has none. Undefined when `prepare` already stored the blobs (an app's `signDataItems`).
    */

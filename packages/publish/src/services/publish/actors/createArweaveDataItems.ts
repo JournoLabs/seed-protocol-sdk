@@ -10,6 +10,8 @@ import { getBlobStore } from '~/blobStore'
 export type CreateArweaveDataItemsResult = {
   arweaveTransactions: ArweaveTransactionInfo[]
   publishUploads: PublishUpload[]
+  /** Each upload's size as sent. Null for a reused upload, or when the blob store didn't say. */
+  uploadSizes: Array<number | null>
   /** What uploadViaBundler sends: the blob store's pending uploads. */
   signedDataItems?: unknown[]
   /** Nothing for uploadViaBundler to send: the blob store already stored them, or there were none. */
@@ -61,12 +63,16 @@ export async function prepareUploads(
           dataItemSigner: context.dataItemSigner ?? config.dataItemSigner,
           publishAuthorization: context.publishAuthorization,
         })
-      : { ids: [] as string[], pending: undefined }
+      : { ids: [] as string[], sizes: undefined, pending: undefined }
   let next = 0
-  const ids = reusedIds.map((id) => id ?? prepared.ids[next++]!)
+  const uploads = reusedIds.map((id) => {
+    if (id !== undefined) return { id, bytes: null }
+    const i = next++
+    return { id: prepared.ids[i]!, bytes: prepared.sizes?.[i] ?? null }
+  })
 
   return {
-    arweaveTransactions: ids.map((id, i) => ({
+    arweaveTransactions: uploads.map(({ id }, i) => ({
       transaction: { id },
       versionId: uploadDataList[i]?.versionLocalId,
       modelName: uploadDataList[i]?.itemPropertyName,
@@ -79,6 +85,7 @@ export async function prepareUploads(
       transactionToSign: null,
       ...(u.contentHash && { contentHash: u.contentHash }),
     })),
+    uploadSizes: uploads.map(({ bytes }) => bytes),
     signedDataItems: prepared.pending,
     bundlerUploadNotNeeded: prepared.pending === undefined || toPrepare.length === 0,
   }

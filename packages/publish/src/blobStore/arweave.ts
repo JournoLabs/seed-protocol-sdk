@@ -110,7 +110,7 @@ async function prepare(uploads: PublishUploadData[], ctx: BlobStoreContext): Pro
     }
     items.push(dataItem)
   }
-  return { ids: items.map((item) => item.id), pending: items }
+  return { ids: items.map((item) => item.id), sizes: items.map((item) => item.raw.byteLength), pending: items }
 }
 
 /** Sends signed data items where `payment.storage` says: Turbo, or the upload API's batch route. */

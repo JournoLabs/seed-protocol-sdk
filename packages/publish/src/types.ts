@@ -37,6 +37,12 @@ export interface ArweaveTransactionInfo {
   modelName?: string
 }
 
+/** A data item a publish uploaded. */
+export type UploadedItem = {
+  id: string
+  /** Its size as sent; null when the blob store didn't say. */
+  bytes: number | null
+}
 
 /** Context for the publish state machine. */
 export interface PublishMachineContext {
@@ -62,6 +68,20 @@ export interface PublishMachineContext {
   existingSeedUid?: string
   arweaveTransactions?: ArweaveTransactionInfo[]
   publishUploads?: unknown[]
+  /** The size of each of {@link arweaveTransactions}, for the upload step under way. Null when unknown. */
+  uploadSizes?: Array<number | null>
+  /**
+   * The data items this publish uploaded, in finished upload steps: this run's, those of a waiting
+   * run it replaced, and those of the item's earlier saved runs under the same `nonceKey`. Each id
+   * once. Absent when an earlier run's aren't known, such as a run an older version saved.
+   */
+  uploadedItems?: UploadedItem[]
+  /**
+   * The bytes of {@link uploadedItems}, set once the uploads are done, before attesting; `0` when
+   * there was nothing to upload. `null` when a size, or what an earlier run uploaded, isn't known.
+   * Saved as the row's `uploaded_bytes`.
+   */
+  uploadedBytes?: number | null
   completionPercentage?: number
   /** Set when machine transitions to failure (from onError or uploadError). */
   error?: unknown

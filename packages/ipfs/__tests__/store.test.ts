@@ -96,7 +96,7 @@ describe('ipfsMirror', () => {
       usesUploadApi: true,
       prepare: async (uploads) => {
         seen.uploads.push(...uploads)
-        return { ids: uploads.map((_, i) => `inner:${i}`), pending: uploads.map((u) => u.itemPropertyName) }
+        return { ids: uploads.map((_, i) => `inner:${i}`), sizes: uploads.map((u) => u.blob.size + 1_000), pending: uploads.map((u) => u.itemPropertyName) }
       },
       send: async (pending) => void seen.sent.push(pending),
       assertStored: async (ids) => void seen.checked.push(ids),
@@ -113,6 +113,8 @@ describe('ipfsMirror', () => {
     const prepared = await store.prepare([await upload('image', bytes)], {})
     expect(store.id).toBe('arweave+ipfs')
     expect(prepared.ids).toEqual(['inner:0'])
+    // The wrapped store's size, without the IPFS copy.
+    expect(prepared.sizes).toEqual([1_003])
     expect(seen.uploads[0]!.tags).toEqual([
       { name: 'Content-Type', value: 'image/png' },
       { name: IPFS_CID_TAG, value: cid },

@@ -13,6 +13,8 @@ import { stopScopedOrStandaloneChild } from './stopScopedOrStandaloneChild'
 import { isParkedRun } from '../parkedRun'
 import { forgetStop, type PublishStart } from '../stopsBeforeRun'
 import type { ReplaceParked } from '..'
+import type { UploadedItem } from '~/types'
+import { mergeUploadedItems } from '../../publish/helpers/uploadedItems'
 
 function coerceWallet(account: unknown): PublishWallet | undefined {
   if (!account) return undefined
@@ -40,9 +42,10 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
     options?: import('~/config').CreatePublishOptions
     createToken?: number
     replaceParked?: ReplaceParked
+    earlierUploads?: UploadedItem[]
     start?: PublishStart
   }
-  const { item, address, account, options, createToken, replaceParked, start } = ev
+  const { item, address, account, options, createToken, replaceParked, earlierUploads, start } = ev
 
   // Stopped while this event waited for the manager to start or restore.
   if (start?.stopped) {
@@ -122,6 +125,7 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
           dataItemSignerForPublish(wallet, address as string),
         publishMode: options?.publishMode ?? 'patch',
         publishRunId,
+        uploadedItems: mergeUploadedItems(parked ? replaceParked?.uploadedItems : [], earlierUploads),
         arweaveUploadTags: arweaveUploadTags.length ? arweaveUploadTags : undefined,
         htmlEmbeddedDataUriPolicy:
           options?.htmlEmbeddedDataUriPolicy ??

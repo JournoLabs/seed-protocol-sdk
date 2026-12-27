@@ -722,6 +722,8 @@ export const migrationSql_0033_publish_attempt_attestation_uids = `ALTER TABLE \
 
 export const migrationSql_0034_publish_error_service = `ALTER TABLE \`publish_processes\` ADD \`error_service\` text;`
 
+export const migrationSql_0035_add_publish_uploaded_bytes = `ALTER TABLE \`publish_processes\` ADD \`uploaded_bytes\` integer;`
+
 // Journal JSON file
 export const journalJson = `{
   "version": "7",
@@ -970,6 +972,13 @@ export const journalJson = `{
       "version": "6",
       "when": 1795881538200,
       "tag": "0034_publish_error_service",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1798381977952,
+      "tag": "0035_add_publish_uploaded_bytes",
       "breakpoints": true
     }
   ]
