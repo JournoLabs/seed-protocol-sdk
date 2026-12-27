@@ -311,6 +311,23 @@ describe('claim read cache', () => {
     expect(claimReads()).toBe(0)
   })
 
+  it('a caller changing an answer changes no later read', async () => {
+    const { X, I } = standInAndIdentity()
+    const A = ask(X, OWNER, T0 + 100)
+    const C = claim({ ref: A.uid, by: CONTRIBUTOR, identity: I, signature: await A.sign(I, CONTRIBUTOR), t: T0 + 200 })
+    const expected = { identityUid: I, claimUid: C, askUid: A.uid, timeCreated: T0 + 200 }
+    for (let read = 0; read < 2; read++) {
+      const live = (await claimOf(X))!
+      expect(live).toEqual(expected)
+      live.identityUid = 'changed'
+      const held = await claimsByIdentity(I)
+      expect(held).toEqual([X])
+      held.push('changed')
+    }
+    expect(await claimOf(X)).toEqual(expected)
+    expect(await claimsByIdentity(I)).toEqual([X])
+  })
+
   it('sees an Ask, a Claim, the stand-in or the identity revoked', async () => {
     for (const which of ['ask', 'claim', 'standIn', 'identity'] as const) {
       const { X, I } = standInAndIdentity()

@@ -162,7 +162,8 @@ export async function getClaims(standInUids: readonly string[], options?: PairRe
   const answers = await cachedAnswers(source, wanted, (uid) => `claim:standIn:${uid}`, (missing) => readClaims(source, missing), useCache)
   for (const uid of standInUids) {
     const answer = answers.get(uid.trim().toLowerCase())
-    if (answer) out.set(uid, answer)
+    // A copy: the answer may be the cached object.
+    if (answer) out.set(uid, { ...answer })
   }
   return out
 }
@@ -220,5 +221,6 @@ export async function claimsByIdentity(identityUid: string, options?: PairReadOp
     async () => new Map([[identity, await readClaimsByIdentity(source, identity)]]),
     useCache,
   )
-  return answers.get(identity) ?? []
+  // A copy: the answer may be the cached array.
+  return [...(answers.get(identity) ?? [])]
 }
