@@ -13,6 +13,9 @@ All notable changes to this project will be documented in this file.
 
 - A publish reports the bytes it uploaded, the sum of its data items as sent, in `snapshot.context.uploadedBytes` and in the `uploaded_bytes` column of its `publish_processes` row (`latestRecord.uploadedBytes` from `useItemPublishStatus`). A publish split across transactions has one total for all its parts. Uploads of the publish it resumed or replaced count, and so do those of the item's earlier saved runs under the same `nonceKey`; each data item counts once. It is `0` with nothing to upload, and `null` when a size isn't known: the app's `signDataItems` uploaded, or an earlier version saved the run. See [Bytes uploaded](../../docs/PUBLISHING.md#bytes-uploaded).
 - `BlobStore.prepare` can return `sizes`, the bytes it will send for each id. `arweaveBlobStore` does. A store that leaves it out makes `uploadedBytes` `null`.
+- `openEncryptionIdentity({ account, unlock })` opens the encryption identity an account registered, on a device that doesn't hold it. It takes the registration `getVerifiedEncryptionKey` picks, reads its keystore manifest from Arweave and unlocks it with a recovery phrase, a passkey or a wallet signature. With `includeRevoked: true` it also opens the account's revoked keys, for older Versions, and returns `{ current, revoked, unopened }`. When there is no manifest to unlock it throws `EncryptionIdentityError`, whose `code` is `NO_REGISTRATION`, `NO_KEYSTORE`, `KEYSTORE_UNAVAILABLE` or `KEYSTORE_MISMATCH`.
+- `@seedprotocol/encryption` is now a dependency. Its code loads when `openEncryptionIdentity` is called.
+- `registerEncryptionKey` refuses a keystore manifest over 64 KiB, the most `openEncryptionIdentity` reads.
 
 #### Fixes
 

@@ -174,6 +174,7 @@ export const TEST_GROUPS = [
   ['src/services/publish/splitPublish.stack.test.ts'],
   ['src/services/publish/seedDelegatePublish.stack.test.ts'],
   ['src/services/encryptionKey/encryptionKey.stack.test.ts'],
+  ['src/services/encryptionKey/openEncryptionIdentity.test.ts'],
   ['src/services/pairs/pairs.stack.test.ts'],
   ['src/services/claims/claims.test.ts'],
   ['src/services/claims/claims.stack.test.ts'],

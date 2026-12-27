@@ -123,11 +123,18 @@ A model's ItemStorage properties share one composite upload, so they are all pri
 all public. An image embedded in a private Html property is encrypted with it. Public properties of
 the same model are published as today.
 
-**Publish encrypts through an app-supplied encryptor.** `@seedprotocol/publish` doesn't depend on
-`@seedprotocol/encryption` at runtime, so the app passes
-`createPrivateUploadEncryptor` as `encryptPrivateUpload`. It needs only recipient public keys, from
+**Publish encrypts through an app-supplied encryptor.** The app passes
+`createPrivateUploadEncryptor` as `encryptPrivateUpload`; `@seedprotocol/publish` never calls
+`@seedprotocol/encryption` to encrypt. It needs only recipient public keys, from
 the registration attestation, so a session key can publish a private Version. A private upload with
 no encryptor fails the publish before anything is uploaded.
+
+**Publish opens a registered identity.** `openEncryptionIdentity` in `@seedprotocol/publish` joins the
+on-chain registration check, the Arweave read and `openKeystoreManifest`. It lives in publish because
+encryption depends on neither EAS nor a chain client. Publish depends on `@seedprotocol/encryption` for
+it (added 2026-12-27) and imports it when the function is called, so an app that doesn't use private
+Versions doesn't load it. The manifest is fetched without the content read transform, limited to 64 KiB,
+and must name the registered key id before the user is asked to unlock.
 
 **No envelope attestation or per-upload recovery wrap.** The publisher's storage transaction
 attestation already names each ciphertext's Arweave transaction, whose id commits to its bytes, so

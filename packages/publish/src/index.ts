@@ -75,6 +75,8 @@ export {
   InvalidLicenseOfferError,
   LicenseOfferSchemaNotRegisteredError,
   EncryptionKeySchemaNotRegisteredError,
+  EncryptionIdentityError,
+  type EncryptionIdentityErrorCode,
   PairSchemaNotRegisteredError,
   ClaimSchemaNotRegisteredError,
   type ArchiveAnchorResume,

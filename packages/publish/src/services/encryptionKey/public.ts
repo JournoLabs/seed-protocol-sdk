@@ -10,3 +10,8 @@ export {
   type RegisterEncryptionKeyOptions,
   type RegisterEncryptionKeyResult,
 } from './index'
+export {
+  openEncryptionIdentity,
+  type OpenedEncryptionIdentities,
+  type OpenEncryptionIdentityInput,
+} from './openEncryptionIdentity'

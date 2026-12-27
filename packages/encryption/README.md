@@ -54,7 +54,7 @@ const { contentType, body: plain } = await decryptEnvelope(envelope, {
 })
 ```
 
-Setting up an identity, and unlocking it on another device:
+Setting up an identity:
 
 ```ts
 import {
@@ -62,8 +62,6 @@ import {
   createEncryptionIdentity,
   enrollPasskey,
   generateRecoveryPhrase,
-  openKeystoreManifest,
-  passkeyPrf,
   recoveryKeyFromPhrase,
   recoveryStanza,
   saveIdentityOnDevice,
@@ -76,10 +74,6 @@ const manifest = await buildKeystoreManifest(identity, [
   await enrollPasskey(identity, { rpName: 'PermaPress', userName: 'reader@example.com' }),
 ])
 await saveIdentityOnDevice(identity)
-
-// Elsewhere: the registration from getVerifiedEncryptionKey (@seedprotocol/publish) names the
-// manifest's Arweave transaction and the key id.
-const unlocked = await openKeystoreManifest(manifest, { passkey: passkeyPrf() }, { expectKeyId: registration.keyId })
 ```
 
 `registerEncryptionKey` in `@seedprotocol/publish` uploads the manifest and attests the key id,
@@ -102,6 +96,39 @@ await registerEncryptionKey(
   { account },
 )
 ```
+
+Unlocking the identity on another device: `openEncryptionIdentity` in `@seedprotocol/publish` finds the
+account's current registration, checks it on chain, reads the manifest from Arweave and opens it. Call
+`initPublish` first.
+
+```ts
+import { passkeyPrf, saveIdentityOnDevice } from '@seedprotocol/encryption'
+import { openEncryptionIdentity } from '@seedprotocol/publish'
+
+// Or { recoveryPhrase }, or { signMessage } for a manifest with an eoaSignatureStanza.
+const unlocked = await openEncryptionIdentity({ account, unlock: { passkey: passkeyPrf() } })
+await saveIdentityOnDevice(unlocked)
+```
+
+It throws an `EnvelopeError` with code `NO_KEY` when the unlock doesn't match, the prompt's own error
+when the user rejects it, and an `EncryptionIdentityError` when there is no manifest to unlock.
+`KEYSTORE_UNAVAILABLE` means no gateway returned the manifest, which can happen soon after registering;
+try again later.
+
+Versions published before the account registered a new identity are encrypted to the old one. To read
+those too, pass `includeRevoked: true`:
+
+```ts
+const { current, revoked, unopened } = await openEncryptionIdentity({ account, unlock, includeRevoked: true })
+```
+
+A passkey or wallet prompts once per key, because each manifest has its own salt, and a rejected prompt
+stops the rest. `unopened` lists each key that stayed closed with its error. A recovery phrase from before
+the new registration opens only the old key, so `current` can be undefined; call again with another
+unlock for the rest. It throws only when nothing opened.
+
+With manifest bytes from somewhere else, call `openKeystoreManifest` with `expectKeyId` set to the
+registration's key id.
 
 Publishing private properties: pass an encryptor wrapping to the account's registered key.
 
@@ -141,8 +168,8 @@ decrypting Arweave read transform in a process that builds public feeds.
 
 - Sharing a private Version with other readers or collaborators, and subscriptions. Every upload is
   wrapped only to the recipient keys you pass to `createPrivateUploadEncryptor`.
-- Linking a second device from one that is already unlocked. On a new device, open the keystore
-  manifest with the recovery phrase.
+- Linking a second device from one that is already unlocked. On a new device, unlock the
+  keystore manifest with `openEncryptionIdentity`.
 - Reading private Versions in Node: the SDK downloads files only in the browser.
 - Without a key, a private ItemStorage value reads as `valueStatus: 'missing'`, not `'encrypted'`;
   only Image, File and Html values report `'encrypted'`.
