@@ -127,3 +127,28 @@ export async function readOnChain(
     throw new ServiceError('rpc', `RPC request failed: ${reason}`, { cause: error })
   }
 }
+
+/**
+ * The chain id the RPC serves.
+ * @throws ServiceError when the request fails or the answer isn't a chain id
+ */
+export async function readChainId(rpcUrl: string, { fetch, signal }: Io): Promise<number> {
+  try {
+    signal?.throwIfAborted()
+    const response = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
+      signal,
+    })
+    if (!response.ok) throw new ServiceError('rpc', `RPC answered ${response.status}`)
+    const body = (await response.json()) as { result?: unknown } | null
+    const result = body?.result
+    if (typeof result !== 'string' || !/^0x[0-9a-fA-F]{1,13}$/.test(result)) malformed('result is not a chain id')
+    return Number(result)
+  } catch (error) {
+    if (error instanceof ServiceError) throw error
+    const reason = error instanceof Error ? error.message : String(error)
+    throw new ServiceError('rpc', `RPC request failed: ${reason}`, { cause: error })
+  }
+}

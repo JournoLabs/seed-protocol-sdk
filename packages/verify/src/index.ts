@@ -8,3 +8,4 @@ export type {
   VerifyOptions,
   VerifySeedOptions,
 } from './types.js'
+export { verifySeed, type SeedRecordLike } from './verifySeed.js'

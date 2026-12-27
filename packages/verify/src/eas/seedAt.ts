@@ -43,6 +43,43 @@ function fromAttesterOf(parent: IndexerRow, children: IndexerRow[]): IndexerRow[
 }
 
 /**
+ * Every property attestation on `version` from the Version's attester, at any time.
+ * @throws ServiceError when the request fails or its answer is malformed
+ */
+export async function readProperties(endpoint: string, version: IndexerRow, io: Io): Promise<IndexerRow[]> {
+  // Bag anchors and license offers refer to a Version without being properties of it.
+  const sidecars = [ARCHIVE_ANCHOR_SCHEMA_UID, LICENSE_OFFER_SCHEMA_UID]
+  return fromAttesterOf(version, await readChildren(endpoint, [version.id], version.attester, io)).filter(
+    (row) => !sidecars.includes(lower(row.schemaId)),
+  )
+}
+
+/** The time of the last attestation or revocation among a Version and its properties. */
+export const coveredTime = (version: IndexerRow, properties: readonly IndexerRow[]): number =>
+  Math.max(version.timeCreated, ...properties.flatMap((p) => [p.timeCreated, p.revoked ? p.revocationTime : 0]))
+
+/**
+ * The current attestation per property schema at `time`: the newest one live then, else the newest,
+ * whose `revoked` is then true (ADR 0021). `revoked` on the result means revoked by `time`.
+ */
+export function currentProperties(properties: readonly IndexerRow[], time: number): IndexerRow[] {
+  return pickLatestPropertyAttestationsByRefAndSchema(
+    properties
+      .filter((row) => row.timeCreated <= time)
+      .map((row) => ({
+        id: row.id,
+        time: row.time,
+        schemaId: lower(row.schemaId),
+        refUID: lower(row.refUID),
+        timeCreated: row.timeCreated,
+        revoked: revokedBy(row, time),
+        row,
+      })),
+    { ifAllRevoked: 'newestRevoked' },
+  ).map(({ row, revoked }) => ({ ...row, revoked }))
+}
+
+/**
  * Reads `seedUid` (any case) from EAS as of `asOf` (unix seconds), default the latest state, by the
  * rules of `readSeedAtTime` in `@seedprotocol/query`. Undefined: EAS has no such seed, or it was
  * created after `asOf`. A Seed revoked by `asOf` comes back with no `version` and no properties.
@@ -74,27 +111,8 @@ export async function readSeedAt(
     return { seed, versions, asOf: asOf ?? (seed.revoked ? seed.revocationTime : seed.timeCreated), properties: [], allProperties: [] }
   }
 
-  // Bag anchors and license offers refer to a Version without being properties of it.
-  const sidecars = [ARCHIVE_ANCHOR_SCHEMA_UID, LICENSE_OFFER_SCHEMA_UID]
-  const allProperties = fromAttesterOf(version, await readChildren(endpoint, [version.id], version.attester, io)).filter(
-    (row) => !sidecars.includes(lower(row.schemaId)),
-  )
-  const covered =
-    asOf ??
-    Math.max(version.timeCreated, ...allProperties.flatMap((p) => [p.timeCreated, p.revoked ? p.revocationTime : 0]))
-  const properties = pickLatestPropertyAttestationsByRefAndSchema(
-    allProperties
-      .filter((row) => row.timeCreated <= covered)
-      .map((row) => ({
-        id: row.id,
-        time: row.time,
-        schemaId: lower(row.schemaId),
-        refUID: lower(row.refUID),
-        timeCreated: row.timeCreated,
-        revoked: revokedBy(row, covered),
-        row,
-      })),
-    { ifAllRevoked: 'newestRevoked' },
-  ).map(({ row, revoked }) => ({ ...row, revoked }))
+  const allProperties = await readProperties(endpoint, version, io)
+  const covered = asOf ?? coveredTime(version, allProperties)
+  const properties = currentProperties(allProperties, covered)
   return { seed, versions, version, asOf: covered, properties, allProperties }
 }

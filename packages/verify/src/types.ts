@@ -16,6 +16,10 @@ export type SeedVerification = {
   seedUid: string
   versionUid: string
   chainId: number
+  /**
+   * Unix seconds: the `asOf` given, else the last attestation or revocation on the Version; 0 when
+   * it wasn't given and the Version couldn't be read.
+   */
   asOf: number
   attester?: string
   attestations: VerifyCheck
@@ -37,7 +41,15 @@ export type VerifyOptions = {
 }
 
 export type VerifySeedOptions = VerifyOptions & {
+  /** Unix seconds: when the record was read. Without it the record is checked against the latest state. */
   asOf?: number
+  /** By record key: the body shown for a stored field, before sanitizing. It replaces the record's value. */
   bodies?: Readonly<Record<string, string | Uint8Array>>
+  /** The models registered with query, so List relations are matched under the same keys. */
   models?: QueryModels
+  /**
+   * The base URLs the app re-hosted Arweave links in Html onto (origin and optional path prefix),
+   * besides `gateways`. A link moved to any other host counts as a change.
+   */
+  linkBases?: readonly string[]
 }

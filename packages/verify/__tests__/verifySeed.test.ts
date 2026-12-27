@@ -1,0 +1,622 @@
+import { describe, expect, it } from 'vitest'
+
+import type { IndexerRow } from '../src/eas/indexer.js'
+import { verifySeed, type SeedRecordLike } from '../src/verifySeed.js'
+import type { SeedVerification, VerifySeedOptions } from '../src/types.js'
+import { dataItem, utf8 } from './fixtures/dataItem.js'
+import {
+  AUTHOR,
+  ENDPOINT,
+  type EasRowFields,
+  fakeEas,
+  OTHER,
+  propertyRow,
+  seedRow,
+  versionRow,
+  ZERO_UID,
+} from './fixtures/eas.js'
+
+const GATEWAY = 'https://gateway.example.test'
+const SECOND = 'https://second.example.test'
+const APP = 'https://app.example.test/arweave'
+const RPC = 'http://localhost:8545'
+
+type Item = ReturnType<typeof dataItem>
+
+/** What one gateway holds: nothing for an id it lacks, and `serve` overrides the bytes of one. */
+type Gateway = { items: Item[]; serve?: Uint8Array; down?: boolean }
+
+const storageSeed = (model: string, tx: string, fields: EasRowFields = {}) => {
+  const seed = seedRow({ definition: `bytes32 ${model}`, time: 100, ...fields })
+  const version = versionRow(seed, { time: 110, attester: fields.attester })
+  const property = propertyRow(version, {
+    definition: 'string storage_transaction_id',
+    values: [tx],
+    time: 120,
+    attester: fields.attester,
+  })
+  return { seed, version, property, rows: [seed, version, property] }
+}
+
+const IMAGE_LINK = `https://arweave.net/raw/${'i'.repeat(43)}`
+const BODY = `<p>A post</p><img src="${IMAGE_LINK}">`
+const post = dataItem(utf8(BODY))
+const html = storageSeed('html', post.txId)
+
+const seed = seedRow({ time: 100 })
+const version = versionRow(seed, { time: 110 })
+const title = propertyRow(version, { time: 120, values: ['Hello'] })
+const body = propertyRow(version, { definition: 'bytes32 html', values: [html.seed.id], time: 120 })
+const ROWS = [seed, version, title, body, ...html.rows]
+
+const record = (data: Record<string, unknown> = {}, rows: Partial<SeedRecordLike> = {}): SeedRecordLike => ({
+  seedUid: seed.id,
+  versionUid: version.id,
+  schemaName: 'post',
+  data: {
+    seedUid: seed.id,
+    SeedUid: seed.id,
+    versionUid: version.id,
+    attester: AUTHOR,
+    Attester: AUTHOR,
+    timeCreated: 100,
+    title: 'Hello',
+    html: BODY,
+    ...data,
+  },
+  ...rows,
+})
+
+/** The ABI encoding `getAttestation` returns for `row`, or a zeroed struct. */
+function encodeAttestation(row: IndexerRow | undefined, changes: Partial<IndexerRow> = {}): string {
+  const word = (hex: string) => hex.replace(/^0x/, '').toLowerCase().padStart(64, '0')
+  const number = (n: number) => word(n.toString(16))
+  const value = row ? { ...row, ...changes } : undefined
+  const data = value?.data.slice(2) ?? ''
+  const head = value
+    ? [
+        word(value.id),
+        word(value.schemaId),
+        number(value.time),
+        number(value.expirationTime),
+        number(value.revocationTime),
+        word(value.refUID),
+        word(value.recipient),
+        word(value.attester),
+        number(value.revocable ? 1 : 0),
+      ]
+    : Array.from({ length: 9 }, () => number(0))
+  const padded = data.padEnd(Math.ceil(data.length / 64) * 64, '0')
+  return `0x${number(32)}${head.join('')}${number(320)}${number(data.length / 2)}${padded}`
+}
+
+type World = {
+  rows?: IndexerRow[]
+  items?: Item[]
+  gateways?: Record<string, Gateway>
+  easDown?: (operation: { operationName: string; variables: any }) => boolean
+  rpc?: {
+    chainId?: number
+    down?: boolean
+    missing?: string[]
+    changes?: Record<string, Partial<IndexerRow>>
+  }
+}
+
+function world({ rows = ROWS, items = [post], gateways, easDown, rpc }: World = {}) {
+  const eas = fakeEas(rows)
+  const held = gateways ?? { [GATEWAY]: { items } }
+  const calls: string[] = []
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input)
+    calls.push(url)
+    if (url === ENDPOINT) {
+      if (easDown?.(JSON.parse(String(init?.body)))) return new Response('no', { status: 503 })
+      return eas.fetch(input, init)
+    }
+    if (url === RPC) {
+      if (rpc?.down) throw new TypeError('fetch failed')
+      const request = JSON.parse(String(init?.body))
+      if (request.method === 'eth_chainId') {
+        return Response.json({ result: `0x${(rpc?.chainId ?? 11155420).toString(16)}` })
+      }
+      const uid = `0x${request.params[0].data.slice(10)}`
+      const row = rpc?.missing?.includes(uid) ? undefined : rows.find((r) => r.id === uid)
+      return Response.json({ result: encodeAttestation(row, rpc?.changes?.[uid]) })
+    }
+    const [origin, gateway] = Object.entries(held).find(([base]) => url.startsWith(`${base}/`)) ?? []
+    if (!origin || !gateway || gateway.down) throw new TypeError('fetch failed')
+    const path = url.slice(origin.length)
+    if (path === '/graphql') {
+      const { id } = JSON.parse(String(init?.body)).variables
+      const found = gateway.items.find((item) => item.txId === id)
+      const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString('base64url')
+      const transaction = found && {
+        id,
+        signature: b64(found.header.signature),
+        owner: { key: b64(found.header.owner) },
+        recipient: '',
+        anchor: b64(found.header.anchor),
+        tags: found.header.tags,
+      }
+      return Response.json({ data: { transaction: transaction ?? null } })
+    }
+    const found = gateway.items.find((item) => path === `/raw/${item.txId}`)
+    return found ? new Response((gateway.serve ?? found.body) as BodyInit) : new Response('no', { status: 404 })
+  }) as typeof globalThis.fetch
+  return { fetch, calls }
+}
+
+const run = (
+  subject: SeedRecordLike = record(),
+  setup: World = {},
+  options: VerifySeedOptions = { asOf: 1000 },
+) => verifySeed(subject, { easEndpoint: ENDPOINT, gateways: [GATEWAY], fetch: world(setup).fetch, ...options })
+
+const statuses = ({ attestations, values, storage, currency, revocation }: SeedVerification) => ({
+  attestations: attestations.status,
+  values: values.status,
+  storage: storage.status,
+  currency: currency.status,
+  revocation: revocation.status,
+})
+const PASSED = {
+  attestations: 'passed',
+  values: 'passed',
+  storage: 'passed',
+  currency: 'passed',
+  revocation: 'passed',
+}
+const item = (result: SeedVerification, check: 'values' | 'storage' | 'attestations' | 'revocation', key: string) =>
+  result[check].items?.find((i) => i.key === key)
+
+describe('verifySeed', () => {
+  it('passes every check for a matching record', async () => {
+    const result = await run()
+    expect(statuses(result)).toEqual(PASSED)
+    expect(result).toMatchObject({ seedUid: seed.id, versionUid: version.id, attester: AUTHOR, asOf: 1000 })
+    expect(result.attestations.detail).toContain(`attested by ${AUTHOR}`)
+    expect(item(result, 'values', 'title')).toEqual({ key: 'title', status: 'passed', uid: title.id })
+    expect(item(result, 'storage', 'html')).toMatchObject({ status: 'passed', uid: html.property.id })
+    expect(result.related).toEqual({})
+  })
+
+  it('fails values for a changed title', async () => {
+    const result = await run(record({ title: 'Changed' }))
+    expect(statuses(result)).toEqual({ ...PASSED, values: 'failed' })
+    expect(item(result, 'values', 'title')).toMatchObject({ status: 'failed', uid: title.id })
+  })
+
+  it.each(['attester', 'Attester', 'seedUid', 'versionUid'])('fails values when %s names another', async (key) => {
+    const result = await run(record({ [key]: key.toLowerCase() === 'attester' ? OTHER : ZERO_UID }))
+    expect(item(result, 'values', key)).toMatchObject({ status: 'failed' })
+  })
+
+  it('reports a computed key and an attested key the record leaves out, without failing', async () => {
+    const subject = record({ readingTime: '2 min' })
+    const { title: _, ...data } = subject.data
+    const result = await run({ ...subject, data })
+    expect(statuses(result)).toEqual(PASSED)
+    expect(item(result, 'values', 'readingTime')).toEqual({ key: 'readingTime', status: 'unattested' })
+    expect(item(result, 'values', 'title')).toMatchObject({ status: 'omitted', uid: title.id })
+  })
+
+  it('does not run values when nothing in the record can be compared', async () => {
+    const result = await run({ ...record(), data: { computed: 'x' } })
+    expect(result.values.status).toBe('not_checked')
+  })
+
+  const patch = propertyRow(version, { time: 500, values: ['Patched'] })
+
+  it('passes an earlier value without asOf, as outdated', async () => {
+    const result = await run(record(), { rows: [...ROWS, patch] }, {})
+    expect(statuses(result)).toEqual({ ...PASSED, currency: 'failed' })
+    expect(result.currency.changed).toEqual(['title'])
+    expect(item(result, 'values', 'title')).toMatchObject({ status: 'passed', uid: title.id })
+  })
+
+  it('fails an earlier value at an asOf after it was replaced', async () => {
+    const result = await run(record(), { rows: [...ROWS, patch] })
+    expect(result.values.status).toBe('failed')
+  })
+
+  it('is outdated by a patch after asOf', async () => {
+    const result = await run(record(), { rows: [...ROWS, patch] }, { asOf: 200 })
+    expect(statuses(result)).toEqual({ ...PASSED, currency: 'failed' })
+    expect(result.currency.changed).toEqual(['title'])
+  })
+
+  it('is outdated by a newer Version', async () => {
+    const newer = versionRow(seed, { time: 600 })
+    const theirs = [newer, propertyRow(newer, { time: 610, values: ['Hello'] })]
+    const result = await run(record(), { rows: [...ROWS, ...theirs] })
+    expect(statuses(result)).toEqual({ ...PASSED, currency: 'failed' })
+    expect(result.currency.latestVersionUid).toBe(newer.id)
+    // The newer Version has the same title and no body.
+    expect(result.currency.changed).toEqual(['html'])
+  })
+
+  it('fails revocation for a revoked shown value', async () => {
+    const revoked = propertyRow(version, { time: 120, values: ['Hello'], revocationTime: 2000 })
+    const result = await run(record(), { rows: [seed, version, revoked, body, ...html.rows] })
+    expect(result.values.status).toBe('passed')
+    expect(result.revocation.status).toBe('failed')
+    expect(item(result, 'revocation', 'title')).toMatchObject({ status: 'failed', uid: revoked.id })
+  })
+
+  it('ignores a property and a Version from another attester', async () => {
+    const theirs = versionRow(seed, { time: 700, attester: OTHER })
+    const forged = propertyRow(version, { time: 700, values: ['Theirs'], attester: OTHER })
+    expect(statuses(await run(record(), { rows: [...ROWS, theirs, forged] }, {}))).toEqual(PASSED)
+    expect((await run(record({ title: 'Theirs' }), { rows: [...ROWS, forged] })).values.status).toBe('failed')
+  })
+
+  it("fails attestations for a record naming another attester's Version", async () => {
+    const theirs = versionRow(seed, { time: 700, attester: OTHER })
+    const result = await run(record({}, { versionUid: theirs.id }), { rows: [...ROWS, theirs] })
+    expect(result.attestations).toMatchObject({ status: 'failed' })
+    expect(result.attestations.detail).toContain(OTHER)
+    expect(result.values.status).toBe('not_checked')
+  })
+
+  it('fails attestations for a row whose uid does not recompute, and does not rely on it', async () => {
+    const forged = { ...title, data: propertyRow(version, { values: ['Forged'] }).data }
+    const result = await run(record({ title: 'Forged' }), { rows: [seed, version, forged, body, ...html.rows] })
+    expect(result.attestations.status).toBe('failed')
+    expect(item(result, 'values', 'title')).toMatchObject({ status: 'not_checked' })
+  })
+
+  it('does not fail a seed or Version the indexer does not have', async () => {
+    for (const rows of [[], [seed]]) {
+      const result = await run(record(), { rows })
+      expect(new Set(Object.values(statuses(result)))).toEqual(new Set(['not_checked']))
+    }
+  })
+
+  describe('services down', () => {
+    it('checks nothing and fails nothing with the indexer down', async () => {
+      const result = await run(record(), { easDown: () => true })
+      expect(new Set(Object.values(statuses(result)))).toEqual(new Set(['not_checked']))
+    })
+
+    it('fails nothing when any one indexer request fails', async () => {
+      for (let failing = 0; failing < 8; failing++) {
+        let n = 0
+        const result = await run(record(), { easDown: () => n++ === failing }, {})
+        expect(Object.values(statuses(result))).not.toContain('failed')
+      }
+    })
+
+    it('leaves storage not_checked with the gateway down', async () => {
+      const result = await run(record(), { gateways: { [GATEWAY]: { items: [], down: true } } })
+      expect(statuses(result)).toEqual({ ...PASSED, storage: 'not_checked', values: 'not_checked' })
+      expect(item(result, 'values', 'title')?.status).toBe('passed')
+      expect(result.storage.detail).toContain(GATEWAY)
+    })
+
+    it('needs no network for a chain without an indexer', async () => {
+      const { fetch, calls } = world()
+      const result = await verifySeed(record(), { chainId: 424242, fetch })
+      expect(new Set(Object.values(statuses(result)))).toEqual(new Set(['not_checked']))
+      expect(calls).toEqual([])
+    })
+  })
+
+  describe('stored content', () => {
+    it('fails values, not storage, for a changed Html body', async () => {
+      const result = await run(record({ html: `${BODY}<script></script>` }))
+      expect(statuses(result)).toEqual({ ...PASSED, values: 'failed' })
+      expect(item(result, 'values', 'html')?.status).toBe('failed')
+      expect(item(result, 'storage', 'html')?.status).toBe('passed')
+    })
+
+    const rehosted = BODY.replace('https://arweave.net', APP)
+
+    it('passes a body with links re-hosted onto a link base, and only then', async () => {
+      const passed = await run(record({ html: rehosted }), {}, { asOf: 1000, linkBases: [APP] })
+      expect(statuses(passed)).toEqual(PASSED)
+      expect((await run(record({ html: rehosted }))).values.status).toBe('failed')
+    })
+
+    it('takes the body from options.bodies over the record', async () => {
+      const subject = record({ html: '<p>sanitized</p>' })
+      const result = await run(subject, {}, { asOf: 1000, bodies: { html: utf8(BODY) } })
+      expect(statuses(result)).toEqual(PASSED)
+      const wrong = await run(record(), {}, { asOf: 1000, bodies: { html: 'other' } })
+      expect(wrong.values.status).toBe('failed')
+    })
+
+    it('compares a URL by its transaction id', async () => {
+      expect(statuses(await run(record({ html: `${GATEWAY}/raw/${post.txId}` })))).toEqual(PASSED)
+      const other = await run(record({ html: `${GATEWAY}/raw/${'x'.repeat(43)}` }))
+      expect(other.values.status).toBe('failed')
+    })
+
+    it('compares a relation uid, and still checks the stored content', async () => {
+      const result = await run(record({ html: html.seed.id }))
+      expect(statuses(result)).toEqual(PASSED)
+      expect(item(result, 'storage', 'html')?.status).toBe('passed')
+      expect((await run(record({ html: seed.id }))).values.status).toBe('failed')
+    })
+
+    const flipped = utf8(BODY.replace('A post', 'A lost'))
+
+    it('takes a body that matches its id, whatever bytes the gateway serves', async () => {
+      const result = await run(record(), { gateways: { [GATEWAY]: { items: [post], serve: flipped } } })
+      expect(statuses(result)).toEqual(PASSED)
+    })
+
+    const lying = { gateways: { [GATEWAY]: { items: [post], serve: flipped } } }
+
+    it('leaves a body not_checked when no gateway serves the right bytes', async () => {
+      const result = await run(record({ html: '<p>edited</p>' }), lying)
+      expect(statuses(result)).toEqual({ ...PASSED, values: 'not_checked', storage: 'not_checked' })
+      expect(result.storage.detail).toContain("don't match the transaction id")
+    })
+
+    it('asks the next gateway after one serving other bytes', async () => {
+      const subject = record({ html: `${GATEWAY}/raw/${post.txId}` })
+      const gateways = { [GATEWAY]: { items: [post], serve: flipped }, [SECOND]: { items: [post] } }
+      const result = await run(subject, { gateways }, { asOf: 1000, gateways: [GATEWAY, SECOND] })
+      expect(item(result, 'storage', 'html')?.status).toBe('passed')
+    })
+
+    it('names the gateways that have not indexed the item', async () => {
+      const result = await run(record(), { items: [] })
+      expect(result.storage).toMatchObject({ status: 'not_checked' })
+      expect(result.storage.detail).toContain(`not indexed by ${GATEWAY}`)
+    })
+
+    const withTx = (tx: ReturnType<typeof storageSeed>) => ({
+      rows: [seed, version, title, propertyRow(version, { definition: 'bytes32 html', values: [tx.seed.id], time: 120 }), ...tx.rows],
+    })
+
+    const legacy = (value: string) => {
+      const stored = storageSeed('html', post.txId)
+      const property = propertyRow(stored.version, {
+        definition: 'bytes32 storage_transaction_id',
+        values: [value],
+        time: 120,
+      })
+      return { ...stored, property, rows: [stored.seed, stored.version, property] }
+    }
+
+    it('reads a transaction id from the legacy bytes32 schema', async () => {
+      const word = `0x${Buffer.from(post.txId, 'base64url').toString('hex')}`
+      expect(statuses(await run(record(), withTx(legacy(word))))).toEqual(PASSED)
+    })
+
+    it('does not fail the legacy 0x…20 value', async () => {
+      const bad = `0x${'20'.padStart(64, '0')}`
+      for (const html of [BODY, `${GATEWAY}/raw/${bad}`]) {
+        const result = await run(record({ html }), withTx(legacy(bad)))
+        expect(item(result, 'storage', 'html')).toMatchObject({
+          status: 'not_checked',
+          detail: 'no recoverable transaction id',
+        })
+        expect(Object.values(statuses(result))).not.toContain('failed')
+      }
+    })
+
+    it("does not check content behind another attester's storage seed", async () => {
+      const theirs = storageSeed('html', post.txId, { attester: OTHER })
+      const result = await run(record(), withTx(theirs))
+      expect(statuses(result)).toEqual({ ...PASSED, values: 'not_checked', storage: 'not_checked' })
+    })
+
+    it('is outdated by a new transaction id on the storage seed', async () => {
+      const edited = dataItem(utf8('<p>Edited</p>'))
+      const patch = propertyRow(html.version, {
+        definition: 'string storage_transaction_id',
+        values: [edited.txId],
+        time: 500,
+      })
+      const setup = { rows: [...ROWS, patch], items: [post, edited] }
+      for (const asOf of [200, undefined]) {
+        const result = await run(record(), setup, { asOf })
+        expect(statuses(result)).toEqual({ ...PASSED, currency: 'failed' })
+        expect(result.currency.changed).toEqual(['html'])
+      }
+    })
+
+    it('does not let an earlier envelope vouch for a changed body', async () => {
+      const envelope = dataItem(utf8('seed-private/v1\n…'), {
+        tags: [{ name: 'Seed-Encryption', value: 'seed-private/v1' }],
+      })
+      const old = propertyRow(html.version, {
+        definition: 'string storage_transaction_id',
+        values: [envelope.txId],
+        time: 115,
+      })
+      const setup = { rows: [...ROWS, old], items: [post, envelope] }
+      const result = await run(record({ html: '<p>edited</p>' }), setup, {})
+      expect(result.values.status).toBe('failed')
+    })
+
+    it('does not rely on a storage seed row that does not recompute', async () => {
+      const forged = { ...html.seed, time: 101 }
+      const result = await run(record(), { rows: [seed, version, title, body, forged, html.version, html.property] })
+      expect(result.attestations.status).toBe('failed')
+      expect(item(result, 'storage', 'html')?.status).toBe('not_checked')
+    })
+
+    it('checks only the envelope of an encrypted body', async () => {
+      const envelope = dataItem(utf8('seed-private/v1\n…'), {
+        tags: [{ name: 'Seed-Encryption', value: 'seed-private/v1' }],
+      })
+      const stored = storageSeed('html', envelope.txId)
+      const setup = { ...withTx(stored), items: [envelope] }
+      const decrypted = await run(record(), setup)
+      expect(statuses(decrypted)).toEqual(PASSED)
+      expect(item(decrypted, 'values', 'html')).toMatchObject({
+        status: 'not_checked',
+        detail: 'encrypted; the stored envelope was checked',
+      })
+      const passedEnvelope = await run(record(), setup, { asOf: 1000, bodies: { html: envelope.body } })
+      expect(item(passedEnvelope, 'values', 'html')?.status).toBe('passed')
+    })
+  })
+
+  describe('values as a record holds them', () => {
+    const wallet = propertyRow(version, { definition: 'address wallet', values: [AUTHOR], time: 120 })
+    const HASH = `0x${'ab'.repeat(32)}`
+    const digest = propertyRow(version, { definition: 'bytes32 digest', values: [HASH], time: 120 })
+    const tags = propertyRow(version, { definition: 'bytes32[] topic_tag_ids', values: [[HASH]], time: 120 })
+    const flag = propertyRow(version, { definition: 'bool pinned', values: [true], time: 120 })
+    const counts = propertyRow(version, { definition: 'uint256[] counts', values: [[1n, 2n]], time: 120 })
+    const rows = [...ROWS, wallet, digest, tags, flag, counts]
+    const upper = `0x${'AB'.repeat(32)}`
+
+    it('ignores the case of address, bytes32 and bytes32[] values', async () => {
+      const data = { wallet: AUTHOR.toLowerCase(), digest: upper, topics: [upper], pinned: 'true', counts: '["1","2"]' }
+      const result = await run(record(data), { rows })
+      expect(statuses(result)).toEqual(PASSED)
+      for (const key of Object.keys(data)) expect(item(result, 'values', key)?.status).toBe('passed')
+    })
+
+    it('fails a list that has another length or order, or a value of another type', async () => {
+      for (const data of [{ topics: [HASH, HASH] }, { topics: HASH }, { pinned: true }, { counts: '["2","1"]' }]) {
+        expect((await run(record(data), { rows })).values.status).toBe('failed')
+      }
+    })
+
+    const two = [
+      propertyRow(version, { definition: 'bytes32[] author_identity_ids', values: [[HASH]], time: 120 }),
+      propertyRow(version, { definition: 'bytes32[] author_bio_identity_ids', values: [[upper.replace('A', 'C')]], time: 120 }),
+    ]
+
+    it('does not guess between two lists sharing a key', async () => {
+      const result = await run(record({ authors: [HASH] }), { rows: [...ROWS, ...two] })
+      expect(item(result, 'values', 'authors')).toMatchObject({
+        status: 'not_checked',
+        detail: 'ambiguous list key; pass models',
+      })
+      expect(result.values.status).toBe('not_checked')
+    })
+
+    it('matches a list under the key the models give it', async () => {
+      const models = {
+        Post: {
+          properties: {
+            authors: { type: 'List', ref: 'Identity' },
+            authorBios: { type: 'List', ref: 'Identity' },
+          },
+        },
+      }
+      const result = await run(record({ authors: [HASH] }), { rows: [...ROWS, ...two] }, { asOf: 1000, models })
+      expect(item(result, 'values', 'authors')?.status).toBe('passed')
+    })
+  })
+
+  describe('related seeds', () => {
+    const author = seedRow({ definition: 'bytes32 identity', time: 100, attester: OTHER })
+    const authorVersion = versionRow(author, { time: 110, attester: OTHER })
+    const name = propertyRow(authorVersion, { definition: 'string name', values: ['Ada'], time: 120, attester: OTHER })
+    const link = propertyRow(version, { definition: 'bytes32 author_id', values: [author.id], time: 120 })
+    const rows = [...ROWS, link, author, authorVersion, name]
+    const nested = (data: Record<string, unknown> = {}) => ({
+      seedUid: author.id,
+      attester: OTHER,
+      timeCreated: 100,
+      name: 'Ada',
+      ...data,
+    })
+
+    it('verifies a nested object with its own attester', async () => {
+      const result = await run(record({ author: nested() }), { rows })
+      expect(statuses(result)).toEqual(PASSED)
+      expect(statuses(result.related.author!)).toEqual(PASSED)
+      expect(result.related.author).toMatchObject({ attester: OTHER, versionUid: authorVersion.id })
+    })
+
+    it('reports a changed nested value on the nested result', async () => {
+      const result = await run(record({ author: nested({ name: 'Eve' }) }), { rows })
+      expect(result.related.author!.values.status).toBe('failed')
+    })
+
+    it('fails a nested object that is another seed', async () => {
+      const result = await run(record({ author: nested({ seedUid: seed.id }) }), { rows })
+      expect(result.values.status).toBe('failed')
+    })
+
+    it('without asOf, passes a value from an earlier Version of a related seed, as outdated', async () => {
+      const newer = versionRow(author, { time: 600, attester: OTHER })
+      const renamed = propertyRow(newer, { definition: 'string name', values: ['Ada L.'], time: 610, attester: OTHER })
+      const setup = { rows: [...rows, newer, renamed] }
+      const result = await run(record({ author: nested() }), setup, {})
+      expect(result.related.author!.values.status).toBe('passed')
+      expect(result.currency).toMatchObject({ status: 'failed', changed: ['author'] })
+      const forged = await run(record({ author: nested({ name: 'Eve' }) }), setup, {})
+      expect(forged.related.author!.values.status).toBe('failed')
+    })
+
+    it('compares only the uid when the record holds one', async () => {
+      const result = await run(record({ author: author.id }), { rows })
+      expect(statuses(result)).toEqual(PASSED)
+      expect(result.related).toEqual({})
+    })
+
+    it('is outdated by a newer Version of a related seed', async () => {
+      const newer = versionRow(author, { time: 600, attester: OTHER })
+      const result = await run(record({ author: nested() }), { rows: [...rows, newer] }, { asOf: 500 })
+      expect(result.related.author!.currency.latestVersionUid).toBe(newer.id)
+      expect(result.currency).toMatchObject({ status: 'failed', changed: ['author'] })
+    })
+
+    const image = dataItem(utf8('image bytes'), { tags: [{ name: 'Content-Type', value: 'image/png' }] })
+    const stored = storageSeed('image', image.txId)
+    const cover = propertyRow(version, { definition: 'bytes32 cover', values: [stored.seed.id], time: 120 })
+    const imageSetup = { rows: [...ROWS, cover, ...stored.rows], items: [post, image] }
+    const clone = (arweaveUrl: string) => ({
+      seedUid: stored.seed.id,
+      schemaName: 'image',
+      storage_transaction_id: image.txId,
+      storageTransactionId: image.txId,
+      arweaveUrl,
+    })
+
+    it('checks an expanded image, its content and its URL', async () => {
+      const result = await run(record({ cover: clone(`${GATEWAY}/raw/${image.txId}`) }), imageSetup)
+      expect(statuses(result)).toEqual(PASSED)
+      expect(statuses(result.related.cover!)).toEqual(PASSED)
+      expect(item(result, 'storage', 'cover')?.status).toBe('passed')
+      const swapped = await run(record({ cover: clone(`${GATEWAY}/raw/${post.txId}`) }), imageSetup)
+      expect(swapped.related.cover!.values.status).toBe('failed')
+    })
+  })
+
+  describe('with an rpcUrl', () => {
+    const options = { asOf: 1000, rpcUrl: RPC }
+
+    it('confirms on chain', async () => {
+      const result = await run(record(), {}, options)
+      expect(statuses(result)).toEqual(PASSED)
+      expect(result.revocation.detail).toContain('confirmed on chain')
+    })
+
+    it('fails revocation for a uid the chain has revoked', async () => {
+      const result = await run(record(), { rpc: { changes: { [title.id]: { revocationTime: 900 } } } }, options)
+      expect(statuses(result)).toEqual({ ...PASSED, revocation: 'failed' })
+    })
+
+    it('fails attestations for a uid the contract lacks or holds differently', async () => {
+      for (const rpc of [{ missing: [title.id] }, { changes: { [title.id]: { time: 999 } } }]) {
+        const result = await run(record(), { rpc }, options)
+        expect(statuses(result)).toEqual({ ...PASSED, attestations: 'failed' })
+        expect(item(result, 'attestations', 'title')?.status).toBe('failed')
+      }
+    })
+
+    it('says the indexer was trusted when the RPC is down', async () => {
+      const result = await run(record(), { rpc: { down: true } }, options)
+      expect(statuses(result)).toEqual({ ...PASSED, revocation: 'not_checked' })
+      expect(result.revocation.detail).toContain('indexer was trusted')
+    })
+
+    it('reads nothing on chain from an RPC for another chain', async () => {
+      const result = await run(record(), { rpc: { chainId: 1, missing: [title.id] } }, options)
+      expect(statuses(result)).toEqual({ ...PASSED, revocation: 'not_checked' })
+      expect(result.revocation.detail).toContain('rpcUrl serves chain 1')
+    })
+  })
+})
