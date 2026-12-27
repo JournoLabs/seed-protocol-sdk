@@ -36,6 +36,7 @@ All notable changes to this package are documented in this file.
 - `client.resetLocalData()` deletes `endpoints.files` when the config sets both endpoints and no `filesDir`, and init had not got far enough to record the folder. It deleted `.seed` and left the real one.
 - `client.onReady` registered after `client.stop()` waits for the next `init`. It ran at once, on a stopped client. A callback registered before an `init` that follows a stop now fires; it was attached to the stopped one.
 - `client.init` has one 120 s deadline. When it passes, `init` rejects naming the step it was in, and the client ends in `initFailed`, so the next `init` runs. The client could go on to finish an init that had already rejected, and a later `init` with another config then resolved without applying it.
+- `ensureImageLocal`, `normalizeArweaveTxIdForEnsure` and the Html body read no longer take the first 43 characters of an EAS uid, or of any longer run, as an Arweave transaction id. `ensureImageLocal` with only a uid answers `missing-id`; it tried to download that id.
 
 ## 0.8.5 (2026-12-11)
 

@@ -1,5 +1,6 @@
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import {
+  extractArweaveTxId,
   isEncryptedArweaveContent,
   readArweaveRawAcrossGateways,
   type ArweaveRawReadAttempt,
@@ -7,18 +8,6 @@ import {
 
 /** Published storage seeds use `0x` + 64 hex; `saveHtml` still writes `html/{localId}.html`. */
 const SEED_UID_HEX_RE = /^0x[a-fA-F0-9]{64}$/
-
-/** Arweave L1 transaction ids are 43 URL-safe base64 characters. */
-const ARWEAVE_TX_ID_IN_STRING_RE = /[a-z0-9_-]{43}/i
-
-function extractArweaveTransactionId(raw: string): string {
-  const t = raw.trim()
-  const embedded = t.match(ARWEAVE_TX_ID_IN_STRING_RE)
-  if (embedded && /^[a-z0-9_-]{43}$/i.test(embedded[0])) {
-    return embedded[0]
-  }
-  return t
-}
 
 /** Transaction ids already warned about, so re-renders of the same post don't repeat the line. */
 const warnedMissingBodies = new Set<string>()
@@ -75,7 +64,7 @@ async function readHtmlBodyFromChildStorageArweave(seedLocalId: string): Promise
     return isEncryptedArweaveContent(bytes) ? undefined : new TextDecoder('utf-8').decode(bytes)
   }
 
-  const id = extractArweaveTransactionId(txId)
+  const id = extractArweaveTxId(txId)
   if (!id) return undefined
 
   // A bulk or earlier download names the file after the transaction, not the seed.
