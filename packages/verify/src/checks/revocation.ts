@@ -7,16 +7,19 @@ export function revocationCheck(ledger: Ledger, onChain: OnChainResult | undefin
     .filter(([, entry]) => entry.shown.size > 0)
     .map(([uid, entry]) => {
       const item = { key: entry.key, uid: [...entry.shown.values()][0]!.id }
-      return entry.revoked || onChain?.revoked.has(uid) === true
-        ? { ...item, status: 'failed', detail: 'revoked' }
+      if (entry.revoked || onChain?.revoked.has(uid) === true) return { ...item, status: 'failed', detail: 'revoked' }
+      // The contract doesn't have it yet, so nothing on chain says it isn't revoked.
+      return onChain?.pending.has(uid)
+        ? { ...item, status: 'not_checked', detail: 'not on chain yet (the RPC node may lag)' }
         : { ...item, status: 'passed' }
     })
   // A revocation either source reports stands, whether or not the other could be read.
   const status = worstStatus([...items.map((item) => item.status), onChain?.unavailable ? 'not_checked' : 'passed'])
+  const missing = onChain?.unavailable ?? (onChain?.pending.size ? 'some are not on chain yet' : undefined)
   const trusted = !onChain
     ? 'the EAS indexer was trusted for this (no rpcUrl)'
-    : onChain.unavailable
-      ? `the EAS indexer was trusted for this: ${onChain.unavailable}`
+    : missing
+      ? `the EAS indexer was trusted for this: ${missing}`
       : 'confirmed on chain'
   const revoked = items.filter((item) => item.status === 'failed').map((item) => item.key)
   const found = revoked.length > 0 ? `revoked: ${revoked.join(', ')}` : 'no revocation found'

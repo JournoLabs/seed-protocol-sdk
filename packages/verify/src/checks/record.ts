@@ -4,6 +4,8 @@ import { ServiceError } from '../eas/indexer.js'
 import type { ItemStatus, VerifyItem } from '../types.js'
 import { type Ledger, lower, worstStatus } from './attestations.js'
 import {
+  type Candidate,
+  candidatesOn,
   checkContent,
   currentCandidate,
   type Link,
@@ -204,19 +206,34 @@ async function checkOwnContent(
     for (const { key } of contents) items.push({ key, status: 'not_checked', detail })
     return
   }
-  shown.push({ row: candidate.field.row, key: STORAGE_PROPERTY })
-  for (const content of contents.length > 0 ? contents : [undefined]) {
-    let link: Link
+  // Without `asOf`, a body may be the one an earlier id on the Version named.
+  const others =
+    env.reads.asOf === undefined
+      ? candidatesOn(view.version, view.all.map((field) => field.row)).filter((c) => c.field.row.id !== candidate.field.row.id)
+      : []
+  const check = async (of: Candidate, content: Content['content'] | undefined): Promise<Link> => {
     try {
-      link = await checkContent(env.seed, candidate, content?.content, env.ledger, env.reads, STORAGE_PROPERTY)
+      return await checkContent(env.seed, of, content, env.ledger, env.reads, STORAGE_PROPERTY)
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error
-      link = { value: 'not_checked', detail: error.message, rows: [], changed: false }
+      return { value: 'not_checked', detail: error.message, rows: [], changed: false }
     }
+  }
+  for (const content of contents.length > 0 ? contents : [undefined]) {
+    let used = candidate
+    let link = await check(used, content?.content)
+    for (const other of link.value === 'failed' ? others : []) {
+      const tried = await check(other, content?.content)
+      // An earlier envelope can't vouch for the text shown.
+      if (tried.value !== 'passed' && tried.value !== 'not_checked') continue
+      ;[used, link] = [other, { ...tried, changed: true }]
+      break
+    }
+    shown.push({ row: used.field.row, key: STORAGE_PROPERTY })
     if (link.storage) addStored(stored, link.storage)
-    links.push({ key: STORAGE_PROPERTY, link })
+    links.push({ key: content?.key ?? STORAGE_PROPERTY, link })
     if (!content) continue
-    const item: VerifyItem = { key: content.key, status: statusOf(link.value), uid: candidate.field.row.id }
+    const item: VerifyItem = { key: content.key, status: statusOf(link.value), uid: used.field.row.id }
     if (link.value !== 'passed') item.detail = link.detail
     items.push(item)
     relies.set(item, [env.seed.id, view.version.id])
@@ -361,7 +378,10 @@ export async function evaluateRecord(
     }
     if (tried.items.some((item) => item.status === 'failed')) continue
     const held = compared.map((key) => tried.items.find((item) => item.key === key))
-    if (held.every((item) => item?.status === 'passed') && held.length > 0) return tried
+    if (held.every((item) => item?.status === 'passed') && held.length > 0) {
+      tried.shown.push({ row: version, key: 'earlier Version' })
+      return tried
+    }
     if (held.every((item) => item && (item.status === 'passed' || (item.status === 'not_checked' && !tried.exempt.has(item))))) {
       unsure = 'a value couldn\'t be read'
     }

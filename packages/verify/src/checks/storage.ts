@@ -145,7 +145,7 @@ export const modelOf = (seed: IndexerRow): string => seed.schemaDefinition.repla
 export type Candidate = { field: Field; version: IndexerRow; txId: string }
 
 /** The attested transaction ids on a Version, newest first. */
-const candidatesOn = (version: IndexerRow, rows: readonly IndexerRow[]): Candidate[] =>
+export const candidatesOn = (version: IndexerRow, rows: readonly IndexerRow[]): Candidate[] =>
   fieldsOf(rows)
     .filter((field) => field.name === STORAGE_PROPERTY)
     .sort(newestFirst)
