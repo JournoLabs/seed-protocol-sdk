@@ -107,6 +107,9 @@ function sameBody(shown: string | Uint8Array, stored: Uint8Array, html: boolean,
   )
 }
 
+/** The detail of a body that is encrypted, so its shown text isn't compared. */
+export const ENCRYPTED_DETAIL = 'encrypted; the stored envelope was checked'
+
 /** `encrypted`: the envelope was checked and there is nothing to compare the shown text with. */
 export type LinkValue = CheckStatus | 'encrypted'
 
@@ -323,7 +326,7 @@ export async function checkContent(
   // A link isn't decrypted text.
   if (typeof content === 'string' && isBareLink(content)) return link('failed', `is a link that doesn't name ${txId}`)
   if (tags.some((tag) => tag.name === 'Seed-Encryption')) {
-    return link('encrypted', 'encrypted; the stored envelope was checked')
+    return link('encrypted', ENCRYPTED_DETAIL)
   }
   return link('failed', `differs from the content of ${txId}`)
 }

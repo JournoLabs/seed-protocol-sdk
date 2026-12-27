@@ -9,5 +9,18 @@ The package is not on npm yet. It exports:
 - `verifyReceipt(receipt, options)`: checks the claims a page embeds, described in
   [SPEC.md](SPEC.md).
 - `readReceipt(document | json)` and `parseReceipt(value)`: read receipts.
+- `seedVerificationState(result)`: the state to show for a result, with its reasons.
 
-Each returns a `SeedVerification`, one result per check, with no overall verdict.
+`verifySeed` and `verifyReceipt` return a `SeedVerification`, one result per check, with no overall
+verdict. `seedVerificationState` reads a result and its related seeds and returns the first of:
+
+| State | When |
+| --- | --- |
+| `altered` | `values`, `storage` or `attestations` failed |
+| `withdrawn` | `revocation` failed |
+| `outdated` | `currency` failed |
+| `unverifiable` | `values`, `storage` or `attestations` wasn't checked |
+| `verified` | none of the above |
+
+An encrypted body that wasn't compared doesn't make a result `unverifiable`; the reasons then
+include `encrypted content`.
