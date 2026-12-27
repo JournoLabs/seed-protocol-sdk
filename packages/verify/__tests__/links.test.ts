@@ -54,7 +54,7 @@ describe('normalizeArweaveLinks', () => {
     for (const baseUrls of [LOCAL, READER]) {
       const shown = rehostArweaveLinksInHtml(stored, { baseUrls })
       expect(shown).not.toBe(stored)
-      expect(normalizeArweaveLinks(shown, { bases: baseUrls })).toBe(normalizeArweaveLinks(stored))
+      expect(normalizeArweaveLinks(shown, { side: 'shown', bases: baseUrls })).toBe(normalizeArweaveLinks(stored))
     }
   })
 
@@ -65,7 +65,7 @@ describe('normalizeArweaveLinks', () => {
     const shown = rehostArweaveLinksInHtml(stored, { baseUrls: [PROXY] })
     expect(shown).not.toBe(stored)
     for (const base of [PROXY, `${PROXY}/`]) {
-      expect(normalizeArweaveLinks(shown, { bases: [base] })).toBe(normalizeArweaveLinks(stored))
+      expect(normalizeArweaveLinks(shown, { side: 'shown', bases: [base] })).toBe(normalizeArweaveLinks(stored))
     }
   })
 
@@ -79,14 +79,36 @@ describe('normalizeArweaveLinks', () => {
   ])('differs when the shown link is on %s', (_name, url) => {
     const stored = `<script src="https://arweave.net/raw/${TX}"></script>`
     const shown = `<script src="${url}"></script>`
-    expect(normalizeArweaveLinks(shown, { bases: LOCAL })).not.toBe(normalizeArweaveLinks(stored))
+    expect(normalizeArweaveLinks(shown, { side: 'shown', bases: LOCAL })).not.toBe(normalizeArweaveLinks(stored))
   })
 
   it('differs when the shown link is outside the path prefix of its base', () => {
     const stored = `<img src="https://arweave.net/raw/${TX}">`
     for (const url of [`https://app.example/raw/${TX}`, `https://app.example/api/seed-gateway-2/raw/${TX}`]) {
-      expect(normalizeArweaveLinks(`<img src="${url}">`, { bases: [PROXY] })).not.toBe(normalizeArweaveLinks(stored))
+      expect(normalizeArweaveLinks(`<img src="${url}">`, { side: 'shown', bases: [PROXY] })).not.toBe(normalizeArweaveLinks(stored))
     }
+  })
+
+  it('compares a bare link on one of the reader bases equal on both sides', () => {
+    const bases = ['https://reader.example', 'https://media.example/ar']
+    const stored = `<img src="https://media.example/ar/${TX}/i.png?v=1">`
+    const shown = rehostArweaveLinksInHtml(stored, { baseUrls: bases })
+    expect(shown).not.toBe(stored)
+    const normalized = normalizeArweaveLinks(stored, { side: 'stored', bases })
+    expect(normalized).toBe(`<img src="ar+bare://${TX}/i.png?v=1">`)
+    expect(normalizeArweaveLinks(shown, { side: 'shown', bases })).toBe(normalized)
+  })
+
+  it('tokenises a shown /raw/ link only when it is first under the base', () => {
+    const html = `<a href="https://app.example/raw/evil.html/raw/${TX}">x</a>`
+    expect(normalizeArweaveLinks(html, { side: 'shown', bases: ['https://app.example'] })).toBe(html)
+  })
+
+  it('takes unmatched end tags inside many open <svg> in linear time', () => {
+    const html = `${'<svg>'.repeat(40_000)}${'</a>'.repeat(40_000)}`
+    const started = performance.now()
+    expect(normalizeArweaveLinks(html)).toBe(html)
+    expect(performance.now() - started).toBeLessThan(500)
   })
 
   it('reads the same stored links as the re-host function with no base URLs', () => {

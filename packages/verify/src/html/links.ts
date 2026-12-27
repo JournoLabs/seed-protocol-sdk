@@ -2,8 +2,8 @@
  * Compare Html a reader shows with the stored body. Readers re-host Arweave links before showing
  * Html (ADR 0025, `rehostArweaveLinksInHtml` in `@seedprotocol/arweave`), so the two differ in link
  * hosts and in how the rewritten attributes are written. `normalizeArweaveLinks` removes both
- * differences: run it on the stored body with no options, and on the shown body with the base URLs
- * the reader re-hosts onto.
+ * differences: run it on the stored body as `side: 'stored'` and on the shown body as
+ * `side: 'shown'`, both with the base URLs the reader re-hosts onto.
  *
  * A scanner, not a parser. Where it can't tell that the parser would read an attribute, it leaves
  * the bytes as written, which can only make two bodies compare different.
@@ -13,6 +13,7 @@ const TX_ID = '[A-Za-z0-9_-]{43}'
 const AR_URL = new RegExp(`^ar://(${TX_ID})([/?#].*)?$`)
 const RAW_PATH = new RegExp(`/raw/(${TX_ID})(/.*)?$`)
 const BARE_PATH = new RegExp(`^/(${TX_ID})(/.*)?$`)
+const RAW_UNDER_BASE = new RegExp(`^/raw/(${TX_ID})(/.*)?$`)
 
 /** `KNOWN_ARWEAVE_GATEWAYS` in `@seedprotocol/arweave`; links.test.ts holds the two in step. */
 const GATEWAYS = ['arweave.net', 'zigza.xyz', 'ar.seedprotocol.io', 'permagate.io']
@@ -24,6 +25,9 @@ function isGatewayHostname(hostname: string): boolean {
 }
 
 type Base = { origin: string; path: string }
+
+/** Which body is being normalized, and the reader's base URLs. */
+type Links = { side: 'stored' | 'shown'; bases: readonly Base[] }
 
 /** Base URLs as origin and path prefix (no trailing slash); ones that don't parse are dropped. */
 function parseBases(bases: readonly string[]): Base[] {
@@ -41,25 +45,13 @@ function token(form: 'raw' | 'bare', match: RegExpExecArray, suffix: string): st
   return `ar+${form}://${match[1]}${match[2] ?? ''}${suffix}`
 }
 
-/**
- * The token for a link in the stored body: `/raw/<id>` on any host, `/<id>` on a gateway, as
- * `parseArweaveTransactionLink` reads them without base URLs.
- */
-function storedToken(url: URL): string | undefined {
-  const suffix = url.search + url.hash
-  const raw = RAW_PATH.exec(url.pathname)
-  if (raw) return token('raw', raw, suffix)
-  const bare = isGatewayHostname(url.hostname) ? BARE_PATH.exec(url.pathname) : null
-  return bare ? token('bare', bare, suffix) : undefined
-}
-
-/** The token for a link in the shown body: `/raw/<id>` or `/<id>` directly under one of `bases`. */
-function shownToken(url: URL, bases: readonly Base[]): string | undefined {
+/** The token for `/raw/<id>` or `/<id>` directly under one of `bases`. */
+function baseToken(url: URL, bases: readonly Base[]): string | undefined {
   const suffix = url.search + url.hash
   for (const base of bases) {
     if (url.origin !== base.origin || !url.pathname.startsWith(`${base.path}/`)) continue
     const path = url.pathname.slice(base.path.length)
-    const raw = path.startsWith('/raw/') ? RAW_PATH.exec(path) : null
+    const raw = RAW_UNDER_BASE.exec(path)
     if (raw) return token('raw', raw, suffix)
     const bare = BARE_PATH.exec(path)
     if (bare) return token('bare', bare, suffix)
@@ -67,8 +59,22 @@ function shownToken(url: URL, bases: readonly Base[]): string | undefined {
   return undefined
 }
 
+/**
+ * The token for a link in the stored body, in the order `parseArweaveTransactionLink` reads one:
+ * `/raw/<id>` on any host, `/<id>` under one of `bases`, `/<id>` on a gateway.
+ */
+function storedToken(url: URL, bases: readonly Base[]): string | undefined {
+  const suffix = url.search + url.hash
+  const raw = RAW_PATH.exec(url.pathname)
+  if (raw) return token('raw', raw, suffix)
+  const based = baseToken(url, bases)
+  if (based) return based
+  const bare = isGatewayHostname(url.hostname) ? BARE_PATH.exec(url.pathname) : null
+  return bare ? token('bare', bare, suffix) : undefined
+}
+
 /** `ar+raw://<id><rest>` or `ar+bare://<id><rest>`; undefined when `url` isn't a link to replace. */
-function linkToken(url: string, bases: readonly Base[] | undefined): string | undefined {
+function linkToken(url: string, links: Links): string | undefined {
   let raw = url.trim()
   const ar = AR_URL.exec(raw)
   // Re-hosting turns ar://<id> into <base>/raw/<id>, so read it as that URL: same rest encoding.
@@ -80,25 +86,25 @@ function linkToken(url: string, bases: readonly Base[] | undefined): string | un
   } catch {
     return undefined
   }
-  return ar || !bases ? storedToken(parsed) : shownToken(parsed, bases)
+  return ar || links.side === 'stored' ? storedToken(parsed, links.bases) : baseToken(parsed, links.bases)
 }
 
 /**
  * One URL's new value: its token when it is a link. A value that already starts with `ar+` is marked,
  * so Html that spells out a token doesn't compare equal to Html with the link.
  */
-function canonicalUrl(url: string, bases: readonly Base[] | undefined): string | undefined {
-  const link = linkToken(url, bases)
+function canonicalUrl(url: string, links: Links): string | undefined {
+  const link = linkToken(url, links)
   if (link !== undefined) return link
   const trimmed = url.trim()
   return trimmed.startsWith('ar+') ? `ar+literal:${trimmed}` : undefined
 }
 
-function canonicalSrcset(value: string, bases: readonly Base[] | undefined): string | undefined {
+function canonicalSrcset(value: string, links: Links): string | undefined {
   let changed = false
   const out = value.split(',').map((candidate) => {
     const match = /^(\s*)(\S+)(.*)$/s.exec(candidate)
-    const next = match ? canonicalUrl(match[2]!, bases) : undefined
+    const next = match ? canonicalUrl(match[2]!, links) : undefined
     if (!match || next === undefined) return candidate
     changed = true
     return `${match[1]}${next}${match[3]}`
@@ -166,10 +172,10 @@ function decodeAttributeValue(value: string): string | undefined {
 }
 
 /** The attribute rewritten as `rehostArweaveLinksInHtml` writes one, or undefined to keep it. */
-function canonicalAttribute(name: string, rawValue: string, bases: readonly Base[] | undefined): string | undefined {
+function canonicalAttribute(name: string, rawValue: string, links: Links): string | undefined {
   const value = decodeAttributeValue(rawValue)
   if (value === undefined) return undefined
-  const next = name === 'srcset' ? canonicalSrcset(value, bases) : canonicalUrl(value, bases)
+  const next = name === 'srcset' ? canonicalSrcset(value, links) : canonicalUrl(value, links)
   if (next === undefined) return undefined
   return `${name}="${next.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`
 }
@@ -247,19 +253,36 @@ const BREAKOUT_TAGS = new Set(
   ),
 )
 
-/** Open `<svg>`, `<math>` and Html-inside-them elements; `foreign` is how their content is read. */
-type Scope = { name: string; foreign: boolean }
+/**
+ * Open `<svg>`, `<math>` and Html-inside-them elements; `foreign` is how their content is read.
+ * `open` counts them by name, so an end tag that matches none costs no search.
+ */
+type Scopes = { stack: { name: string; foreign: boolean }[]; open: Map<string, number> }
 
-function updateScopes(scopes: Scope[], tag: Tag, isEndTag: boolean): void {
-  const inForeign = (): boolean => scopes.at(-1)?.foreign === true
+const inForeignContent = (scopes: Scopes): boolean => scopes.stack.at(-1)?.foreign === true
+
+function popScope(scopes: Scopes): string | undefined {
+  const name = scopes.stack.pop()?.name
+  if (name !== undefined) scopes.open.set(name, scopes.open.get(name)! - 1)
+  return name
+}
+
+function updateScopes(scopes: Scopes, tag: Tag, isEndTag: boolean): void {
   if (isEndTag) {
-    const open = scopes.findLastIndex((scope) => scope.name === tag.name)
-    if (open !== -1) scopes.length = open
-  } else if (inForeign() && BREAKOUT_TAGS.has(tag.name)) {
-    while (inForeign()) scopes.pop()
-  } else if (!tag.selfClosing) {
-    if (tag.name === 'svg' || tag.name === 'math') scopes.push({ name: tag.name, foreign: true })
-    else if (inForeign() && HTML_INSIDE_FOREIGN.has(tag.name)) scopes.push({ name: tag.name, foreign: false })
+    if (!scopes.open.get(tag.name)) return
+    while (popScope(scopes) !== tag.name);
+    return
+  }
+  const inForeign = inForeignContent(scopes)
+  if (inForeign && BREAKOUT_TAGS.has(tag.name)) {
+    while (inForeignContent(scopes)) popScope(scopes)
+    return
+  }
+  if (tag.selfClosing) return
+  const foreign = tag.name === 'svg' || tag.name === 'math'
+  if (foreign || (inForeign && HTML_INSIDE_FOREIGN.has(tag.name))) {
+    scopes.stack.push({ name: tag.name, foreign })
+    scopes.open.set(tag.name, (scopes.open.get(tag.name) ?? 0) + 1)
   }
 }
 
@@ -280,14 +303,17 @@ function hasNestedScript(text: string): boolean {
  * form, transaction id and rest, dropping scheme, host and path prefix. An attribute holding a link
  * is rewritten as `name="value"`; all other bytes are kept. The result is for comparing, not showing.
  *
- * Without `bases` (the stored body), a link is what `rehostArweaveLinksInHtml` reads without base
- * URLs: `ar://<id>` (the `raw` form), `/raw/<id>` on any host, `/<id>` on an Arweave gateway. With
- * `bases` (the shown body), only `ar://<id>` and `/raw/<id>` or `/<id>` directly under a base URL
- * (origin and optional path prefix), so a link moved to any other host stays as written.
+ * With `side: 'shown'`, a link is `ar://<id>` (the `raw` form), or `/raw/<id>` or `/<id>` directly
+ * under one of `bases` (origin and optional path prefix), so a link moved to any other host stays as
+ * written. With `side: 'stored'` (the default), it is also what `rehostArweaveLinksInHtml` reads
+ * whatever its base URLs: `/raw/<id>` on any host, `/<id>` on an Arweave gateway.
  */
-export function normalizeArweaveLinks(html: string, options?: { bases?: readonly string[] }): string {
-  const bases = options?.bases && parseBases(options.bases)
-  const scopes: Scope[] = []
+export function normalizeArweaveLinks(
+  html: string,
+  options: { side: 'stored' | 'shown'; bases?: readonly string[] } = { side: 'stored' },
+): string {
+  const links: Links = { side: options.side, bases: parseBases(options.bases ?? []) }
+  const scopes: Scopes = { stack: [], open: new Map() }
   let out = ''
   let copied = 0
   let i = 0
@@ -298,7 +324,7 @@ export function normalizeArweaveLinks(html: string, options?: { bases?: readonly
       continue
     }
     // CDATA only exists in `<svg>` and `<math>`; in Html it is a comment ending at the first `>`.
-    if (scopes.at(-1)?.foreign && html.startsWith('<![CDATA[', i)) {
+    if (inForeignContent(scopes) && html.startsWith('<![CDATA[', i)) {
       i = skipPast(html, /\]\]>/g, i + 9)
       continue
     }
@@ -313,12 +339,12 @@ export function normalizeArweaveLinks(html: string, options?: { bases?: readonly
     if (!tag) break
     i = tag.end
     // How this tag was read, before it opens a scope of its own.
-    const inForeign = scopes.at(-1)?.foreign === true
+    const inForeign = inForeignContent(scopes)
     updateScopes(scopes, tag, isEndTag)
     if (isEndTag) continue
     for (const attr of tag.attributes) {
       if (!URL_ATTRIBUTES.has(attr.name)) continue
-      const next = canonicalAttribute(attr.name, attr.value, bases)
+      const next = canonicalAttribute(attr.name, attr.value, links)
       if (next === undefined) continue
       out += html.slice(copied, attr.start) + next
       copied = attr.end
