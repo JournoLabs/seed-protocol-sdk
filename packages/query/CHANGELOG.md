@@ -10,6 +10,7 @@ All notable changes to this package are documented in this file.
 - Clearing the query cache deletes only its own files, in `items/` and `collections/`. It also deleted every other `.json` file at the top of the cache folder, such as feed's.
 - `queryBySchemaForMonth` returns every Seed of the month from EAS. It stopped at the newest 1,000 without saying so, and feed archives, which use it, left out the rest.
 - `getSeed` with `include: 'changelog'` returns null for a Seed whose Versions are all revoked, as `getSeeds` leaves it out. It returned a record with an empty `versionUid`, and with the cache on `getSeeds` returned that record too if `getSeed` had read the Seed first.
+- `assembleSeedChangelog` gives the same answer for a Seed uid in upper case. It returned an empty changelog.
 
 ## 0.8.5 (2026-12-11)
 
