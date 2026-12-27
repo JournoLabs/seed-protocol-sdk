@@ -50,6 +50,17 @@ Every field is required; an empty array stands for none. Readers ignore other fi
 `storage_transaction_id` attestation on the storage seed's Version, and `storageSeedUid` is that
 storage seed, which is the Seed itself when the Seed is an Html, Image or File.
 
+## Writing a receipt
+
+`seedReceiptJson` and `seedReceiptScript` in `@seedprotocol/eas/lite` write the format this way.
+
+A writer lowercases every uid and `sha256` and writes the fields in the order under Shape. A reader
+accepts any order and ignores other fields.
+
+JSON that goes inside a `<script>` element holds no `<`, `>`, `&`, U+2028 or U+2029. A writer
+writes them as `\u003c`, `\u003e`, `\u0026`, `\u2028` and `\u2029`, which occur only inside
+strings and parse back to the same characters. A `key` therefore cannot end the script element.
+
 ## Attestations
 
 A verifier reads attestations from an EAS indexer. It trusts no field it can recompute.
