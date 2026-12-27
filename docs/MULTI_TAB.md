@@ -13,8 +13,9 @@ waiting tab takes over. With `'off'`, without Web Locks, and in Node, every tab 
 ## What runs where
 
 The leader tab runs automatic EAS sync (on init, address changes and event-bus requests), the bulk
-downloads and image resizing that follow it, and the Arweave L1 finalize worker. A non-leader tab that skips a sync request runs it once if it becomes leader, and
-forwards address changes to the leader. `client.syncFromEas()` runs in the tab that calls it.
+downloads and image resizing that follow it, and the Arweave L1 finalize worker, which stops with
+`client.stop()` and starts again with the next `client.init`. A non-leader tab that skips a sync
+request runs it once if it becomes leader, and forwards address changes to the leader. `client.syncFromEas()` runs in the tab that calls it.
 
 A publish runs in the tab that started it, which holds `seed:publish:<seedLocalId>`. When a tab
 restores in-progress publishes, it skips any whose lock another tab holds, and
