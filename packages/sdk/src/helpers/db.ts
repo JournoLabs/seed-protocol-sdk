@@ -117,7 +117,7 @@ export async function getItemStoragePropertiesForModel(
  */
 async function movePendingWritesToNewNames(
   db: AppDb,
-  model: NewModelRecord,
+  modelId: number,
   before: MetadataProperty[],
   after: MetadataProperty[],
 ): Promise<void> {
@@ -132,6 +132,8 @@ async function movePendingWritesToNewNames(
   }
   const moves = [...newNames].filter(([from, to]) => from !== to)
   if (moves.length === 0) return
+  const [model] = await db.select().from(modelsTable).where(eq(modelsTable.id, modelId)).limit(1)
+  if (!model) return
 
   // The model's items: by model_file_id, and items with none by type when only this model has the name
   const owners: SQL[] = model.schemaFileId ? [eq(seeds.modelFileId, model.schemaFileId)] : []
@@ -153,6 +155,20 @@ async function movePendingWritesToNewNames(
         inArray(pendingWrites.seedLocalId, db.select({ localId: seeds.localId }).from(seeds).where(or(...owners))),
       ),
     )
+}
+
+/**
+ * Runs `write`, which writes some of a model's property rows, and moves the model's pending outbox
+ * ops to the names it changed. Every write that can rename a property row goes through here, on
+ * the transaction `write` uses.
+ */
+async function withPendingWritesFollowing<T>(db: AppDb, modelId: number, write: () => Promise<T>): Promise<T> {
+  const before = await readModelMetadataProperties(db, modelId)
+  const result = await write()
+  if (before.length > 0) {
+    await movePendingWritesToNewNames(db, modelId, before, await readModelMetadataProperties(db, modelId))
+  }
+  return result
 }
 
 type AppDb = NonNullable<ReturnType<typeof BaseDb.getAppDb>>
@@ -314,53 +330,50 @@ export const addModelsToDb = async (
 
       const definitions = schemaFileData?.propertyDefinitions?.get(modelName) ?? {}
       const propertyFileIds = schemaFileData?.propertyFileIds?.get(modelName)
-      const propertiesBefore = await readModelMetadataProperties(db, modelRecord.id!)
-      if (propertyFileIds) updatedPropertyFileIds.push(...(await freePropertyNames(db, modelRecord.id!, propertyFileIds)))
-      for (const [propertyName, propertyValues] of Object.entries(definitions)) {
-        if (!propertyValues) {
-          throw new Error(`Property values not found for ${propertyName}`)
-        }
-        // IDs are assigned before this is called; a generated one doesn't replace a stored id.
-        const propertyFileId = propertyFileIds?.get(propertyName)
-
-        let refModelId: number | null = null
-        const refModelName = propertyValues.ref || propertyValues.refModelName
-        if (refModelName) {
-          let refModel = modelRecords.get(refModelName)
-          if (!refModel) {
-            const refModelFileId = schemaFileData?.modelFileIds?.get(refModelName)
-            refModel = await findOrCreateModelRow(db, refModelName, refModelFileId, schemaRecord?.id)
-            modelRecords.set(refModelName, refModel)
+      await withPendingWritesFollowing(db, modelRecord.id!, async () => {
+        if (propertyFileIds) updatedPropertyFileIds.push(...(await freePropertyNames(db, modelRecord.id!, propertyFileIds)))
+        for (const [propertyName, propertyValues] of Object.entries(definitions)) {
+          if (!propertyValues) {
+            throw new Error(`Property values not found for ${propertyName}`)
           }
-          refModelId = refModel.id ?? null
-        }
+          // IDs are assigned before this is called; a generated one doesn't replace a stored id.
+          const propertyFileId = propertyFileIds?.get(propertyName)
 
-        // ADR 0008: a rename needs the property's id. A name that matches no stored property by id
-        // or name is a new property. The schema file is the source of truth for every column, and
-        // a property edited locally keeps its row.
-        const { row, changed } = await upsertPropertyRow(
-          db,
-          {
-            modelId: modelRecord.id!,
-            name: propertyName,
-            dataType: propertyValues.dataType,
-            schemaFileId: propertyFileId ?? generateId(),
-            refModelId,
-            refValueType: propertyValues.refValueType ?? null,
-            required: propertyValues.required ?? false,
-            storage: propertyStorageColumns(propertyValues),
-            isEdited: false,
-            definition: schemaFileData?.propertyFileDefinitions?.get(modelName)?.[propertyName] ?? propertyValues,
-            replaceDefinition: true,
-          },
-          { keepStoredSchemaFileId: !propertyFileId, keepEditedRow: true },
-        )
-        if (changed && row?.schemaFileId) updatedPropertyFileIds.push(row.schemaFileId)
-      }
-      if (propertiesBefore.length > 0) {
-        const propertiesAfter = await readModelMetadataProperties(db, modelRecord.id!)
-        await movePendingWritesToNewNames(db, modelRecord, propertiesBefore, propertiesAfter)
-      }
+          let refModelId: number | null = null
+          const refModelName = propertyValues.ref || propertyValues.refModelName
+          if (refModelName) {
+            let refModel = modelRecords.get(refModelName)
+            if (!refModel) {
+              const refModelFileId = schemaFileData?.modelFileIds?.get(refModelName)
+              refModel = await findOrCreateModelRow(db, refModelName, refModelFileId, schemaRecord?.id)
+              modelRecords.set(refModelName, refModel)
+            }
+            refModelId = refModel.id ?? null
+          }
+
+          // ADR 0008: a rename needs the property's id. A name that matches no stored property by id
+          // or name is a new property. The schema file is the source of truth for every column, and
+          // a property edited locally keeps its row.
+          const { row, changed } = await upsertPropertyRow(
+            db,
+            {
+              modelId: modelRecord.id!,
+              name: propertyName,
+              dataType: propertyValues.dataType,
+              schemaFileId: propertyFileId ?? generateId(),
+              refModelId,
+              refValueType: propertyValues.refValueType ?? null,
+              required: propertyValues.required ?? false,
+              storage: propertyStorageColumns(propertyValues),
+              isEdited: false,
+              definition: schemaFileData?.propertyFileDefinitions?.get(modelName)?.[propertyName] ?? propertyValues,
+              replaceDefinition: true,
+            },
+            { keepStoredSchemaFileId: !propertyFileId, keepEditedRow: true },
+          )
+          if (changed && row?.schemaFileId) updatedPropertyFileIds.push(row.schemaFileId)
+        }
+      })
     } catch (error) {
       // Go on, so the error thrown below names every model that fails
       failures.push({ modelName, error })
@@ -537,20 +550,22 @@ export const savePropertyToDb = async (
         `Model not found in database (modelId=${property.modelId}, modelName=${property.modelName})`
       )
     }
-    await upsertPropertyRow(tx, {
-      modelId: modelRecord.id,
-      name,
-      dataType: property.dataType,
-      schemaFileId,
-      previousName: property._originalValues?.name,
-      refModelName: property.refModelName,
-      refModelId: property.refModelName ? undefined : (property.refModelId ?? null),
-      refValueType: property.refValueType ?? null,
-      required: property.required,
-      storage: hasStorageSettings(storage) ? storage : undefined,
-      isEdited: true,
-      definition: property,
-    })
+    await withPendingWritesFollowing(tx, modelRecord.id, () =>
+      upsertPropertyRow(tx, {
+        modelId: modelRecord.id,
+        name,
+        dataType: property.dataType,
+        schemaFileId,
+        previousName: property._originalValues?.name,
+        refModelName: property.refModelName,
+        refModelId: property.refModelName ? undefined : (property.refModelId ?? null),
+        refValueType: property.refValueType ?? null,
+        required: property.required,
+        storage: hasStorageSettings(storage) ? storage : undefined,
+        isEdited: true,
+        definition: property,
+      }),
+    )
   })
   logger(`Saved property ${property.modelName}:${property.name}`)
 }
@@ -621,27 +636,29 @@ export async function writeModelToDb(
     }
     const model = await upsertModelRow(tx, { name: data.modelName, schemaFileId: modelFileId, isEdited: true })
     const linked = await linkModelToSchemaRow(tx, model.id!, data.schemaId)
-    for (const [propName, propData] of Object.entries(data.properties ?? {})) {
-      const refModelName = propData.refModelName || propData.ref
-      const storage = propertyStorageColumns(propData)
-      // A stored row keeps its id; the given or a generated one is for a new row.
-      await upsertPropertyRow(
-        tx,
-        {
-          modelId: model.id!,
-          name: propName,
-          dataType: propData.dataType,
-          schemaFileId: propData.id ?? generateId(),
-          refModelName,
-          refModelId: refModelName ? undefined : (propData.refModelId ?? null),
-          refValueType: propData.refValueType ?? null,
-          required: propData.required,
-          storage: hasStorageSettings(storage) ? storage : undefined,
-          definition: propData,
-        },
-        { keepStoredSchemaFileId: true },
-      )
-    }
+    await withPendingWritesFollowing(tx, model.id!, async () => {
+      for (const [propName, propData] of Object.entries(data.properties ?? {})) {
+        const refModelName = propData.refModelName || propData.ref
+        const storage = propertyStorageColumns(propData)
+        // A stored row keeps its id; the given or a generated one is for a new row.
+        await upsertPropertyRow(
+          tx,
+          {
+            modelId: model.id!,
+            name: propName,
+            dataType: propData.dataType,
+            schemaFileId: propData.id ?? generateId(),
+            refModelName,
+            refModelId: refModelName ? undefined : (propData.refModelId ?? null),
+            refValueType: propData.refValueType ?? null,
+            required: propData.required,
+            storage: hasStorageSettings(storage) ? storage : undefined,
+            definition: propData,
+          },
+          { keepStoredSchemaFileId: true },
+        )
+      }
+    })
     return { linked, schema, modelId: model.id! }
   })
   if (linked) broadcastModelsInvalidate(schema)
@@ -678,19 +695,21 @@ export async function writePropertyToDb(
   const refModelName = data.refModelName || data.ref
   const storage = propertyStorageColumns(data)
   await inDefinitionsTransaction((tx) =>
-    upsertPropertyRow(tx, {
-      modelId: data.modelId,
-      name: data.name,
-      dataType: data.dataType,
-      schemaFileId: propertyFileId,
-      refModelName,
-      refModelId: refModelName ? undefined : (data.refModelId ?? null),
-      refValueType: data.refValueType ?? null,
-      required: data.required,
-      storage: hasStorageSettings(storage) ? storage : undefined,
-      isEdited,
-      definition: data,
-    }),
+    withPendingWritesFollowing(tx, data.modelId, () =>
+      upsertPropertyRow(tx, {
+        modelId: data.modelId,
+        name: data.name,
+        dataType: data.dataType,
+        schemaFileId: propertyFileId,
+        refModelName,
+        refModelId: refModelName ? undefined : (data.refModelId ?? null),
+        refValueType: data.refValueType ?? null,
+        required: data.required,
+        storage: hasStorageSettings(storage) ? storage : undefined,
+        isEdited,
+        definition: data,
+      }),
+    ),
   )
   logger(`Wrote property ${data.name} (${propertyFileId})`)
 }

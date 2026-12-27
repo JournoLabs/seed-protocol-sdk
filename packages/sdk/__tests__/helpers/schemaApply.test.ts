@@ -16,6 +16,7 @@ import { Model } from '@/Model/Model'
 import { ModelProperty } from '@/ModelProperty/ModelProperty'
 import { importJsonSchema, syncSchemaFromSource } from '@/imports/json'
 import { renameModelProperty, updateModelProperties, whenDeferredSchemaReloadsSettled } from '@/helpers/updateSchema'
+import { writeModelToDb, writePropertyToDb } from '@/helpers/db'
 import { applySchemaFile, deriveSchemaFileId, resolveSchemaRow } from '@/helpers/schemaApply'
 import { getSchemaFilePath, listLatestSchemaFiles, loadAllSchemasFromDb, readSchemaFile } from '@/helpers/schema'
 import { processSchemaFilesOnce } from '@/client/actors/processSchemaFiles'
@@ -23,7 +24,7 @@ import type { SchemaFileFormat, SchemaFileInput } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { cleanupTestSchemaData } from '../test-utils/cleanupTestDb'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
-import { waitForItemIdle } from '../test-utils/waitForIdle'
+import { waitForItemIdle, waitForModelPropertyIdle } from '../test-utils/waitForIdle'
 import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
 
 /**
@@ -631,6 +632,105 @@ testDescribe('applySchemaFile', () => {
       const names = await rowsById('EditCalls')
       expect(await overlay(seedLocalId)).toEqual({ [names.a.name]: 'edit of a', [names.b.name]: 'edit of b' })
       expect([names.a.name, names.b.name]).toEqual(['two', 'one'])
+    }, 60_000)
+
+    describe('and a rename through the ModelProperty name setter', () => {
+      const setName = async (key: string, id: string, name: string) => {
+        const property = (await ModelProperty.createById(`${key}-${id}`))!
+        property.name = name
+        await vi.waitFor(async () => expect((await rowsById(key))[id].name).toBe(name), { timeout: WAIT_TIMEOUT_MS })
+        await waitForModelPropertyIdle(property)
+      }
+      const saveNewVersion = async (key: string) => {
+        const schema = (await Schema.create(`Apply ${key}`)) as Schema
+        await schema.saveNewVersion()
+      }
+
+      it('applies an edit to its property', async () => {
+        await applySchemaFile(idFile('SetterRename', 1, { title: 'a', body: 'b' }))
+        const seedLocalId = await editAndReload(await createNote('SetterRename', { body: 'text' }), { title: 'edited' })
+
+        await setName('SetterRename', 'a', 'headline')
+        expect(await overlay(seedLocalId)).toEqual({ headline: 'edited' })
+        await drainOutbox()
+        expect(await storedValues('SetterRename', seedLocalId)).toEqual({ a: 'edited', b: 'text' })
+      }, 60_000)
+
+      it('keeps an edit under the new name through saveNewVersion', async () => {
+        await applySchemaFile(idFile('SetterVersion', 1, { title: 'a', body: 'b' }))
+        const seedLocalId = await editAndReload(await createNote('SetterVersion', { body: 'text' }), { title: 'edited' })
+
+        await setName('SetterVersion', 'a', 'headline')
+        await saveNewVersion('SetterVersion')
+        expect((await rowsById('SetterVersion')).a.name).toBe('headline')
+        expect(await overlay(seedLocalId)).toEqual({ headline: 'edited' })
+        await drainOutbox()
+        expect(await storedValues('SetterVersion', seedLocalId)).toEqual({ a: 'edited', b: 'text' })
+      }, 60_000)
+
+      it('moves an edit made under the old name before the rename is saved', async () => {
+        await applySchemaFile(idFile('SetterBetween', 1, { title: 'a' }))
+        const seedLocalId = await editAndReload(await createNote('SetterBetween'), {})
+
+        const renamed = setName('SetterBetween', 'a', 'headline')
+        await appendOutboxOp({ seedLocalId, propertyName: 'title', kind: 'set', value: { newValue: 'edited' } })
+        await renamed
+        expect(await overlay(seedLocalId)).toEqual({ headline: 'edited' })
+        await drainOutbox()
+        expect(await storedValues('SetterBetween', seedLocalId)).toEqual({ a: 'edited' })
+      }, 60_000)
+
+      it('deletes the values of the property a waiting delete names', async () => {
+        await applySchemaFile(idFile('SetterDelete', 1, { one: 'a', two: 'b' }))
+        const note = await createNote('SetterDelete', { one: 'value of a', two: 'value of b' })
+        const seedLocalId = await editAndReload(note, {})
+        startItemOutbox()
+        await appendOutboxOp({
+          seedLocalId,
+          propertyName: 'one',
+          kind: 'delete',
+          value: { mode: 'property', propertyNames: ['one'] },
+        })
+
+        await setName('SetterDelete', 'a', 'spare')
+        await setName('SetterDelete', 'b', 'one')
+        await drainOutbox()
+        expect(await storedValues('SetterDelete', seedLocalId)).toEqual({ b: 'value of b' })
+      }, 60_000)
+
+      it.each([
+        ['SetterSwap', false],
+        ['SetterSwapVersion', true],
+      ])('applies edits to their properties after a swap through a spare name (%s, new version: %s)', async (key, newVersion) => {
+        await applySchemaFile(idFile(key, 1, { one: 'a', two: 'b' }))
+        const seedLocalId = await editAndReload(await createNote(key), { one: 'edit of a', two: 'edit of b' })
+
+        await setName(key, 'a', 'spare')
+        await setName(key, 'b', 'one')
+        await setName(key, 'a', 'two')
+        if (newVersion) await saveNewVersion(key)
+        expect(await opNames(seedLocalId)).toEqual(['two', 'one'])
+        expect(await overlay(seedLocalId)).toEqual({ two: 'edit of a', one: 'edit of b' })
+        await drainOutbox()
+        expect(await storedValues(key, seedLocalId)).toEqual({ a: 'edit of a', b: 'edit of b' })
+      }, 60_000)
+    })
+
+    it.each(['writePropertyToDb', 'writeModelToDb'] as const)('moves an edit when %s renames the row', async (writer) => {
+      const key = `Edit${writer}`
+      await applySchemaFile(idFile(key, 1, { title: 'a' }))
+      const seedLocalId = await editAndReload(await createNote(key), { title: 'edited' })
+      const [model] = await BaseDb.getAppDb()!.select().from(modelsTable).where(eq(modelsTable.schemaFileId, `${key}-note`))
+      const [schema] = await schemaRow({ id: `${key}-schema` })
+
+      if (writer === 'writePropertyToDb') {
+        await writePropertyToDb(`${key}-a`, { modelId: model!.id, name: 'headline', dataType: 'Text' })
+      } else {
+        const properties = { headline: { id: `${key}-a`, dataType: 'Text' } }
+        await writeModelToDb(`${key}-note`, { modelName: `${key}Note`, schemaId: schema!.id, properties })
+      }
+      expect((await rowsById(key)).a.name).toBe('headline')
+      expect(await overlay(seedLocalId)).toEqual({ headline: 'edited' })
     }, 60_000)
   })
 

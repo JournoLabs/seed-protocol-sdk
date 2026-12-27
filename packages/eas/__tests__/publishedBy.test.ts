@@ -6,12 +6,33 @@ import {
   PUBLISHED_BY_SCHEMA_DEF,
   PUBLISHED_BY_SCHEMA_NAME,
 } from '../src/publishedByHelpers.js'
+import { BaseEasClient } from '../src/EasClient/BaseEasClient.js'
+import { getPublishedByFromEas } from '../src/publishedBy.js'
+import { BaseQueryClient } from '../src/QueryClient/BaseQueryClient.js'
 import { normalizeBytes32Hex } from '../src/easUid.js'
 import { nestedField } from './nestedField.js'
 
 const uid = (n: string) => ('0x' + n.repeat(64).slice(0, 64)) as `0x${string}`
 
 describe('publishedBy', () => {
+  it('getPublishedByFromEas asks for refUIDs in lower case, as the indexer stores them', async () => {
+    const wheres: any[] = []
+    BaseQueryClient.configure({
+      getQueryClient: () => ({ fetchQuery: ({ queryFn }: { queryFn: () => unknown }) => queryFn() }),
+    } as never)
+    BaseEasClient.configure({
+      getEasClient: () =>
+        ({
+          request: async (_doc: unknown, vars: { where: unknown }) => {
+            wheres.push(vars.where)
+            return { itemSeeds: [] }
+          },
+        }) as never,
+    })
+    await getPublishedByFromEas({ toolAddresses: ['0x' + 'aa'.repeat(20)], refUIDs: ['0x' + 'AB'.repeat(32)] })
+    expect(wheres[0].refUID).toEqual({ in: [uid('ab')] })
+  })
+
   it('exports schema constants', () => {
     expect(PUBLISHED_BY_SCHEMA_NAME).toBe('seedprotocol.publishedBy')
     expect(PUBLISHED_BY_SCHEMA_DEF).toContain('bytes32[] attestationUids')

@@ -37,7 +37,14 @@ const sidecar = att(sidecarUid, seedUid, sidecarSchema, 3)
 const properties = [att('mine', versionUid, titleSchema, 4), att('on-sidecar', sidecarUid, titleSchema, 5)]
 const anchor = att('anchor', versionUid, ARCHIVE_ANCHOR_SCHEMA_UID, 6)
 const offer = att('offer', versionUid, LICENSE_OFFER_SCHEMA_UID, 7)
-const all = [seed, version, sidecar, ...properties, anchor, offer]
+// Uids with letters, to read in either case.
+const mixedSeedUid = '0x' + 'ab'.repeat(32)
+const mixedVersionUid = '0x' + 'cd'.repeat(32)
+const mixed = [
+  att(mixedVersionUid, mixedSeedUid, VERSION_SCHEMA_UID, 8),
+  att('mixed', mixedVersionUid, titleSchema, 9),
+]
+const all = [seed, version, sidecar, ...properties, anchor, offer, ...mixed]
 
 /** Evaluates the where shapes these helpers send; unknown keys fail. */
 const matches = (a: Record<string, any>, where: Record<string, any>): boolean =>
@@ -104,6 +111,16 @@ describe('version schema filter', () => {
     }
     const canonical = await getCanonicalItemPropertiesFromEas({ versionUids: [versionUid] })
     expect(canonical.map((p) => p.id)).toEqual(['mine'])
+  })
+
+  it('finds versions and properties for a uid in upper case', async () => {
+    await configure()
+    const { getItemPropertiesFromEas, getItemVersionsFromEas } = await import('../src/api.js')
+    const upper = (uid: string) => `0x${uid.slice(2).toUpperCase()}`
+    const versions = await getItemVersionsFromEas({ seedUids: [upper(mixedSeedUid)] })
+    expect(versions.map((v) => v.id)).toEqual([mixedVersionUid])
+    const properties = await getItemPropertiesFromEas({ versionUids: [upper(mixedVersionUid)] })
+    expect(properties.map((p) => p.id)).toEqual(['mixed'])
   })
 
   it('pins the schema UIDs to their definitions', () => {

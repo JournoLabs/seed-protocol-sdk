@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Features
+
+- New `extractArweaveTxId(raw)`: the Arweave transaction id in a stored value (a bare id, an id with a file extension, or a URL or path with one), or undefined. It takes no part of a longer run, such as an EAS uid.
+
 #### Fixes
 
 - `queryArweaveGatewayTransactionWithFallback` keeps the port of the GraphQL URL it is given. `http://127.0.0.1:4000/graphql` was asked as `http://127.0.0.1`, so a gateway on a non-default port was never reached and the data item id went to the default public gateways.

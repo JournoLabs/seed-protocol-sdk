@@ -110,7 +110,8 @@ If another tab already has the app's storage open, `client.init()` fails with a 
 
 - Full documentation: **https://seedprotocol.io**
 - [Getting started](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/GETTING_STARTED.md) (includes a React hooks section)
-- [Data access patterns](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/DATA_ACCESS_PATTERNS.md)
+- [Save errors and conflicts](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/GETTING_STARTED.md#save-errors-and-conflicts)
+- How entities [hold state](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/adr/0014-entities-proxy-actor-context-id-caches.md), [save item edits](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/adr/0019-item-writes-through-an-outbox.md) and [follow row changes](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/adr/0020-entity-reactivity-through-a-change-log.md)
 - [Multi-tab behavior](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/MULTI_TAB.md)
 - Core SDK: [`@seedprotocol/sdk`](https://www.npmjs.com/package/@seedprotocol/sdk)
 

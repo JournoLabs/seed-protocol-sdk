@@ -90,6 +90,17 @@ describe('ensureImageLocal', () => {
     expect(result.status).toBe('missing-id')
   })
 
+  it('does not take part of an EAS uid as a transaction id', async () => {
+    const { ensureImageLocal, resetEnsureImageLocalInFlightForTests } = await import(
+      '@/helpers/ensureImageLocal'
+    )
+    resetEnsureImageLocalInFlightForTests()
+
+    const result = await ensureImageLocal({ transactionId: '0x' + 'ab'.repeat(32) })
+    expect(result.status).toBe('missing-id')
+    expect(mocks.downloadTransactionIdWithDedupe).not.toHaveBeenCalled()
+  })
+
   it('downloads missing original then resizes closest ImageSize', async () => {
     const originalPath = `/app-files/images/${VALID_ARWEAVE_TX}`
     const variantPath = `/app-files/images/480/${VALID_ARWEAVE_TX}.webp`
