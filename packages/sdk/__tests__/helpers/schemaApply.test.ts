@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { SEED_PROTOCOL_SCHEMA_NAME } from '@/helpers/constants'
@@ -7,10 +7,11 @@ import { schemas } from '@/seedSchema/SchemaSchema'
 import { models as modelsTable, properties as propertiesTable } from '@/seedSchema/ModelSchema'
 import { Schema } from '@/Schema/Schema'
 import { Model } from '@/Model/Model'
+import { ModelProperty } from '@/ModelProperty/ModelProperty'
 import { importJsonSchema, syncSchemaFromSource } from '@/imports/json'
 import { updateModelProperties } from '@/helpers/updateSchema'
 import { applySchemaFile, deriveSchemaFileId, resolveSchemaRow } from '@/helpers/schemaApply'
-import { listLatestSchemaFiles, loadAllSchemasFromDb, readSchemaFile } from '@/helpers/schema'
+import { getSchemaFilePath, listLatestSchemaFiles, loadAllSchemasFromDb, readSchemaFile } from '@/helpers/schema'
 import { processSchemaFilesOnce } from '@/client/actors/processSchemaFiles'
 import type { SchemaFileFormat, SchemaFileInput } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
@@ -304,4 +305,148 @@ testDescribe('applySchemaFile', () => {
     expect(schema.metadata.name).toBe(SEED_PROTOCOL_SCHEMA_NAME)
     expect(Object.keys(schema.models)).toEqual(expect.arrayContaining(['Seed', 'Version', 'Metadata']))
   }, 60_000)
+
+  /** Version `version` of a one-model schema whose properties are `{ [name]: id }`. */
+  const idFile = (key: string, version: number, props: Record<string, string>): SchemaFileFormat => {
+    const now = new Date().toISOString()
+    return {
+      $schema: 'https://seedprotocol.io/schemas/data-model/v1',
+      version,
+      id: `${key}-schema`,
+      metadata: { name: `Apply ${key}`, createdAt: now, updatedAt: now },
+      models: {
+        [`${key}Note`]: {
+          id: `${key}-note`,
+          properties: Object.fromEntries(Object.entries(props).map(([name, id]) => [name, { id: `${key}-${id}`, type: 'Text' }])),
+        },
+      },
+      enums: {},
+      migrations: [],
+    }
+  }
+
+  /** The model's property rows as `{ [property id]: { id: row id, name } }`. */
+  const rowsById = async (key: string) => {
+    const db = BaseDb.getAppDb()!
+    const [model] = await db.select().from(modelsTable).where(eq(modelsTable.schemaFileId, `${key}-note`))
+    const rows = await db.select().from(propertiesTable).where(eq(propertiesTable.modelId, model!.id))
+    return Object.fromEntries(
+      rows.map((row: typeof propertiesTable.$inferSelect) => [row.schemaFileId!.slice(key.length + 1), { id: row.id, name: row.name }]),
+    )
+  }
+
+  it('renames a property to the name of one the file drops, and keeps the dropped row', async () => {
+    await applySchemaFile(idFile('Take', 1, { title: 'a', headline: 'b', body: 'c' }))
+    const before = await rowsById('Take')
+
+    const renamed = { headline: 'a', body: 'c', extra: 'd' }
+    await applySchemaFile(idFile('Take', 2, renamed))
+    const after = await rowsById('Take')
+    const aside = `headline_dropped_${before.b.id}`
+    expect(after).toEqual({
+      a: { id: before.a.id, name: 'headline' },
+      b: { id: before.b.id, name: aside },
+      c: before.c,
+      d: { id: expect.any(Number), name: 'extra' },
+    })
+    // Cached instances follow their rows, by name too
+    expect(ModelProperty.getById('Take-a')?.name).toBe('headline')
+    expect(ModelProperty.getById('Take-b')?.name).toBe(aside)
+
+    // The next version leaves the row that was moved aside alone
+    await applySchemaFile(idFile('Take', 3, { ...renamed, more: 'e' }))
+    expect((await rowsById('Take')).b).toEqual(after.b)
+
+    // A file that brings the property back renames its row back
+    await applySchemaFile(idFile('Take', 4, { title: 'a', headline: 'b', body: 'c' }))
+    expect(await rowsById('Take')).toMatchObject(before)
+  }, 60_000)
+
+  it('swaps and rotates property names', async () => {
+    await applySchemaFile(idFile('Swap', 1, { one: 'a', two: 'b', three: 'c' }))
+    const before = await rowsById('Swap')
+
+    await applySchemaFile(idFile('Swap', 2, { two: 'a', one: 'b', three: 'c' }))
+    expect(await rowsById('Swap')).toEqual({
+      a: { id: before.a.id, name: 'two' },
+      b: { id: before.b.id, name: 'one' },
+      c: before.c,
+    })
+    expect(ModelProperty.getById('Swap-a')?.name).toBe('two')
+    expect(ModelProperty.getById('Swap-b')?.name).toBe('one')
+    expect(ModelProperty.create({ modelName: 'SwapNote', name: 'one', dataType: 'Text' } as any, { waitForReady: false }).id).toBe('Swap-b')
+
+    await applySchemaFile(idFile('Swap', 3, { three: 'a', two: 'b', one: 'c' }))
+    expect(await rowsById('Swap')).toEqual({
+      a: { id: before.a.id, name: 'three' },
+      b: { id: before.b.id, name: 'two' },
+      c: { id: before.c.id, name: 'one' },
+    })
+  }, 60_000)
+
+  it('gives a locally edited property its new name when another property takes the old one', async () => {
+    await applySchemaFile(idFile('Edited', 1, { one: 'a', two: 'b' }))
+    const before = await rowsById('Edited')
+    const db = BaseDb.getAppDb()!
+    await db
+      .update(propertiesTable)
+      .set({ isEdited: true, required: true })
+      .where(eq(propertiesTable.schemaFileId, 'Edited-b'))
+
+    await applySchemaFile(idFile('Edited', 2, { two: 'a', one: 'b' }))
+    expect(await rowsById('Edited')).toEqual({
+      a: { id: before.a.id, name: 'two' },
+      b: { id: before.b.id, name: 'one' },
+    })
+    expect(await propertyRow('Edited-note', 'one')).toMatchObject({ isEdited: true, required: true })
+  }, 60_000)
+
+  describe('with a model that cannot be written', () => {
+    const refuse = () =>
+      BaseDb.getAppDb()!.run(sql`
+        CREATE TRIGGER refuse_property BEFORE INSERT ON properties WHEN NEW.name = 'refused'
+        BEGIN SELECT RAISE(ABORT, 'property refused'); END`)
+    const allow = () => BaseDb.getAppDb()!.run(sql`DROP TRIGGER IF EXISTS refuse_property`)
+    afterEach(async () => {
+      await allow()
+    })
+
+    it('writes nothing, names every failed model, and applies the same file again', async () => {
+      const file = idFile('Refuse', 1, { title: 'a', refused: 'b' })
+      file.models.RefuseOther = { id: 'Refuse-other', properties: { refused: { id: 'Refuse-o', type: 'Text' } } }
+      file.models.RefuseFine = { id: 'Refuse-fine', properties: { title: { id: 'Refuse-f', type: 'Text' } } }
+      await refuse()
+      await expect(applySchemaFile(file)).rejects.toThrow(/RefuseNote.*RefuseOther/)
+      expect(await schemaRow({ id: 'Refuse-schema' })).toEqual([])
+      const db = BaseDb.getAppDb()!
+      expect(await db.select().from(modelsTable).where(eq(modelsTable.schemaFileId, 'Refuse-fine'))).toEqual([])
+
+      await allow()
+      const second = await applySchemaFile(file)
+      expect(second.skipped).toBe(false)
+      expect(second.schemaRecord.contentHash).toBeTruthy()
+      expect(Object.values(await rowsById('Refuse')).map((row) => row.name)).toEqual(['title', 'refused'])
+      expect((await applySchemaFile(file)).skipped).toBe(true)
+    }, 60_000)
+
+    it('reports a pending file once at init and loads the other schemas', async () => {
+      await refuse()
+      for (const file of [idFile('Bad', 1, { refused: 'a' }), idFile('Good', 1, { title: 'a' })]) {
+        await BaseFileManager.saveFile(getSchemaFilePath(file.id!, file.metadata.name, file.version), JSON.stringify(file))
+      }
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const models = await processSchemaFilesOnce({})
+      expect(Object.keys(models)).toContain('GoodNote')
+      expect(Object.keys(models)).not.toContain('BadNote')
+      expect(warn.mock.calls.filter((args) => args.join(' ').includes('BadNote'))).toHaveLength(1)
+      expect(await schemaRow({ id: 'Bad-schema' })).toEqual([])
+    }, 60_000)
+
+    it('fails init for config.schema, naming the model', async () => {
+      await refuse()
+      await expect(processSchemaFilesOnce({ schema: idFile('Config', 1, { refused: 'a' }) as unknown as SchemaFileInput })).rejects.toThrow(
+        /config\.schema.*ConfigNote/,
+      )
+    }, 60_000)
+  })
 })
