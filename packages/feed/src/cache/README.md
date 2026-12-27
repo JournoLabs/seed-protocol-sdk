@@ -2,7 +2,7 @@
 
 This package caches **serialized** RSS / Atom / JSON Feed bodies and Arweave **image metadata** for enclosure enrichment.
 
-**Collection / item (assembled Seed JSON) caching** lives in [`@seedprotocol/query`](../../query) — see that package’s README. Feed calls `queryBySchema` on content miss; query owns TTL, incremental merge, and refresh locks for assembled records.
+**Collection / item (assembled Seed JSON) caching** lives in [`@seedprotocol/query`](../../../query) — see that package’s README. Feed calls `queryBySchema` on content miss; query owns TTL, incremental merge, and refresh locks for assembled records.
 
 ## Environment Variables
 

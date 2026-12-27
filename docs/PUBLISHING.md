@@ -35,8 +35,8 @@ When using the publish package with `ConnectButton` and its publish flow:
    attested by their current seed uid and not published again; a revoked target anywhere in the graph
    stops the publish with `RelatedItemUnpublishedError`. The graph is read once from the local rows
    (`getPublishGraph`): each seed's model definitions and the current row of each property, after
-   pending edits are written. The payload, uploads (`getPublishUploads`, the publish package's
-   `getPublishUploadData`), `summarizePublishWork`, `summarizePublishUploads`, the Html passes and
+   pending edits are written. The payload, uploads (`getPublishUploadData`,
+   `item.getPublishUploads`), `summarizePublishWork`, `summarizePublishUploads`, the Html passes and
    `ensureEasSchemasForItem` read that graph; none of them reads a loaded Item. In a cycle (A ↔ B, or a draft pointing back at the draft
    being published), a publish through the contract attests both sides, since the contract creates
    every seed of a transaction first (`getPublishPayload` option `backReferences: 'link'`); a cycle
@@ -428,7 +428,7 @@ can't be continued from a new database.
 
 Optional metadata tags (e.g. `App-Name`) are merged into each Arweave upload **after** `Content-SHA-256` and `Content-Type`.
 
-Both publish paths (L1 transactions via `getPublishUploads`, bundler DataItems via `getPublishUploadData`) build uploads with the SDK's `getPublishUploadData`, so they upload the same bytes with the same tags. **`Content-SHA-256`** is the lowercase hex **SHA-256** of the uploaded bytes (`getContentSha256`). SDK 0.7.2 and earlier wrote a SHA3-256 digest under that tag on the L1 transaction path; to check a tag value read from Arweave against bytes, use `contentSha256TagMatches`, which accepts both. During files download the SDK looks up these tags in one batched GraphQL request and verifies the downloaded bytes against them: a gateway serving bytes that don't match is skipped for the next one, a transaction no gateway serves matching bytes for is not saved (and is retried on a later run), and only a verified value is copied into `metadata.content_hash`. A transaction without the tag (older uploads, or one not indexed yet) is downloaded unverified.
+Publish builds its uploads with the SDK's `getPublishUploadData`. `item.getPublishUploads()` is for callers who build L1 transactions themselves: it makes each of the same uploads into an unsigned transaction, with the same bytes and tags. **`Content-SHA-256`** is the lowercase hex **SHA-256** of the uploaded bytes (`getContentSha256`). SDK 0.7.2 and earlier wrote a SHA3-256 digest under that tag on the L1 transaction path; to check a tag value read from Arweave against bytes, use `contentSha256TagMatches`, which accepts both. During files download the SDK looks up these tags in one batched GraphQL request and verifies the downloaded bytes against them: a gateway serving bytes that don't match is skipped for the next one, a transaction no gateway serves matching bytes for is not saved (and is retried on a later run), and only a verified value is copied into `metadata.content_hash`. A transaction without the tag (older uploads, or one not indexed yet) is downloaded unverified.
 
 ### With `@seedprotocol/publish`
 
@@ -439,7 +439,7 @@ Both publish paths (L1 transactions via `getPublishUploads`, bundler DataItems v
 
 **`signDataItems`:** each entry includes **`upload.tags`**, the full list to attach when building the DataItem. Use that array rather than re-deriving tags from hash/type alone.
 
-**Direct SDK:** call **`item.getPublishUploads({ arweaveUploadTags: [...] })`** or import **`getPublishUploads`** with the same options object. The legacy **`runPublish`** path does not read publish config; it still calls **`getPublishUploads`** without extra tags unless you extend that flow.
+**Direct SDK:** call **`item.getPublishUploads({ arweaveUploadTags: [...] })`**, or import **`getPublishUploadData`** from `@seedprotocol/sdk` and call it with the item and the same options object. Neither reads the publish config, so pass every tag you want.
 
 Very large tag sets can exceed Arweave limits and fail at transaction or DataItem creation.
 

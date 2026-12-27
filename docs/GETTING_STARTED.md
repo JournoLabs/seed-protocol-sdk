@@ -19,7 +19,7 @@ All `@seedprotocol/*` packages are released together, at one version, and depend
 
 ## Prerequisites
 
-- Initialize the SDK client before using Schema, Model, or Item APIs. Pass your config (`filesDir`, optional `endpoints`, optional `dbConfig`, optional `schemaFile`) to `client.init()`. See [CONFIG_EXAMPLE.md](../CONFIG_EXAMPLE.md) for configuration details. On Node, `filesDir` alone is enough: `endpoints.filePaths` and `endpoints.files` default to it. Browser init still requires `endpoints`.
+- Initialize the SDK client before using Schema, Model, or Item APIs. Pass your config to `client.init()`. Every field is optional, in the browser and on Node; `filesDir` defaults to `.seed`. [CONFIG_EXAMPLE.md](../CONFIG_EXAMPLE.md) lists the fields.
 
 ```typescript
 import { client } from '@seedprotocol/sdk'
@@ -27,7 +27,6 @@ import { client } from '@seedprotocol/sdk'
 await client.init({
   config: {
     filesDir: '.seed',
-    endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
   },
   addresses: { owned: ['0x...'], watched: [] }, // optional; legacy `['0x...']` is owned only
 })
@@ -63,7 +62,7 @@ A **schema** is a named container for **models**. Each model defines a set of **
 Schema, Model, ModelProperty, Item, and ItemProperty each run a small state machine. Their **`create()`** methods share the same behavior:
 
 - **Default:** `create()` returns a **Promise** that resolves when the entity is **ready** (state machine in the idle state). You should **`await`** the result before using the entity.
-- **Opt-out:** Pass **`{ waitForReady: false }`** as the last argument to get the entity **immediately** (synchronous return). Use this when you manage readiness yourself (e.g. internal loops that call `waitForEntityIdle` later) or when you only need a reference.
+- **Opt-out:** Pass **`{ waitForReady: false }`** as the last argument to get the entity **immediately** (synchronous return). Use this when you manage readiness yourself (e.g. a loop that calls `waitForReady()` on each entity later) or when you only need a reference.
 - **Timeout:** When waiting, you can pass **`readyTimeout`** (milliseconds; default `15000`) in the same options object, e.g. `{ readyTimeout: 30000 }`.
 
 So in normal app code you’ll write:
@@ -258,7 +257,6 @@ async function main() {
   await client.init({
     config: {
       filesDir: '.seed',
-      endpoints: { filePaths: '/files', files: '.seed' }, // optional on Node when filesDir is set
     },
   })
 
