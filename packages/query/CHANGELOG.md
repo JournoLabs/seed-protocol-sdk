@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Features
 
@@ -23,6 +23,22 @@ All notable changes to this package are documented in this file.
 - `getSeed` with `include: 'changelog'` returns null for a Seed whose Versions are all revoked, as `getSeeds` leaves it out. It returned a record with an empty `versionUid`, and with the cache on `getSeeds` returned that record too if `getSeed` had read the Seed first.
 - `assembleSeedChangelog` gives the same answer for a Seed uid in upper case. It returned an empty changelog.
 - Cache files of two schema names that differ only in characters other than letters, digits, `-` and `_`, or only after 120 characters, are separate. The names shared a file.
+
+### Commits
+
+#### Fixes
+
+- feed: cache files stay in the cache folder (adc57793)
+- getSeed and getSeeds share one read (03492d39)
+- month listings return every Seed of the month (3bd22d39)
+- cached claim and pending answers are copied; clearing the cache keeps other files (b03d03e8)
+
+#### Other
+
+- verify: README, changelog, live trial check (8532cfa9)
+- record values come from eas/lite (d85acd2b)
+- read field rules from @seedprotocol/eas/lite (0957e5b3)
+- sdk: a local delete hides an item from listings, not from reads by uid (e4879595)
 
 ## 0.8.5 (2026-12-11)
 

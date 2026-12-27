@@ -1,5 +1,13 @@
 # @seedprotocol/vite
 
+## 0.8.6 (2026-12-27)
+
+### Commits
+
+#### Other
+
+- sdk: remove @seedprotocol/sdk/vite and its CommonJS build (90d2a2fc)
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

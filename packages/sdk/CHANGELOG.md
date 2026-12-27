@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Breaking
 
@@ -48,6 +48,41 @@ All notable changes to this package are documented in this file.
 - A schema file that renames a property (matched by `id`) moves the item edits and property deletes still waiting to be written to the new name. They kept the old name, so the edit didn't show, and after two properties swapped names it showed on, or deleted the values of, the other property. `renameModelProperty` moves them when its new schema version is applied, in the same transaction.
 - Renaming a property with `property.name = 'x'` moves the item edits and property deletes still waiting to be written to the new name. The edit didn't show until it was written, and after two properties swapped names it showed on the other one. A waiting delete removed the values of a property that had since taken the old name.
 - A schema file can add a property under the name of one it renames by `id`. When the new property was listed first, it took over the renamed property's row and item values, and the renamed property started empty.
+
+### Commits
+
+#### Breaking
+
+- remove @seedprotocol/sdk/vite and its CommonJS build (90d2a2fc)
+- remove DbConfig.schemaDir (cb0a2120)
+- an unreadable stored address value doesn't fail init (93fe030b)
+- each setAddresses call settles with its own write (8f7b6e22)
+- init resets the client context in one place (82cb5da0)
+- remove unused and duplicate exports (af0f0d0b)
+
+#### Features
+
+- publish_processes has an uploaded_bytes column (4fd06789)
+- arweave: cap and check bodies in readArweaveRawAcrossGateways (6578da08)
+
+#### Fixes
+
+- a property renamed by its setter keeps its waiting edits (c3a0e3b3)
+- a schema apply that renames properties keeps their edits and values (a7332c48)
+- refuse a Node dbUrl the SDK can't open (164537c6)
+- one Arweave transaction id extractor (0c4fac65)
+- a schema apply writes every model or nothing (0449a7d9)
+- one readiness test and one init deadline (61dc30bd)
+- a reset finds the files folder set only as endpoints.files (2f94e2fc)
+- publish: client.stop() finishes pending publish row writes (0fd36af5)
+- stopping the client during a property reload leaves no unhandled rejection (e219efa4)
+
+#### Other
+
+- eas: sync reads seeds without the schema-name join (d0609cb7)
+- the browser stops writing migration files to OPFS on each open (c31e18ae)
+- query: a local delete hides an item from listings, not from reads by uid (e4879595)
+- init saves only the addresses in app_state (33fd921a)
 
 ## 0.8.5 (2026-12-11)
 

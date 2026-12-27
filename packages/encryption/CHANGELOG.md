@@ -2,6 +2,14 @@
 
 All notable changes to this package are documented in this file.
 
+## 0.8.6 (2026-12-27)
+
+### Commits
+
+#### Other
+
+- opening a registered encryption identity on another device (36e4e41a)
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

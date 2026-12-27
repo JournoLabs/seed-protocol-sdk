@@ -2,11 +2,21 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Fixes
 
 - Cache file names contain only letters, digits, `-` and `_` before `.json`. A requested name with slashes and dots could write a file outside the cache folder. Names of up to 120 of those characters keep their file names.
+
+### Commits
+
+#### Fixes
+
+- cache files stay in the cache folder (adc57793)
+
+#### Other
+
+- match the guides to the code (c67bbbd8)
 
 ## 0.8.5 (2026-12-11)
 

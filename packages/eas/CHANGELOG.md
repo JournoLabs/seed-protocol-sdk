@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Breaking
 
@@ -27,6 +27,26 @@ All notable changes to this package are documented in this file.
 - `decodePublishAuthorizationData` and `decodeDomainOwnershipData` read `uint64` fields from the indexer's rows. `grantedAt`, `expiresAt` and `verifiedAt` came back as 0, so `assessPublishAuthorization` checked only the attestation's own expiry, not the grant's.
 - `getEncryptionKeysFromEas` finds the keys of an address given without `0x` or with spaces around it. It returned none. For a string that isn't an address it returns `[]` without a request; it asked the indexer for every account's registrations and discarded them.
 - `getItemVersionsFromEas`, `getItemPropertiesFromEas`, `getCanonicalItemPropertiesFromEas` and the `refUIDs` of `getPublishedByFromEas` accept a uid in upper case. They found nothing for one.
+
+### Commits
+
+#### Features
+
+- verify: read and recompute EAS attestations (fec2eaf8)
+- add the lite entry with attestation and schema uids (2f54a7d1)
+
+#### Fixes
+
+- pick among same-second attestations without using row order (a364eea0)
+- reads by address or uid accept any spelling (c9ae010b)
+- sidecar decoders read the indexer's nested values (527e8e30)
+- query: month listings return every Seed of the month (3bd22d39)
+
+#### Other
+
+- sdk: sync reads seeds without the schema-name join (d0609cb7)
+- query: record values come from eas/lite (d85acd2b)
+- query: read field rules from @seedprotocol/eas/lite (0957e5b3)
 
 ## 0.8.5 (2026-12-11)
 

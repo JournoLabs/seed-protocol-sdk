@@ -2,6 +2,14 @@
 
 All notable changes to this package are documented in this file.
 
+## 0.8.6 (2026-12-27)
+
+### Commits
+
+#### Other
+
+- query: read field rules from @seedprotocol/eas/lite (0957e5b3)
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

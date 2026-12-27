@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.6 (2026-12-27)
 
 #### Features
 
@@ -17,6 +17,18 @@ All notable changes to this package are documented in this file.
 #### Other
 
 - `getArweaveUploadStatus` takes an optional third argument, `{ signal }`, as the gateway queries do. An aborted request resolves null.
+
+### Commits
+
+#### Features
+
+- sdk: cap and check bodies in readArweaveRawAcrossGateways (6578da08)
+
+#### Fixes
+
+- don't hang when a gateway stalls partway through a body (91d7144a)
+- publish: the L1 follow-up keeps the gateway's port and stops with the client (b63b7aae)
+- sdk: one Arweave transaction id extractor (0c4fac65)
 
 ## 0.8.5 (2026-12-11)
 
