@@ -1,5 +1,5 @@
 import { keccak256Hex } from './keccak.js'
-import { bytes32FromNumberHex, normalizeBytes32Hex } from './easUid.js'
+import { asBytes32, asString, asUint64, decodedFields, type DecodedField } from './decodedFields.js'
 import { checksumAddress } from './utils.js'
 
 /** EAS schema definition for ManagedAccount publish-automation grants (revocable). */
@@ -37,12 +37,6 @@ export type PublishAuthorizationAssessResult = {
   warnings: string[]
 }
 
-type DecodedField = {
-  name?: string
-  value?: unknown
-  type?: string
-}
-
 function normalizeAddress(addr: string): string {
   const trimmed = addr.trim()
   try {
@@ -52,56 +46,22 @@ function normalizeAddress(addr: string): string {
   }
 }
 
-function asBytes32(value: unknown): `0x${string}` {
-  if (typeof value === 'string') return normalizeBytes32Hex(value) as `0x${string}`
-  if (value && typeof value === 'object' && 'hex' in (value as object)) {
-    return bytes32FromNumberHex(String((value as { hex: string }).hex)) as `0x${string}`
-  }
-  return normalizeBytes32Hex(String(value ?? '')) as `0x${string}`
-}
-
-function asString(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (value && typeof value === 'object' && 'value' in (value as object)) {
-    return String((value as { value: unknown }).value ?? '')
-  }
-  return String(value ?? '')
-}
-
-function asUint64(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
-  if (typeof value === 'bigint') return Number(value)
-  if (typeof value === 'string' && value.trim() !== '') {
-    const n = Number(value)
-    return Number.isFinite(n) ? Math.trunc(n) : 0
-  }
-  if (value && typeof value === 'object' && 'value' in (value as object)) {
-    return asUint64((value as { value: unknown }).value)
-  }
-  return 0
-}
-
 /**
  * Decode PublishAuthorization fields from EAS `decodedDataJson` or a JSON array of named fields.
  */
 export function decodePublishAuthorizationData(
   data: string | DecodedField[],
 ): PublishAuthorizationDecoded {
-  const fields: DecodedField[] =
-    typeof data === 'string' ? (JSON.parse(data) as DecodedField[]) : data
-  const byName = new Map<string, DecodedField>()
-  for (const f of fields) {
-    if (f?.name) byName.set(f.name, f)
-  }
+  const fields = decodedFields(data)
 
   return {
-    identity: normalizeAddress(asString(byName.get('identity')?.value)),
-    sessionKey: normalizeAddress(asString(byName.get('sessionKey')?.value)),
-    app: normalizeAddress(asString(byName.get('app')?.value)),
-    scopes: asString(byName.get('scopes')?.value),
-    grantedAt: asUint64(byName.get('grantedAt')?.value),
-    expiresAt: asUint64(byName.get('expiresAt')?.value),
-    permissionsHash: asBytes32(byName.get('permissionsHash')?.value),
+    identity: normalizeAddress(asString(fields.get('identity'))),
+    sessionKey: normalizeAddress(asString(fields.get('sessionKey'))),
+    app: normalizeAddress(asString(fields.get('app'))),
+    scopes: asString(fields.get('scopes')),
+    grantedAt: asUint64(fields.get('grantedAt')),
+    expiresAt: asUint64(fields.get('expiresAt')),
+    permissionsHash: asBytes32(fields.get('permissionsHash')),
   }
 }
 

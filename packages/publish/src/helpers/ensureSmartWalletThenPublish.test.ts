@@ -181,4 +181,52 @@ describe('ensureSmartWalletThenPublish (non-modular)', () => {
     expect(account.signer.address.toLowerCase()).toBe(resolvedAccount.address.toLowerCase())
     cfg.useModularExecutor = true
   })
+
+  // createPublish takes options.dataItemSigner as the caller's choice, ahead of config.dataItemSigner.
+  // Its own order is covered by createPublish.signer.node.test.ts.
+  describe('data item signer', () => {
+    const admin = { address: '0xeoa000000000000000000000000000000000003' } as import('thirdweb/wallets').Account
+    const publish = async (account: typeof admin, options?: object) => {
+      cfg.useModularExecutor = false
+      resolveSmartWalletForPublishMock.mockImplementationOnce(
+        () => Promise.resolve({ address: '0xpublisher00000000000000000000000000000004', account }) as never,
+      )
+      const { ensureSmartWalletThenPublish } = await import('./ensureSmartWalletThenPublish')
+      await ensureSmartWalletThenPublish(itemStub, account, async () => '0xany', options as never)
+      const [, , wallet, opts] = createPublishMock.mock.calls[0] as unknown as [
+        unknown,
+        string,
+        { dataItemSigner?: { address: string } },
+        { dataItemSigner?: unknown },
+      ]
+      return { wallet, opts }
+    }
+
+    test("the admin EOA is the wallet's signer, not the caller's choice", async () => {
+      const { wallet, opts } = await publish(admin)
+      expect(opts.dataItemSigner).toBeUndefined()
+      expect(wallet.dataItemSigner?.address).toBe(admin.address)
+    })
+
+    test("a registered session's signer isn't passed as the caller's choice", async () => {
+      const { fromThirdwebAccount } = await import('./adapters/thirdwebAccount')
+      const { setPublishWallet } = await import('./publishWalletRegistry')
+      const session = fromThirdwebAccount(admin, { kind: 'eoa' })
+      void setPublishWallet({ ...session, dataItemSigner: session.signer })
+      try {
+        expect((await publish(admin)).opts.dataItemSigner).toBeUndefined()
+      } finally {
+        void setPublishWallet(null)
+      }
+    })
+
+    test("the caller's signer is passed on, and a smart account is never its own data item signer", async () => {
+      const { fromThirdwebAccount } = await import('./adapters/thirdwebAccount')
+      const { signer } = fromThirdwebAccount(admin, { kind: 'eoa' })
+      const smart = { address: '0xpublisher00000000000000000000000000000004' } as typeof admin
+      const { wallet, opts } = await publish(smart, { dataItemSigner: signer })
+      expect(opts.dataItemSigner).toBe(signer)
+      expect(wallet.dataItemSigner).toBeUndefined()
+    })
+  })
 })

@@ -1,5 +1,6 @@
 import { bytes32ToArweaveTxId } from './archiveAnchor.js'
 import { ENCRYPTION_KEY_SCHEMA_UID } from './constants.js'
+import { decodedFields } from './decodedFields.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { withExcludeRevokedFilter } from './easRevokedFilter.js'
 import { normalizeBytes32Hex } from './easUid.js'
@@ -34,8 +35,6 @@ export type EncryptionKeyRegistration = {
   keystoreTx: string
 }
 
-type DecodedField = { name?: string; value?: { value?: unknown } }
-
 function hexBytes(value: unknown): Uint8Array | undefined {
   if (typeof value !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(value)) return undefined
   const out = new Uint8Array((value.length - 2) / 2)
@@ -45,14 +44,13 @@ function hexBytes(value: unknown): Uint8Array | undefined {
 
 function decodeRegistration(attestation: Attestation): EncryptionKeyRegistration | undefined {
   try {
-    const fields = JSON.parse(attestation.decodedDataJson) as DecodedField[]
-    const field = (name: string) => fields.find((f) => f.name === name)?.value?.value
-    const keyId = normalizeBytes32Hex(String(field('key_id')))
-    const suite = field('suite')
-    const recipientKey = hexBytes(field('recipient_key'))
-    const tagKey = hexBytes(field('tag_key'))
-    const bindingKey = hexBytes(field('binding_key'))
-    const bindingSignature = hexBytes(field('binding_signature'))
+    const fields = decodedFields(attestation.decodedDataJson)
+    const keyId = normalizeBytes32Hex(String(fields.get('key_id')))
+    const suite = fields.get('suite')
+    const recipientKey = hexBytes(fields.get('recipient_key'))
+    const tagKey = hexBytes(fields.get('tag_key'))
+    const bindingKey = hexBytes(fields.get('binding_key'))
+    const bindingSignature = hexBytes(fields.get('binding_signature'))
     if (!keyId || typeof suite !== 'string' || !recipientKey?.length || !tagKey?.length || !bindingKey?.length || !bindingSignature?.length) {
       return undefined
     }
@@ -67,7 +65,7 @@ function decodeRegistration(attestation: Attestation): EncryptionKeyRegistration
       tagKey,
       bindingKey,
       bindingSignature,
-      keystoreTx: bytes32ToArweaveTxId(String(field('keystore_tx'))),
+      keystoreTx: bytes32ToArweaveTxId(String(fields.get('keystore_tx'))),
     }
   } catch {
     return undefined

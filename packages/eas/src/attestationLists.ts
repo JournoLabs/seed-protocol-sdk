@@ -1,3 +1,4 @@
+import { decodedFields } from './decodedFields.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
 import { timedFetchQuery } from './easTiming.js'
@@ -69,19 +70,15 @@ export async function fetchAttestationsMatching(
 
 /** Named bytes32 fields of EAS `decodedDataJson`, lowercase; null if one is missing or not bytes32. */
 export function decodeBytes32Fields<K extends string>(decodedDataJson: string, names: readonly K[]): Record<K, string> | null {
-  let fields: unknown
+  let fields: Map<string, unknown>
   try {
-    fields = JSON.parse(decodedDataJson)
+    fields = decodedFields(decodedDataJson)
   } catch {
     return null
   }
-  if (!Array.isArray(fields)) return null
   const out = {} as Record<K, string>
   for (const name of names) {
-    const field = fields.find((f) => (f as { name?: unknown })?.name === name) as
-      | { value?: { value?: unknown } }
-      | undefined
-    const value = field?.value?.value
+    const value = fields.get(name)
     if (typeof value !== 'string' || !BYTES32.test(value.toLowerCase())) return null
     out[name] = value.toLowerCase()
   }

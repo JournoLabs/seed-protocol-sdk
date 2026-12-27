@@ -3,7 +3,7 @@ import { createPaymasterClient, entryPoint06Address } from 'viem/account-abstrac
 import { createSmartAccountClient } from 'permissionless'
 import { toThirdwebSmartAccount } from 'permissionless/accounts'
 import { requireManagedAccountFactoryAddress } from '../../config'
-import { isManagedAccountPublishError, PublishServiceUnreachableError } from '../../errors'
+import { isManagedAccountPublishError, isPublishGasError, PublishServiceUnreachableError } from '../../errors'
 import { getPublishRpcUrl, getPublishViemChain } from '../chainConfig'
 import { publishRpcTransportOptions } from '../chainClient'
 import { brandTxSender, type SeedSigner, type SeedTxSender } from '../seedSigner'
@@ -85,7 +85,7 @@ export async function createManagedAccountTxSender(
         const services = { bundlerUrl, rpcUrl, ...(sponsored && { paymasterUrl: options.paymasterUrl ?? bundlerUrl }) }
         return { transactionHash: await sendUserOpWithHeadroom(client, tx, address, services) }
       } catch (err) {
-        if (isManagedAccountPublishError(err) || err instanceof PublishServiceUnreachableError) throw err
+        if (isManagedAccountPublishError(err) || isPublishGasError(err) || err instanceof PublishServiceUnreachableError) throw err
         const msg = err instanceof Error ? err.message : String(err)
         throw new Error(
           `@seedprotocol/publish: ManagedAccount UserOp from ${address} failed (${msg}). Check that bundlerUrl and paymasterUrl support EntryPoint v0.6 on ${chain.name}.`,

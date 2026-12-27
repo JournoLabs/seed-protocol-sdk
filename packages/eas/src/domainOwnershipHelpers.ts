@@ -1,5 +1,6 @@
 import { keccak256Hex } from './keccak.js'
-import { bytes32FromNumberHex, normalizeBytes32Hex } from './easUid.js'
+import { asBytes32, asString, asUint64, decodedFields, type DecodedField } from './decodedFields.js'
+import { normalizeBytes32Hex } from './easUid.js'
 import { checksumAddress } from './utils.js'
 
 /** EAS schema definition for tool domain-ownership sidecar attestations (revocable). */
@@ -64,12 +65,6 @@ export type DomainOwnershipAssessStatus =
 export type DomainOwnershipAssessResult = {
   status: DomainOwnershipAssessStatus
   warnings: string[]
-}
-
-type DecodedField = {
-  name?: string
-  value?: unknown
-  type?: string
 }
 
 function utf8Bytes(s: string): Uint8Array {
@@ -161,62 +156,24 @@ export function hashDomainRegistryFingerprint(
   return ('0x' + keccak256Hex(utf8Bytes(JSON.stringify(payload)))) as `0x${string}`
 }
 
-function asBytes32(value: unknown): `0x${string}` {
-  if (typeof value === 'string') return normalizeBytes32Hex(value) as `0x${string}`
-  if (value && typeof value === 'object' && 'hex' in (value as object)) {
-    return bytes32FromNumberHex(String((value as { hex: string }).hex)) as `0x${string}`
-  }
-  // EAS decodedDataJson nests each field's value: { name, type, value }.
-  if (value && typeof value === 'object' && 'value' in (value as object)) {
-    return asBytes32((value as { value: unknown }).value)
-  }
-  return normalizeBytes32Hex(String(value ?? '')) as `0x${string}`
-}
-
-function asString(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (value && typeof value === 'object' && 'value' in (value as object)) {
-    return String((value as { value: unknown }).value ?? '')
-  }
-  return String(value ?? '')
-}
-
-function asUint64(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value)
-  if (typeof value === 'bigint') return Number(value)
-  if (typeof value === 'string' && value.trim() !== '') {
-    const n = Number(value)
-    return Number.isFinite(n) ? Math.trunc(n) : 0
-  }
-  if (value && typeof value === 'object' && 'value' in (value as object)) {
-    return asUint64((value as { value: unknown }).value)
-  }
-  return 0
-}
-
 /**
  * Decode DomainOwnership fields from EAS `decodedDataJson` or a JSON array of named fields.
  */
 export function decodeDomainOwnershipData(
   data: string | DecodedField[],
 ): DomainOwnershipDecoded {
-  const fields: DecodedField[] =
-    typeof data === 'string' ? (JSON.parse(data) as DecodedField[]) : data
-  const byName = new Map<string, DecodedField>()
-  for (const f of fields) {
-    if (f?.name) byName.set(f.name, f)
-  }
+  const fields = decodedFields(data)
 
   return {
-    domain: normalizeDomain(asString(byName.get('domain')?.value)),
-    claimer: normalizeClaimer(asString(byName.get('claimer')?.value)),
-    method: asString(byName.get('method')?.value),
-    challengeHash: asBytes32(byName.get('challengeHash')?.value),
-    verifiedAt: asUint64(byName.get('verifiedAt')?.value),
-    registryCreationDate: asString(byName.get('registryCreationDate')?.value),
-    registryExpirationDate: asString(byName.get('registryExpirationDate')?.value),
-    registryFingerprint: asBytes32(byName.get('registryFingerprint')?.value),
-    scope: asString(byName.get('scope')?.value),
+    domain: normalizeDomain(asString(fields.get('domain'))),
+    claimer: normalizeClaimer(asString(fields.get('claimer'))),
+    method: asString(fields.get('method')),
+    challengeHash: asBytes32(fields.get('challengeHash')),
+    verifiedAt: asUint64(fields.get('verifiedAt')),
+    registryCreationDate: asString(fields.get('registryCreationDate')),
+    registryExpirationDate: asString(fields.get('registryExpirationDate')),
+    registryFingerprint: asBytes32(fields.get('registryFingerprint')),
+    scope: asString(fields.get('scope')),
   }
 }
 

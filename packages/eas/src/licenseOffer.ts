@@ -1,5 +1,6 @@
 import { bytes32ToArweaveTxId } from './archiveAnchor.js'
 import { LICENSE_OFFER_SCHEMA_UID, ZERO_BYTES32 } from './constants.js'
+import { decodedFields } from './decodedFields.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { normalizeBytes32Hex } from './easUid.js'
 import { indexerUid } from './indexerUid.js'
@@ -26,16 +27,13 @@ export type LicenseOffer = {
 /** Version uids per request, as getAttestationChangesSince splits them. */
 const VERSION_UIDS_PER_REQUEST = 400
 
-type DecodedField = { name?: string; value?: { value?: unknown } }
-
 function decodeOffer(attestation: Attestation): LicenseOffer | undefined {
   try {
-    const fields = JSON.parse(attestation.decodedDataJson) as DecodedField[]
-    const field = (name: string) => fields.find((f) => f.name === name)?.value?.value
-    const termsHash = normalizeBytes32Hex(String(field('terms_hash')))
-    const spdx = field('spdx')
+    const fields = decodedFields(attestation.decodedDataJson)
+    const termsHash = normalizeBytes32Hex(String(fields.get('terms_hash')))
+    const spdx = fields.get('spdx')
     if (!termsHash || typeof spdx !== 'string' || spdx.trim() === '') return undefined
-    const legalTx = normalizeBytes32Hex(String(field('legal_tx')))
+    const legalTx = normalizeBytes32Hex(String(fields.get('legal_tx')))
     return {
       uid: attestation.id,
       attester: attestation.attester,

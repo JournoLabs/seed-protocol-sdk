@@ -4,7 +4,7 @@ import { keccak256, toHex } from 'viem'
 import { entryPoint08Address } from 'viem/account-abstraction'
 import { optimismSepolia } from 'viem/chains'
 import { initPublish } from '../../config'
-import { PublishServiceUnreachableError } from '../../errors'
+import { PublishGasError, PublishServiceUnreachableError } from '../../errors'
 import { attemptStatusAfterFailedSend } from '../../services/publish/actors/sendAttested'
 import { fromEthersWallet } from '../seedSigner'
 import { createManagedAccountTxSender } from './managedAccountTxSender'
@@ -190,5 +190,73 @@ describe('a ManagedAccount send when the bundler gives no response', () => {
     expect(b.sent).toHaveLength(1)
     expect(err.code).toBe('BUNDLER_UNREACHABLE')
     expect(err.userOpSent).toBe(true)
+  })
+})
+
+describe('a sponsored ManagedAccount send when the paymaster fails', () => {
+  const sponsored = (bundlerUrl: string, paymasterUrl?: string) =>
+    createManagedAccountTxSender({
+      signer,
+      bundlerUrl,
+      paymasterUrl,
+      managedAddress: `0x${'7'.repeat(40)}`,
+      factoryAddress: `0x${'8'.repeat(40)}`,
+    })
+  const failure = async (sender: ReturnType<typeof sponsored>): Promise<Error> =>
+    (await sender).sendTransaction(tx).then(
+      () => {
+        throw new Error('expected the send to fail')
+      },
+      (e: Error) => e,
+    )
+  /** An ERC-7677 paymaster that answers every request with a JSON-RPC error. */
+  const refusing = () =>
+    Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(req) {
+        const { id } = (await req.json()) as { id: number }
+        return Response.json({ jsonrpc: '2.0', id, error: { code: -32000, message: 'policy refused' } })
+      },
+    })
+
+  test('a refusal: SPONSOR_DECLINED, not sent', async () => {
+    const b = bundler()
+    const paymaster = refusing()
+    try {
+      const err = await failure(sponsored(b.url, `http://127.0.0.1:${paymaster.port}`))
+      expect(err).toBeInstanceOf(PublishGasError)
+      expect((err as PublishGasError).code).toBe('SPONSOR_DECLINED')
+      expect((err as PublishGasError).address).toBe(`0x${'7'.repeat(40)}`)
+      expect(b.sent).toHaveLength(0)
+      expect(attemptStatusAfterFailedSend(err)).toBe('notSent')
+    } finally {
+      paymaster.stop(true)
+      b.stop()
+    }
+  })
+
+  test('no response: SPONSOR_UNREACHABLE, not sent', async () => {
+    const b = bundler()
+    try {
+      const err = await failure(sponsored(b.url, deadUrl()))
+      expect(err).toBeInstanceOf(PublishGasError)
+      expect((err as PublishGasError).code).toBe('SPONSOR_UNREACHABLE')
+      expect(b.sent).toHaveLength(0)
+      expect(attemptStatusAfterFailedSend(err)).toBe('notSent')
+    } finally {
+      b.stop()
+    }
+  })
+
+  test("with the bundler's URL for the paymaster, an error can't be told apart and stays generic", async () => {
+    const b = bundler()
+    try {
+      const err = await failure(sponsored(b.url))
+      expect(err).not.toBeInstanceOf(PublishGasError)
+      expect(err.message).toContain('support EntryPoint v0.6')
+    } finally {
+      b.stop()
+    }
   })
 })

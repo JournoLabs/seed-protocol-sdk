@@ -13,6 +13,7 @@ import {
   parseDomainOwnershipTxtValue,
   type DomainOwnershipDecoded,
 } from '../src/domainOwnershipHelpers.js'
+import { nestedField } from './nestedField.js'
 import { normalizeBytes32Hex } from '../src/easUid.js'
 
 const claimer = '0x1111111111111111111111111111111111111111'
@@ -128,23 +129,16 @@ describe('domainOwnership helpers', () => {
 
   it('decodeDomainOwnershipData reads the nested values easscan returns', () => {
     const decodedSample = sampleDecoded()
-    // easscan (and SchemaEncoder.decodeData) nest each value as { name, type, value }.
-    const field = (name: string, type: string, value: unknown) => ({
-      name,
-      type,
-      signature: `${type} ${name}`,
-      value: { name, type, value },
-    })
     const json = JSON.stringify([
-      field('domain', 'string', decodedSample.domain),
-      field('claimer', 'address', decodedSample.claimer),
-      field('method', 'string', decodedSample.method),
-      field('challengeHash', 'bytes32', decodedSample.challengeHash),
-      field('verifiedAt', 'uint64', String(decodedSample.verifiedAt)),
-      field('registryCreationDate', 'string', decodedSample.registryCreationDate),
-      field('registryExpirationDate', 'string', decodedSample.registryExpirationDate),
-      field('registryFingerprint', 'bytes32', decodedSample.registryFingerprint),
-      field('scope', 'string', decodedSample.scope),
+      nestedField('domain', 'string', decodedSample.domain),
+      nestedField('claimer', 'address', decodedSample.claimer),
+      nestedField('method', 'string', decodedSample.method),
+      nestedField('challengeHash', 'bytes32', decodedSample.challengeHash),
+      nestedField('verifiedAt', 'uint64', { type: 'BigNumber', hex: '0x' + decodedSample.verifiedAt.toString(16) }),
+      nestedField('registryCreationDate', 'string', decodedSample.registryCreationDate),
+      nestedField('registryExpirationDate', 'string', decodedSample.registryExpirationDate),
+      nestedField('registryFingerprint', 'bytes32', decodedSample.registryFingerprint),
+      nestedField('scope', 'string', decodedSample.scope),
     ])
     const decoded = decodeDomainOwnershipData(json)
     expect(normalizeBytes32Hex(decoded.challengeHash)).toBe(

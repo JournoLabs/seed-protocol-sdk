@@ -97,7 +97,7 @@ Without more config the decline is found at the send, after the uploads. Set `pa
 
 ## ManagedAccount without Thirdweb
 
-A ManagedAccount is Thirdweb's account contract with Seed's executor extension. `createManagedAccountTxSender` sends from one through any ERC-4337 bundler that serves EntryPoint v0.6, using standard RPC and no Thirdweb SDK. Paymasters are asked with ERC-7677 `pm_getPaymasterStubData` and `pm_getPaymasterData`; `sponsored: false` skips them, and the account pays its own gas.
+A ManagedAccount is Thirdweb's account contract with Seed's executor extension. `createManagedAccountTxSender` sends from one through any ERC-4337 bundler that serves EntryPoint v0.6, using standard RPC and no Thirdweb SDK. Paymasters are asked with ERC-7677 `pm_getPaymasterStubData` and `pm_getPaymasterData`; `sponsored: false` skips them, and the account pays its own gas. When `paymasterUrl` differs from `bundlerUrl`, a refusal throws `PublishGasError` `SPONSOR_DECLINED` and a paymaster that can't be reached `SPONSOR_UNREACHABLE`; this sender never falls back to the user paying.
 
 ```ts
 initPublish({

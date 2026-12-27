@@ -1,5 +1,7 @@
 import { errorChain } from '../errorChain'
 
+export type SponsorFailure = 'declined' | 'deposit_low' | 'unreachable'
+
 /**
  * What a failed sponsored send says about the sponsor:
  * - `'declined'`: the paymaster answered with a JSON-RPC error
@@ -15,7 +17,7 @@ import { errorChain } from '../errorChain'
 export function classifySponsorFailure(
   err: unknown,
   urls: { paymasterUrl: string; bundlerUrl?: string },
-): 'declined' | 'deposit_low' | 'unreachable' | undefined {
+): SponsorFailure | undefined {
   const chain = errorChain(err)
   if (chain.some((e) => /\bAA31\b/i.test(errorText(e)))) return 'deposit_low'
   if (urls.bundlerUrl !== undefined && sameUrl(urls.bundlerUrl, urls.paymasterUrl)) return undefined

@@ -270,6 +270,14 @@ describe('getSeeds with a changelog', () => {
     expect(record.versionUid).not.toBe(v2)
   })
 
+  it('has no changelog for a seed whose versions are all revoked, from getSeeds or getSeed', async () => {
+    const { post } = addPostWithHistory(1)
+    for (const version of chain.versions) if (version.refUID === post) version.revoked = true
+    expect(await getSeed(post, withChangelog)).toBeNull()
+    expect((await getSeeds([post], withChangelog)).size).toBe(0)
+    expect(await getSeed(post, { ...withChangelog, include: 'data+changelog' })).toBeNull()
+  })
+
   it('applies since and limit to each seed', async () => {
     const posts = [addPostWithHistory(1), addPostWithHistory(2)].map((p) => p.post)
     const result = await getSeeds(posts, { ...opts, include: 'changelog', changelog: { granularity: 'property', since: 20 } })
@@ -377,6 +385,18 @@ describe('getSeeds with the item cache', () => {
     expect(changelogAgain).toBe(changelogFirst)
     expect(changelogAgain.data).toEqual({})
   })
+
+  it.each(['getSeed', 'getSeeds'])(
+    'leaves out the changelog of a seed whose versions are all revoked when %s reads it first',
+    async (first) => {
+      const { post } = addPostWithHistory(1)
+      for (const version of chain.versions) if (version.refUID === post) version.revoked = true
+      const withChangelog = { ...opts, include: 'changelog', changelog: { granularity: 'property' } } as const
+      const readOne = async () => expect(await getSeed(post, withChangelog)).toBeNull()
+      const readMany = async () => expect((await getSeeds([post], withChangelog)).size).toBe(0)
+      for (const read of first === 'getSeed' ? [readOne, readMany] : [readMany, readOne]) await read()
+    },
+  )
 
   it('reads a cached changelog again when one of its versions gets a property', async () => {
     const { post, v1 } = addPostWithHistory(1)

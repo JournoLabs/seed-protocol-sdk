@@ -79,6 +79,11 @@ describe('createPublish data item signer', () => {
     setConfigRef({ ...BASE_CONFIG, dataItemSigner: configured })
     expect(await spawnedSigner(plain, plain.signer.address)).toBe(configured)
     expect(await spawnedSigner(plain, plain.signer.address, { dataItemSigner: explicit })).toBe(explicit)
+    // The config's also wins over the signer a smart wallet brings, as ensureSmartWalletThenPublish passes it.
+    const smart = { ...eoa(), kind: 'smart' as const, dataItemSigner: eoa().signer }
+    expect(await spawnedSigner(smart, smart.signer.address)).toBe(configured)
+    setConfigRef(BASE_CONFIG)
+    expect(await spawnedSigner(smart, smart.signer.address)).toBe(smart.dataItemSigner)
   }, TEST_TIMEOUT_MS)
 })
 

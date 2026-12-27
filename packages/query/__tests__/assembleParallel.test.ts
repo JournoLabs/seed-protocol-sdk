@@ -124,7 +124,7 @@ describe('parallel requests in assembly', () => {
     const record = await getSeed(POST, { source: 'local', hydrateStorage: false })
     expect(record?.data.title).toBe('Hello')
 
-    expect(log.slice(0, 2).sort()).toEqual(['start seed', 'start versions 1'])
+    expect(log.slice(0, 2).sort()).toEqual(['start related seeds', 'start versions 1'])
     // Assembly reuses those versions instead of asking again.
     expect(log.filter((l) => l === 'start versions 1')).toHaveLength(1)
   })

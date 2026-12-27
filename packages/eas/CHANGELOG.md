@@ -2,6 +2,17 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `getSeedsBySchemaName` takes `timeCreated: { gte, lt }` (unix seconds) in its options, to list only the Seeds attested in that range.
+
+#### Fixes
+
+- `decodePublishedByData` and `decodePublishAuthorizationData` read `bytes32` fields from the indexer's rows. `seedUid`, `versionUid`, `batchHash` and `permissionsHash` came back as `''`, so `verifyPublishedByBatch` was false for every valid row.
+- `decodePublishAuthorizationData` and `decodeDomainOwnershipData` read `uint64` fields from the indexer's rows. `grantedAt`, `expiresAt` and `verifiedAt` came back as 0, so `assessPublishAuthorization` checked only the attestation's own expiry, not the grant's.
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking
