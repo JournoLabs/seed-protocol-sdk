@@ -142,19 +142,28 @@ describe('two tabs of one app', () => {
     open.push(a, b)
     await Promise.all([tabs.callSeedTab(a, 'init'), tabs.callSeedTab(b, 'init')])
 
-    const localId: string = await tabs.callSeedTab(a, 'insertSeed')
+    // Watched before the insert, and each write waits for both tabs' calls to the one before: a feed
+    // read that finds two writes calls once, and one that finds them apart calls twice.
+    const localId = `tab-seed-${Math.random().toString(36).slice(2, 10)}`
+    const bothCalled = (times: number) =>
+      vi.waitFor(
+        async () => {
+          expect(await tabs.callSeedTab(a, 'changeCalls', localId)).toBe(times)
+          expect(await tabs.callSeedTab(b, 'changeCalls', localId)).toBe(times)
+        },
+        { timeout: WAIT_TIMEOUT_MS },
+      )
+    await tabs.callSeedTab(a, 'watchSeed', localId)
     await tabs.callSeedTab(b, 'watchSeed', localId)
+
+    await tabs.callSeedTab(a, 'insertSeed', localId)
+    await bothCalled(1)
     await tabs.callSeedTab(a, 'touchSeed', localId)
-    await vi.waitFor(async () => expect(await tabs.callSeedTab(b, 'changeCalls', localId)).toBe(1), {
-      timeout: WAIT_TIMEOUT_MS,
-    })
+    await bothCalled(2)
 
     // And the other way.
-    await tabs.callSeedTab(a, 'watchSeed', localId)
     await tabs.callSeedTab(b, 'touchSeed', localId)
-    await vi.waitFor(async () => expect(await tabs.callSeedTab(a, 'changeCalls', localId)).toBe(1), {
-      timeout: WAIT_TIMEOUT_MS,
-    })
+    await bothCalled(3)
   }, 60000)
 
   it("a synced property row on an existing version reaches the other tab's loaded item", async () => {
