@@ -22,6 +22,8 @@ import {
   seedRow,
   versionRow,
 } from '../../verify/__tests__/fixtures/eas'
+import { dataItem, utf8 } from '../../verify/__tests__/fixtures/dataItem'
+import { fakeNetwork } from '../../verify/__tests__/fixtures/network'
 import {
   clearLocalQuerySource,
   getSeed,
@@ -208,5 +210,77 @@ describe.each([
     expect(items).toEqual(Object.keys(expected).map((key) => `${key}: passed`).sort())
     expect(result.values.status).toBe('passed')
     expect(result.attestations.status).toBe('passed')
+  })
+})
+
+/** An expanded related object and an Html body read from a gateway, as a page shows them. */
+describe('query and verify agree on an expanded record with its body hydrated', () => {
+  const image = 'i'.repeat(43)
+  // A link query re-hosts onto its own first gateway.
+  const body = dataItem(utf8(`<p>A post</p><img src="https://ar.seedprotocol.io/raw/${image}">`), {
+    tags: [{ name: 'Content-Type', value: 'text/html' }],
+  })
+  const storage = seedRow({ definition: 'bytes32 html', time: 300 })
+  const storageVersion = versionRow(storage, { time: 310 })
+  const txId = propertyRow(storageVersion, {
+    definition: 'string storage_transaction_id',
+    values: [body.txId],
+    time: 320,
+  })
+  const identity = seedRow({ definition: 'bytes32 identity', time: 300 })
+  const identityVersion = versionRow(identity, { time: 310 })
+  const identityName = propertyRow(identityVersion, { definition: 'string name', values: ['Ada'], time: 320 })
+  const article = seedRow({ time: 300 })
+  const version = versionRow(article, { time: 310 })
+  const properties = [
+    propertyRow(version, { values: ['Hydrated'], time: 320 }),
+    propertyRow(version, { definition: 'bytes32 author_id', values: [identity.id], time: 320 }),
+    propertyRow(version, { definition: 'bytes32 html', values: [storage.id], time: 320 }),
+  ]
+  const all = [article, version, ...properties, storage, storageVersion, txId, identity, identityVersion, identityName]
+
+  const querySeeds = [
+    { seed: article, name: 'post' },
+    { seed: storage, name: 'html' },
+    { seed: identity, name: 'identity' },
+  ].map(({ seed, name }) => ({ ...toQueryRow(seed), schema: { schemaNames: [{ name }] } }))
+  const children = (refUIDs: string[]) =>
+    all.filter((row) => refUIDs.includes(row.refUID)).map(toQueryRow)
+
+  const network = fakeNetwork(all, [body])
+
+  beforeAll(() => {
+    vi.stubGlobal('fetch', network.fetch)
+    registerLocalQuerySource({
+      kind: 'local',
+      getSeedByUid: async (id) => querySeeds.find((s) => s.id === id) ?? null,
+      getSeedsByUids: async (ids) => querySeeds.filter((s) => ids.includes(s.id)),
+      listSeedsBySchemaName: async () => [],
+      listSeedsBySchemaNameForMonth: async () => [],
+      getVersionsForSeed: async (id) => children([id]),
+      getVersionsForSeeds: async (ids) => children(ids),
+      getPropertiesForVersionUids: async (ids) => children(ids),
+    })
+  })
+  afterAll(() => vi.unstubAllGlobals())
+
+  it('passes every value, the body and the related object', async () => {
+    setQueryModels(null)
+    const record = (await getSeed(article.id, { source: 'local', relations: 'expand', hydrateStorage: true }))!
+    expect(record.data.html).toContain('<p>A post</p>')
+    expect(record.data.author).toMatchObject({ seedUid: identity.id, name: 'Ada' })
+
+    const result = await verifySeed(record, { asOf: AS_OF, easEndpoint: ENDPOINT, fetch: network.fetch })
+
+    const data = Object.keys(record.data).filter((key) => ![...metadata, '_feedFieldStorageModels'].includes(key))
+    const items = result.values.items!.map(({ key, status }) => `${key}: ${status}`).sort()
+    expect(items).toEqual(data.map((key) => `${key}: passed`).sort())
+    expect(result.values.status).toBe('passed')
+    expect(result.attestations.status).toBe('passed')
+    expect(result.storage.status).toBe('passed')
+    const related = result.related.author!
+    expect(related.values.status).toBe('passed')
+    expect(related.attestations.status).toBe('passed')
+    expect(related.values.items!.filter((i) => i.status !== 'passed')).toEqual([])
   })
 })
