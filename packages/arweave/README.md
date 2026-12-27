@@ -45,8 +45,10 @@ const body = await fetchArweaveRawTextAcrossGateways(txId)
 ```
 
 `readArweaveRawAcrossGateways(txId)` asks the same gateways once each and returns `{ bytes, attempts }`,
-where each attempt is `{ baseUrl, outcome }` and `outcome` is the HTTP status, `'timeout'`, `'network'`
-(the request threw; in a browser this includes an answer blocked by CORS), `'empty'` or `'unreadable'`.
+where each attempt is `{ baseUrl, outcome }` and `outcome` is the HTTP status, `'timeout'`
+(no response, or a body that stalled partway), `'network'` (the request threw; in a browser this includes
+an answer blocked by CORS), `'empty'`, `'unreadable'`, or, with `maxBytes` and `accept`, `'too-large'` and
+`'refused'`.
 Use it to say why a read missed.
 
 Override the fallback list with `ARWEAVE_READ_GATEWAYS` or `NEXT_PUBLIC_ARWEAVE_READ_GATEWAYS` (comma-separated hosts).

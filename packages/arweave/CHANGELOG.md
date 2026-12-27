@@ -6,11 +6,12 @@ All notable changes to this package are documented in this file.
 
 #### Features
 
-- `readArweaveRawAcrossGateways` and `fetchArweaveRawBytesAcrossGateways` take `maxBytes` and `accept`. A gateway whose body is over `maxBytes`, or that `accept(bytes)` turns down, is passed over and the next one asked; its attempt's outcome is `'too-large'` or `'refused'`. With `maxBytes`, `timeoutMs` also covers reading the body. The options type is exported as `ArweaveRawReadOptions`.
+- `readArweaveRawAcrossGateways` and `fetchArweaveRawBytesAcrossGateways` take `maxBytes` and `accept`. A gateway whose body is over `maxBytes`, or that `accept(bytes)` turns down, is passed over and the next one asked; its attempt's outcome is `'too-large'` or `'refused'`. With `maxBytes`, `timeoutMs` covers reading the whole body. The options type is exported as `ArweaveRawReadOptions`.
 - New `extractArweaveTxId(raw)`: the Arweave transaction id in a stored value (a bare id, an id with a file extension, or a URL or path with one), or undefined. It takes no part of a longer run, such as an EAS uid.
 
 #### Fixes
 
+- A gateway that sends part of a body and then stalls no longer hangs the read. `readArweaveRawAcrossGateways`, `fetchArweaveRawBytesAcrossGateways` and `fetchArweaveRawTextAcrossGateways` record `'timeout'` and ask the next gateway when no more of the body arrives for `timeoutMs` (default 10 seconds). `getTransactionData` moves on from a stalled preferred gateway and rejects when the configured proxy stalls, and `downloadFiles` reports the transaction as failed. A slow body that keeps arriving is still read to the end.
 - `queryArweaveGatewayTransactionWithFallback` keeps the port of the GraphQL URL it is given. `http://127.0.0.1:4000/graphql` was asked as `http://127.0.0.1`, so a gateway on a non-default port was never reached and the data item id went to the default public gateways.
 
 #### Other

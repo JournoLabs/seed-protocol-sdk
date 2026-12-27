@@ -1,5 +1,5 @@
 import type { EncryptionIdentity, KeystoreUnlock } from '@seedprotocol/encryption'
-import { ZERO_BYTES32, bytes32ToArweaveTxId, getEncryptionKeysFromEas, type EncryptionKeyRegistration } from '@seedprotocol/eas'
+import { ZERO_BYTES32, bytes32ToArweaveTxId, checksumAddresses, getEncryptionKeysFromEas, type EncryptionKeyRegistration } from '@seedprotocol/eas'
 import { readArweaveRawAcrossGateways } from '@seedprotocol/sdk'
 import { EncryptionIdentityError } from '~/errors'
 import { getPublishViemChain } from '~/helpers/chainConfig'
@@ -70,7 +70,9 @@ function trackPrompts(unlock: KeystoreUnlock, prompt: { asked: boolean; failed: 
  * The account's registrations EAS on chain confirms, revoked ones included, grouped by key id: the
  * current key's first, then newest first. Within a group the one to open first comes first.
  */
-async function confirmedRegistrations(account: string) {
+async function confirmedRegistrations(given: string) {
+  const [account] = checksumAddresses([given])
+  if (!account) return { groups: [], currentKeyId: undefined }
   const chainId = getPublishViemChain().id
   const listed = (await getEncryptionKeysFromEas({ attester: account, includeRevoked: true })).filter((r) => isUsableKey(r, account, chainId))
   const statuses = await Promise.all(listed.map((r) => registrationStatusOnChain(r, account)))
