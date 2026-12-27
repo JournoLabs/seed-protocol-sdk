@@ -81,6 +81,7 @@
     }
   },
   "devDependencies": {
+    "@seedprotocol/verify": "workspace:*",
     "@types/bun": "1.4.3",
     "@types/pluralize": "^0.0.33",
     "rimraf": "^6.0.1",

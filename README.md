@@ -83,6 +83,7 @@ For full guides on schema, models, properties, items, files, and the CLI, see **
 | [`@seedprotocol/publish`](packages/publish) | Publish flow (EAS attestations + Arweave uploads) |
 | [`@seedprotocol/vite`](packages/vite) | Vite plugin for browser apps |
 | [`@seedprotocol/query`](packages/query) | Canonical Seed JSON queries over EAS or local SQLite |
+| [`@seedprotocol/verify`](packages/verify) | Checks a record or a page's receipt against EAS and Arweave |
 | [`@seedprotocol/feed`](packages/feed) | RSS, Atom and JSON Feed generation |
 | [`@seedprotocol/feed-hyper`](packages/feed-hyper) | Hyperdrive / Hyperswarm feed distribution |
 | [`@seedprotocol/gateway-hyper`](packages/gateway-hyper) | Hyperswarm HTTP tunnel for gateway + upload API |

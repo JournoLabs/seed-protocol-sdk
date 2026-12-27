@@ -11,6 +11,8 @@ export default defineConfig({
       { find: /^@seedprotocol\/eas\/lite$/, replacement: src('eas/src/lite/index.ts') },
       { find: /^@seedprotocol\/eas$/, replacement: src('eas/src/index.ts') },
       { find: /^@seedprotocol\/eas\/node$/, replacement: src('eas/src/node/index.ts') },
+      // __tests__/verifyLockStep.test.ts reads the same attestations through query and verify.
+      { find: /^@seedprotocol\/verify$/, replacement: src('verify/src/index.ts') },
       { find: /^@seedprotocol\/arweave$/, replacement: src('arweave/src/index.ts') },
       { find: /^@seedprotocol\/arweave\/node$/, replacement: src('arweave/src/node/index.ts') },
       { find: /^@seedprotocol\/licensing$/, replacement: src('licensing/src/index.ts') },
