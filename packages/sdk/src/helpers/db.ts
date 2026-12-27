@@ -11,7 +11,7 @@ import {
 } from '@/seedSchema'
 import { ModelDefinitions } from '@/types'
 import { easName } from '@seedprotocol/eas'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { isSqliteBusyError } from '@/browser/db/sqliteBusyRetry'
@@ -23,6 +23,12 @@ import { refreshCachedProperties } from './cachedPropertyRefresh'
 // import { ModelProperty } from '@/ModelProperty/ModelProperty'
 import debug from 'debug'
 import { clearNameMatchLevels } from '@/db/read/nameMatchLevels'
+import {
+  metadataPropertyNameForms,
+  readModelMetadataProperties,
+  type MetadataProperty,
+} from '@/db/read/metadataProperty'
+import { AmbiguousModelError } from '@/Model/errors'
 import {
   resolveModelRecord,
   resolveModelRecordByNameOrType,
@@ -103,32 +109,50 @@ export async function getItemStoragePropertiesForModel(
 }
 
 /**
- * Moves a renamed property's pending outbox edits (ADR 0019) to its new name, so they apply as the
- * property's. Its metadata rows need no move: readers match them by property_id (decision D4).
- * Returns the number of ops renamed.
+ * Moves a model's pending outbox ops (ADR 0019) to its properties' new names, so each applies to
+ * the property it was made on. Metadata rows need no move: readers match them by property_id
+ * (decision D4). All names change in one statement, since moving them one at a time would merge the
+ * ops of two properties that swap names.
+ * @param before - The model's properties before the renames, by row id as `after`
  */
-export async function renamePendingWritesForProperty(
-  modelName: string,
-  oldPropertyName: string,
-  newPropertyName: string,
-): Promise<number> {
-  const db = BaseDb.getAppDb()
-  if (!db) return 0
-  const renamed = await db
+async function movePendingWritesToNewNames(
+  db: AppDb,
+  model: NewModelRecord,
+  before: MetadataProperty[],
+  after: MetadataProperty[],
+): Promise<void> {
+  // An op names its property by key or by a stored form (`authorId`); a key wins over another
+  // property's stored form, as findMetadataPropertyByName reads it.
+  const newNames = new Map(before.map((old) => [old.name, after.find((row) => row.id === old.id)?.name ?? old.name]))
+  for (const old of before) {
+    const storageName = after.find((row) => row.id === old.id)?.storageName
+    for (const form of metadataPropertyNameForms(old)) {
+      if (storageName && !newNames.has(form)) newNames.set(form, storageName)
+    }
+  }
+  const moves = [...newNames].filter(([from, to]) => from !== to)
+  if (moves.length === 0) return
+
+  // The model's items: by model_file_id, and items with none by type when only this model has the name
+  const owners: SQL[] = model.schemaFileId ? [eq(seeds.modelFileId, model.schemaFileId)] : []
+  const named = await resolveModelRecord(model.name, {}, db).catch((error) => {
+    if (error instanceof AmbiguousModelError) return undefined
+    throw error
+  })
+  if (named?.id === model.id) owners.push(and(isNull(seeds.modelFileId), eq(seeds.type, easName(model.name)))!)
+  if (owners.length === 0) return
+
+  const cases = moves.map(([from, to]) => sql`WHEN ${from} THEN ${to}`)
+  await db
     .update(pendingWrites)
-    .set({ propertyName: newPropertyName })
+    .set({ propertyName: sql`CASE ${pendingWrites.propertyName} ${sql.join(cases, sql` `)} END` })
     .where(
       and(
-        eq(pendingWrites.propertyName, oldPropertyName),
+        inArray(pendingWrites.propertyName, moves.map(([from]) => from)),
         eq(pendingWrites.status, 'pending'),
-        inArray(
-          pendingWrites.seedLocalId,
-          db.select({ localId: seeds.localId }).from(seeds).where(eq(seeds.type, easName(modelName))),
-        ),
+        inArray(pendingWrites.seedLocalId, db.select({ localId: seeds.localId }).from(seeds).where(or(...owners))),
       ),
     )
-    .returning({ opId: pendingWrites.opId })
-  return renamed.length
 }
 
 type AppDb = NonNullable<ReturnType<typeof BaseDb.getAppDb>>
@@ -290,6 +314,7 @@ export const addModelsToDb = async (
 
       const definitions = schemaFileData?.propertyDefinitions?.get(modelName) ?? {}
       const propertyFileIds = schemaFileData?.propertyFileIds?.get(modelName)
+      const propertiesBefore = await readModelMetadataProperties(db, modelRecord.id!)
       if (propertyFileIds) updatedPropertyFileIds.push(...(await freePropertyNames(db, modelRecord.id!, propertyFileIds)))
       for (const [propertyName, propertyValues] of Object.entries(definitions)) {
         if (!propertyValues) {
@@ -331,6 +356,10 @@ export const addModelsToDb = async (
           { keepStoredSchemaFileId: !propertyFileId, keepEditedRow: true },
         )
         if (changed && row?.schemaFileId) updatedPropertyFileIds.push(row.schemaFileId)
+      }
+      if (propertiesBefore.length > 0) {
+        const propertiesAfter = await readModelMetadataProperties(db, modelRecord.id!)
+        await movePendingWritesToNewNames(db, modelRecord, propertiesBefore, propertiesAfter)
       }
     } catch (error) {
       // Go on, so the error thrown below names every model that fails

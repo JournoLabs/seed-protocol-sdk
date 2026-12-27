@@ -5,13 +5,13 @@ import {
   setGetPublisherForNewSeeds,
   setPublishExecutor,
   setRevokeExecutor,
-  whenLeaderTab,
   type TransactionTag,
 } from '@seedprotocol/sdk'
 import type { Chain } from 'viem'
 import type { InAppWalletAuth } from 'thirdweb/wallets'
 import { revokeAttestations } from './services/revoke/revokeAttestations'
 import { publishItem } from './helpers/publishItem'
+import { runArweaveL1FinalizeWithClient } from './services/arweaveL1Finalize/followClient'
 import {
   configureEasReadChain,
   expectEasReadChain,
@@ -439,13 +439,7 @@ export function initPublish(c: PublishConfig): void {
   })
   setPublishExecutor(publishItem)
   setRevokeExecutor(revokeAttestations)
-  // Polls every 45 s; one tab is enough (docs/MULTI_TAB.md). Starts on takeover if this tab
-  // isn't the leader yet.
-  void whenLeaderTab()
-    .then(() => import('./services/arweaveL1Finalize/worker'))
-    .then((m) => {
-      m.startArweaveL1FinalizeWorker()
-    })
+  runArweaveL1FinalizeWithClient()
   setAdditionalSyncAddresses(async () => {
     if (c.useModularExecutor && c.modularAccountModuleContract) {
       return [c.modularAccountModuleContract]

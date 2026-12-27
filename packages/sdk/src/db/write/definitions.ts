@@ -503,10 +503,12 @@ export async function upsertPropertyRow(
  *
  * - A property the file no longer has keeps that name. Its row stays, since it can hold a published
  *   schema uid and item values can point at it. A file that brings the id back renames it back.
- * - A property the file has under another name (a swap) gets that name from its own upsert. A
- *   locally edited row, which that upsert leaves alone, gets it here and keeps its other fields.
+ * - A property the file has under another name (a swap, or a new property reusing its old name)
+ *   gets that name from its own upsert. A locally edited row, which that upsert leaves alone, gets
+ *   it here and keeps its other fields.
  *
- * A name no stored id claims is left where it is: `upsertPropertyRow` takes that row by name.
+ * A new property's name is left on a row whose id the file doesn't have: `upsertPropertyRow` takes
+ * that row by name.
  * @param fileIds - The file's properties: name → id
  * @returns The schema_file_ids of the renamed rows
  */
@@ -527,12 +529,20 @@ export async function freePropertyNames(
   // Rows that take their file name: every unedited one, and an edited one that loses its name
   const renaming = rows.filter((row) => row.isEdited !== true)
   const displaced = new Set<NameRow>()
-  for (const row of renaming) {
-    const name = fileNameOf(row)
-    const holder = name === undefined || name === row.name ? undefined : rowByName.get(name)
-    if (!holder || displaced.has(holder)) continue
+  const displace = (holder: NameRow | undefined) => {
+    if (!holder || displaced.has(holder)) return
     displaced.add(holder)
     if (holder.isEdited === true) renaming.push(holder)
+  }
+  // A new property would take the row of a renamed one by its old name
+  const storedIds = new Set(rows.map((row) => row.schemaFileId))
+  for (const [name, id] of fileIds) {
+    const holder = storedIds.has(id) ? undefined : rowByName.get(name)
+    if (holder && fileNameOf(holder) !== undefined) displace(holder)
+  }
+  for (const row of renaming) {
+    const name = fileNameOf(row)
+    if (name !== undefined && name !== row.name) displace(rowByName.get(name))
   }
 
   const rename = (row: NameRow, name: string) => db.update(properties).set({ name }).where(eq(properties.id, row.id))
