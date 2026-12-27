@@ -11,7 +11,6 @@ import {
   GET_PROPERTIES,
   GET_SCHEMAS,
   seedSchemaUid,
-  GET_SEEDS,
   GET_SEEDS_LEAN,
   GET_VERSIONS,
   VERSION_SCHEMA_UID,
@@ -142,7 +141,7 @@ const fakeEasClient = {
       return { schemas: ids.map((id) => ({ id, schema: SCHEMA_DEFINITIONS[id] })) }
     }
     const key =
-      doc === GET_SEEDS || doc === GET_SEEDS_LEAN
+      doc === GET_SEEDS_LEAN
         ? 'itemSeeds'
         : doc === GET_VERSIONS
           ? 'itemVersions'
@@ -150,12 +149,10 @@ const fakeEasClient = {
             ? 'itemProperties'
             : null
     if (!key) throw new Error('fake EAS: unexpected query')
-    // Only GET_SEEDS selects `schema { schemaNames }`.
-    const selectsSchema = doc === GET_SEEDS
     const rows = easAttestations()
       .filter((a) => matches(a, vars.where))
       .sort((a, b) => b.timeCreated - a.timeCreated)
-      .map(({ schema, ...rest }) => (selectsSchema ? { ...rest, schema } : rest))
+      .map(({ schema: _schema, ...rest }) => rest)
     const skip = vars.skip ?? 0
     return { [key]: vars.take != null ? rows.slice(skip, skip + vars.take) : rows.slice(skip) }
   },

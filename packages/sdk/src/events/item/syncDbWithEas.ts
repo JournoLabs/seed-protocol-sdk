@@ -37,7 +37,7 @@ import {
   generateId,
 } from '@/helpers'
 import { modelPropertiesToObject } from '@/helpers/model'
-import { GET_SEEDS, isSeedAttestation, withSeedSchemaNames } from '@seedprotocol/eas'
+import { GET_SEEDS_LEAN, isSeedAttestation, withSeedSchemaNames } from '@seedprotocol/eas'
 import {
   getAllAddressesFromDb,
   getItemStoragePropertiesForModel,
@@ -1152,7 +1152,7 @@ const getRelatedSeedsAndVersions = async (state: SyncRunState, signal?: AbortSig
 
   // No `revoked` filter, like `getSeedsFromSchemaUids({ excludeRevoked: false })` in the main sync.
   const { itemSeeds: fetched } = await abortable(
-    easClient.request(GET_SEEDS, {
+    easClient.request(GET_SEEDS_LEAN, {
       where: {
         id: {
           in: uids,

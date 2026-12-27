@@ -13,7 +13,6 @@ import { ARCHIVE_ANCHOR_SCHEMA_UID, LICENSE_OFFER_SCHEMA_UID, VERSION_SCHEMA_UID
 import {
   GET_PROPERTIES,
   GET_SCHEMAS,
-  GET_SEEDS,
   GET_ATTESTATION_CHANGES,
   GET_SEEDS_LEAN,
   GET_VERSIONS,
@@ -179,7 +178,7 @@ export const getSeedsFromSchemaUids = async ({
       [...addresses].sort(),
     ],
     queryFn: async () =>
-      easClient.request(GET_SEEDS, {
+      easClient.request(GET_SEEDS_LEAN, {
         where,
       }),
   })) as { itemSeeds: Attestation[] }

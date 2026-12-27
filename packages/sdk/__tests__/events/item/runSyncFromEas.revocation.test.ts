@@ -53,7 +53,7 @@ const fakeEasClient = {
       (d: any) => d.kind === 'OperationDefinition',
     )?.name?.value as string
     fakeEas.rawRequests.push({ operation, where: variables.where })
-    if (operation === 'GetSeeds')
+    if (operation === 'GetSeedsLean')
       return { itemSeeds: filterFake(variables.where, fakeEas.seeds) }
     if (operation === 'GetVersions')
       return {
@@ -216,7 +216,7 @@ describe('runSyncFromEas: revocations', () => {
 
   const relatedSeedRequests = () =>
     fakeEas.rawRequests
-      .filter((r) => r.operation === 'GetSeeds')
+      .filter((r) => r.operation === 'GetSeedsLean')
       .map((r) => r.where?.id?.in as string[])
 
   const seedRow = async (seedUid: string): Promise<SeedType | undefined> => {
