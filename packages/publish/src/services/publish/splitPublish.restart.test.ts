@@ -57,6 +57,8 @@ const world = vi.hoisted(() => ({
   failUpload: false,
   /** While set, every gas estimate fails, so the attestation fails before anything is sent. */
   failEstimates: false,
+  /** Every request's gas in an estimate. */
+  estimatePerRequest: 0n,
 }))
 
 vi.mock('~/helpers/chainClient', async (importOriginal) => {
@@ -70,7 +72,7 @@ vi.mock('~/helpers/chainClient', async (importOriginal) => {
       return new Promise<bigint>(() => {})
     }
     const { args } = decodeFunctionData({ abi: multiPublishAbi, data })
-    return BigInt((args[0] as unknown[]).length) * ESTIMATE_PER_REQUEST
+    return BigInt((args[0] as unknown[]).length) * world.estimatePerRequest
   }
   const readContract = async ({ functionName, args }: { functionName: string; args: [Address, bigint] }) => {
     if (functionName !== 'getNonce') throw new Error(`unexpected read ${functionName}`)
@@ -305,6 +307,7 @@ beforeEach(() => {
     reportSizes: true,
     failUpload: false,
     failEstimates: false,
+    estimatePerRequest: ESTIMATE_PER_REQUEST,
   })
 })
 
@@ -536,6 +539,7 @@ describe('the bytes a publish uploaded', () => {
   }
 
   it('is the data item of a publish sent in one transaction', async () => {
+    world.estimatePerRequest = ESTIMATE_PER_REQUEST / 10n
     const proc = await startReadyProcess()
     const post = await createPost(proc, { files: false })
     await proc.helpers.waitForPropertyInstances(post)
