@@ -46,7 +46,7 @@ To customize database settings, you'll need to pass a `dbConfig` object. The `Db
 
 ```typescript
 interface DbConfig {
-  dbUrl?: string      // Database URL (defaults to `${filesDir}/db/seed.db`)
+  dbUrl?: string      // File path or file: URL (defaults to seed.db in outDir)
   outDir?: string     // Directory for the SQLite file + applied SDK SQL migrations (defaults to `${filesDir}/db`)
 }
 ```
@@ -175,7 +175,7 @@ await client.init({
 ## Notes
 
 - All `dbConfig` properties are optional. If not provided, sensible defaults are used based on `filesDir`.
-- The `dbUrl` can be a relative path or a `file:` URL.
+- The `dbUrl` is a relative or absolute path, or a `file:` URL. `init` fails for `:memory:` and for other URLs, such as `libsql://`.
 - The SDK will create directories automatically if they don't exist.
 - For production deployments, use absolute paths for `dbUrl` to avoid path resolution issues.
 

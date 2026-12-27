@@ -13,20 +13,28 @@ import * as schema from '@/seedSchema'
 import { Observable, Subject, interval, switchMap, distinctUntilChanged, startWith, takeUntil } from 'rxjs'
 import { ENTITY_CHANGES_PRUNE_EVERY_MS, pruneEntityChanges } from '@/db/entityChangesPrune'
 import { recreateBackupPath, recreateIfOlderThanMinimumUpgradeVersion } from '@/db/minimumUpgradeVersion'
+import type { DbConfig } from '@/types'
 
 const logger = debug('seedSdk:node:db:Db')
 
-export interface DbConfig {
-  dbUrl?: string
-  outDir?: string
-}
+const resolveOutDir = (filesDir: string, config?: DbConfig): string =>
+  config?.outDir || path.join(filesDir, 'db')
 
-function resolveDbPaths(filesDir: string, config?: DbConfig) {
-  const outDir = config?.outDir || path.join(filesDir, 'db')
-  const dbPath = config?.dbUrl
-    ? (config.dbUrl.startsWith('file:') ? config.dbUrl.replace(/^file:/, '') : config.dbUrl)
-    : path.join(outDir, 'seed.db')
-  return { outDir, dbPath }
+/**
+ * The libsql `file:` URL of the database: `dbUrl` when it is one, else the file at `dbUrl` or, by
+ * default, `seed.db` in `outDir`. Throws for `:memory:` and for a URL with another scheme, which
+ * would otherwise name a local file. A single letter before the colon is a Windows drive.
+ */
+export function resolveDbUrl(filesDir: string, config?: DbConfig): string {
+  const dbUrl = config?.dbUrl
+  if (!dbUrl) return `file:${path.resolve(resolveOutDir(filesDir, config), 'seed.db')}`
+  if (dbUrl.startsWith('file:')) return dbUrl
+  if (dbUrl.startsWith(':memory:') || /^[a-z][a-z0-9+.-]+:\/\//i.test(dbUrl)) {
+    // Not the value itself: a remote URL can carry a token.
+    const kind = dbUrl.startsWith(':memory:') ? ':memory:' : `${dbUrl.slice(0, dbUrl.indexOf(':'))}://`
+    throw new Error(`dbConfig.dbUrl must be a file path or a file: URL; ${kind} databases are not supported`)
+  }
+  return `file:${path.resolve(dbUrl)}`
 }
 
 /**
@@ -96,9 +104,8 @@ function copyDirRecursive(sourceDir: string, targetDir: string) {
   }
 }
 
-/** The file a local libsql `file:` URL opens; undefined for `:memory:` and remote URLs. */
+/** The file a local libsql `file:` URL opens; undefined for `file::memory:`. */
 const localDbFilePath = (dbUrl: string): string | undefined => {
-  if (!dbUrl.startsWith('file:')) return undefined
   const filePath = dbUrl.slice('file:'.length).split('?')[0]
   if (!filePath || filePath === ':memory:') return undefined
   return filePath.startsWith('//') ? filePath.replace(/^\/\/(localhost)?/, '') : filePath
@@ -133,7 +140,7 @@ export class NodeDb implements IDb {
    * Copy prebuilt SQL migrations into the app db directory (overwrite to stay current).
    */
   copyDrizzleFiles(filesDir: string, migrationsSourceDir?: string, config?: DbConfig): string {
-    const { outDir } = resolveDbPaths(filesDir, config)
+    const outDir = resolveOutDir(filesDir, config)
     const source = migrationsSourceDir || resolveSdkDrizzleMigrationsDir()
     logger('[Db.copyDrizzleFiles] copying from %s to %s', source, outDir)
     copyDirRecursive(source, outDir)
@@ -142,12 +149,13 @@ export class NodeDb implements IDb {
 
   async prepareDb(filesDir: string, config?: DbConfig) {
     const resolvedFilesDir = path.resolve(filesDir)
+    const dbUrl = resolveDbUrl(resolvedFilesDir, config)
 
     if (!fs.existsSync(resolvedFilesDir)) {
       fs.mkdirSync(resolvedFilesDir, { recursive: true })
     }
 
-    const { outDir, dbPath } = resolveDbPaths(resolvedFilesDir, config)
+    const outDir = resolveOutDir(resolvedFilesDir, config)
 
     if (!fs.existsSync(outDir)) {
       fs.mkdirSync(outDir, { recursive: true })
@@ -155,10 +163,6 @@ export class NodeDb implements IDb {
 
     // Install SDK migration SQL next to the DB (same source of truth as browser)
     this.copyDrizzleFiles(resolvedFilesDir, undefined, config)
-
-    const dbUrl = config?.dbUrl
-      ? (config.dbUrl.startsWith('file:') ? config.dbUrl : `file:${path.resolve(config.dbUrl)}`)
-      : `file:${path.resolve(dbPath)}`
 
     // libsql won't create the database's folder ("Unable to open connection … 14").
     const dbFilePath = localDbFilePath(dbUrl)
@@ -173,7 +177,7 @@ export class NodeDb implements IDb {
     // One connection for everything, transactions included (see singleConnectionTransactions)
     this.transactions = createSingleConnectionTransactions(client, schema)
     // Readers in other processes (a CLI on the same file) don't block a commit in WAL
-    if (localDbFilePath(dbUrl)) await client.execute('PRAGMA journal_mode = WAL')
+    if (dbFilePath) await client.execute('PRAGMA journal_mode = WAL')
     const db = drizzle(client, { schema })
 
     await recreateIfOlderThanMinimumUpgradeVersion(db, {

@@ -17,6 +17,7 @@ All notable changes to this package are documented in this file.
 - **Breaking:** `client.addModel` is removed. It saved the model's name and ignored its properties. Use `Model.create`.
 - **Breaking:** `MachineIds` keeps only `CLIENT_MANAGER`, `EAS_SYNC_MANAGER` and `ITEM`. No machine used the other ids.
 - **Breaking:** The client context (`ClientManagerContext`, read from `client.getService()`) has no `addressesSet`, `schemas`, `addresses`, `isSaving` or `saveError`. The first two were never set, and `ownedAddresses` holds what `addresses` did. `client.setAddresses` rejects with what `saveError` held. The service no longer takes a `setAddresses` event; call `client.setAddresses`.
+- **Breaking:** On Node, `client.init` fails when `dbConfig.dbUrl` is `:memory:` or a URL with a scheme other than `file:`, such as `libsql://host`. It created a local file under the working directory instead. Pass a file path or a `file:` URL.
 
 #### Features
 
