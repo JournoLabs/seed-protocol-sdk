@@ -2,12 +2,6 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
-
-#### Fixes
-
-- `verifySeed` doesn't compare the `readAt` that `@seedprotocol/query` puts on related objects. A property named `readAt` is still compared.
-
 ## 0.8.6 (2026-12-27)
 
 - New package. It exports the option and result types for checking a Seed record: `SeedVerification`, `VerifyOptions`, `VerifySeedOptions`, `VerifyCheck`, `CurrencyCheck`, `VerifyItem`, `CheckStatus` and `ItemStatus`.

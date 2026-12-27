@@ -16,8 +16,8 @@ export type SeedRecord = {
   /**
    * The time, in unix seconds, as of which the record was read from EAS: the `asOf` a receipt for
    * it takes. It is the local clock just before the call's first EAS request, or `asOf` when the
-   * read was pinned to an earlier time. Related seeds nested in `data` carry the same value, unless
-   * their schema has a `readAt` field of its own. A cached record keeps the value from the read
+   * read was pinned to an earlier time. It covers the related seeds nested in `data`, which carry
+   * none of their own. A cached record keeps the value from the read
    * that assembled it. Absent on a record read from the local database. A new value alone doesn't
    * change the collection ETag.
    */

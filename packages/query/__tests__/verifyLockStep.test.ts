@@ -25,12 +25,10 @@ import {
 import { dataItem, utf8 } from '../../verify/__tests__/fixtures/dataItem'
 import { fakeNetwork } from '../../verify/__tests__/fixtures/network'
 import {
-  assembleSeeds,
   clearLocalQuerySource,
   getSeed,
   registerLocalQuerySource,
   setQueryModels,
-  type QueryDataSource,
   type QueryModels,
 } from '../src/index'
 import type { AttestationLike } from '../src/types'
@@ -250,20 +248,19 @@ describe('query and verify agree on an expanded record with its body hydrated', 
     all.filter((row) => refUIDs.includes(row.refUID)).map(toQueryRow)
 
   const network = fakeNetwork(all, [body])
-  const source: QueryDataSource = {
-    kind: 'local',
-    getSeedByUid: async (id) => querySeeds.find((s) => s.id === id) ?? null,
-    getSeedsByUids: async (ids) => querySeeds.filter((s) => ids.includes(s.id)),
-    listSeedsBySchemaName: async () => [],
-    listSeedsBySchemaNameForMonth: async () => [],
-    getVersionsForSeed: async (id) => children([id]),
-    getVersionsForSeeds: async (ids) => children(ids),
-    getPropertiesForVersionUids: async (ids) => children(ids),
-  }
 
   beforeAll(() => {
     vi.stubGlobal('fetch', network.fetch)
-    registerLocalQuerySource(source)
+    registerLocalQuerySource({
+      kind: 'local',
+      getSeedByUid: async (id) => querySeeds.find((s) => s.id === id) ?? null,
+      getSeedsByUids: async (ids) => querySeeds.filter((s) => ids.includes(s.id)),
+      listSeedsBySchemaName: async () => [],
+      listSeedsBySchemaNameForMonth: async () => [],
+      getVersionsForSeed: async (id) => children([id]),
+      getVersionsForSeeds: async (ids) => children(ids),
+      getPropertiesForVersionUids: async (ids) => children(ids),
+    })
   })
   afterAll(() => vi.unstubAllGlobals())
 
@@ -285,16 +282,5 @@ describe('query and verify agree on an expanded record with its body hydrated', 
     expect(related.values.status).toBe('passed')
     expect(related.attestations.status).toBe('passed')
     expect(related.values.items!.filter((i) => i.status !== 'passed')).toEqual([])
-  })
-
-  it('passes a record read from EAS, whose related object carries readAt', async () => {
-    setQueryModels(null)
-    const [record] = await assembleSeeds('post', [querySeeds[0]!], {}, { ...source, kind: 'remote' })
-    expect(record!.data.author).toMatchObject({ readAt: expect.any(Number) })
-
-    const result = await verifySeed(record!, { asOf: AS_OF, easEndpoint: ENDPOINT, fetch: network.fetch })
-
-    expect(result.values.status).toBe('passed')
-    expect(result.related.author!.values.items!.filter((i) => i.status !== 'passed')).toEqual([])
   })
 })

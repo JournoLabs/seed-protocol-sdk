@@ -178,17 +178,11 @@ describe('readAt on a remote read', () => {
     expect(found.get(OTHER_POST)!.readAt).toBe(NOW)
   })
 
-  it('is the parent’s value on an expanded related seed', async () => {
+  it('is on the record, not on its expanded related seed', async () => {
     const record = (await getSeed(POST, plain))!
-    expect(record.data.author).toMatchObject({ seedUid: AUTHOR, name: 'Ada', readAt: NOW })
-    const pinned = (await getSeed(POST, { ...plain, asOf: 500 }))!
-    expect(pinned.data.author).toMatchObject({ readAt: 500 })
-  })
-
-  it('leaves a related seed’s own readAt field alone', async () => {
-    fake.properties.push(property(uid('44'), AUTHOR_VERSION, 'readAt', 'yesterday'))
-    const record = (await getSeed(POST, plain))!
-    expect(record.data.author).toMatchObject({ readAt: 'yesterday' })
+    expect(record.readAt).toBe(NOW)
+    expect(record.data.author).toMatchObject({ seedUid: AUTHOR, name: 'Ada' })
+    expect(record.data.author).not.toHaveProperty('readAt')
   })
 })
 
@@ -198,7 +192,6 @@ describe('readAt and the local source', () => {
   it.each(['local', 'auto'] as const)('is absent from a record the database answered (%s)', async (source) => {
     const record = (await getSeed(POST, { ...plain, source }))!
     expect(record).not.toHaveProperty('readAt')
-    expect(record.data.author).not.toHaveProperty('readAt')
     const listed = await queryBySchema('post', { ...plain, source })
     expect(listed.items[0]).not.toHaveProperty('readAt')
     expect((await getSeedAttestations([POST], { source })).get(POST)!.record).not.toHaveProperty('readAt')
@@ -273,18 +266,7 @@ describe('readAt and the query cache', () => {
 
     expect(first.items[0]!.readAt).toBe(NOW)
     expect(second.items[0]!.readAt).toBe(NOW + 60)
-    expect(second.items[0]!.data.author).toMatchObject({ readAt: NOW + 60 })
     expect(second.etag).toBe(first.etag)
     expect(await itemEtag()).toBe(firstItemEtag)
-  })
-
-  it('still changes the ETag when a related seed’s own readAt field changes', async () => {
-    fake.properties.push(property(uid('44'), AUTHOR_VERSION, 'readAt', 'yesterday'))
-    const first = await queryBySchema('post', options)
-    fake.properties.at(-1)!.decodedDataJson = JSON.stringify([
-      { value: { name: 'readAt', type: 'string', value: 'today' } },
-    ])
-    reportChange()
-    expect((await queryBySchema('post', options)).etag).not.toBe(first.etag)
   })
 })

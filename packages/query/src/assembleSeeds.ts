@@ -440,14 +440,6 @@ function expandRelationProperties(ctx: AssembleContext): void {
       }
       const isList = Array.isArray(value)
       const uids = isList ? (value as unknown[]) : [value]
-      const readAt = ctx.readAtBySeedUid.get(seedUid)
-      const cloneOf = (related: Record<string, unknown>, uid: string): Record<string, unknown> => {
-        const clone = { ...related }
-        ensureSeedIdentity(clone, uid)
-        // A schema's own `readAt` field stays as attested.
-        if (readAt !== undefined && !('readAt' in clone)) clone.readAt = readAt
-        return clone
-      }
 
       const expanded: unknown[] = []
       let didExpand = false
@@ -468,7 +460,8 @@ function expandRelationProperties(ctx: AssembleContext): void {
         const isImage = ctx.seedUidToModelType.get(uid) === IMAGE_SCHEMA
 
         if (isImage) {
-          const clone = cloneOf(related, uid)
+          const clone = { ...related } as Record<string, unknown>
+          ensureSeedIdentity(clone, uid)
           clone.schemaName = IMAGE_SCHEMA
           enrichImageSeedClone(clone)
           expanded.push(clone)
@@ -480,7 +473,9 @@ function expandRelationProperties(ctx: AssembleContext): void {
           expanded.push(uid)
           continue
         }
-        expanded.push(cloneOf(related, uid))
+        const clone = { ...related } as Record<string, unknown>
+        ensureSeedIdentity(clone, uid)
+        expanded.push(clone)
         didExpand = true
       }
 
