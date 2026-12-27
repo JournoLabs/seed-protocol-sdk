@@ -342,10 +342,10 @@ describe('openEncryptionIdentity with includeRevoked', () => {
     ])
   })
 
-  test('opens revoked keys when none is live', async () => {
+  test('opens revoked keys when none is live on chain, whatever the indexer says', async () => {
     const phrase = generateRecoveryPhrase()
     const identity = await createEncryptionIdentity()
-    await register(identity, [await phraseStanza(identity, phrase)], { revoked: true })
+    await register(identity, [await phraseStanza(identity, phrase)], { revoked: true, indexerSaysLive: true })
     const opened = await openEncryptionIdentity({ account: ACCOUNT, unlock: { recoveryPhrase: phrase }, includeRevoked: true })
     expect(opened.current).toBeUndefined()
     expect(opened.revoked.map((i) => i.keyId)).toEqual([identity.keyId])
