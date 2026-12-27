@@ -28,6 +28,7 @@ All notable changes to this package are documented in this file.
 #### Changes
 
 - `client.init` no longer copies the endpoints, `arweaveDomain`, `uploadApiBaseUrl` and gateway settings into the `app_state` table, where nothing read them. Rows saved by earlier versions stay and are ignored.
+- The browser no longer writes the migration SQL, journal and snapshot to `<filesDir>/db` in OPFS each time it opens the database. It ran the migrations from memory already. The snapshot is also gone from the browser bundle. Files written by earlier versions stay and are ignored. Node still copies its migrations to that folder and runs them from there.
 
 #### Fixes
 
