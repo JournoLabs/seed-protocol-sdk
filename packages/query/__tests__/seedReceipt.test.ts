@@ -9,6 +9,7 @@ import { seedVerificationState, verifyReceipt } from '@seedprotocol/verify'
 
 import type { IndexerRow } from '../../verify/src/eas/indexer'
 import { AUTHOR, fakeEas, propertyRow, seedRow, versionRow } from '../../verify/__tests__/fixtures/eas'
+import { fakeNetwork } from '../../verify/__tests__/fixtures/network'
 
 const fake = vi.hoisted(() => ({
   attestations: [] as Attestation[],
@@ -145,7 +146,8 @@ const verify = async (receipt: Parameters<typeof verifyReceipt>[0]) => {
   return { result, state: seedVerificationState(result).state }
 }
 
-const storageLeftOut = { key: 'html', reason: 'stored content: not built yet' }
+/** No gateway holds the Html body (`seedReceiptStorage.test.ts` covers bodies that are served). */
+const storageLeftOut = { key: 'html', reason: `no gateway served ${'b'.repeat(43)}` }
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -155,9 +157,11 @@ beforeEach(() => {
   fake.seedRequests = []
   rows = []
   publish(...ada.rows, ...grace.rows, ...other.rows, ...htmlRows, ...postRows, ...secondRows)
+  vi.stubGlobal('fetch', fakeNetwork(rows, []).fetch)
 })
 afterEach(() => {
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe('seedReceipt', () => {

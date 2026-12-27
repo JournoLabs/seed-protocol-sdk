@@ -1,0 +1,344 @@
+/**
+ * Storage entries in receipts: the stored body behind an Html, Image or File, named by its
+ * `storage_transaction_id` and hashed. Bodies and tags come from verify's fake gateway, attestations
+ * from its rows; every receipt goes through `verifyReceipt`.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Attestation } from '@seedprotocol/eas'
+import { decodeEasData, parseReceipt } from '@seedprotocol/eas/lite'
+import { seedVerificationState, verifyReceipt } from '@seedprotocol/verify'
+
+import type { IndexerRow } from '../../verify/src/eas/indexer'
+import { propertyRow, seedRow, versionRow } from '../../verify/__tests__/fixtures/eas'
+import { dataItem, sha, utf8 } from '../../verify/__tests__/fixtures/dataItem'
+import { fakeNetwork, type Item, type Outages } from '../../verify/__tests__/fixtures/network'
+
+const fake = vi.hoisted(() => ({ attestations: [] as Attestation[] }))
+
+vi.mock('../src/bootstrap.js', () => ({
+  initializeQueryPlatform: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock('@seedprotocol/eas', async (importOriginal) => {
+  const live = (rows: Attestation[], excludeRevoked = true) =>
+    Promise.resolve(rows.filter((row) => !excludeRevoked || !row.revoked))
+  return {
+    ...(await importOriginal<typeof import('@seedprotocol/eas')>()),
+    getSeedsByUidsFromEas: ({ uids, excludeRevoked }: { uids: string[]; excludeRevoked?: boolean }) =>
+      live(fake.attestations.filter((a) => uids.includes(a.id) && a.schema), excludeRevoked),
+    getItemVersionsFromEas: ({ seedUids, excludeRevoked }: { seedUids: string[]; excludeRevoked?: boolean }) =>
+      live(fake.attestations.filter((a) => seedUids.includes(a.refUID) && !a.schema), excludeRevoked),
+    getItemPropertiesFromEas: ({ versionUids, excludeRevoked }: { versionUids: string[]; excludeRevoked?: boolean }) =>
+      live(fake.attestations.filter((a) => versionUids.includes(a.refUID)), excludeRevoked),
+    setSchemaUidForSchemaDefinition: vi.fn(),
+  }
+})
+
+import { getSeed, seedReceipt, seedReceipts, type SeedRecord } from '../src/index'
+
+/** 2026-12-01T00:00:00Z, in unix seconds. */
+const NOW = 1_796_083_200
+const T = NOW - 10_000
+
+const hex = (bytes: Uint8Array) => Buffer.from(sha('sha256', bytes)).toString('hex')
+const lower = (uid: string) => uid.toLowerCase()
+
+/** An upload as publish makes it: `Content-SHA-256` is the hex SHA-256 of the bytes uploaded. */
+const upload = (body: Uint8Array, extra: { name: string; value: string }[] = [], contentType = 'text/html') =>
+  dataItem(body, {
+    tags: [
+      { name: 'Content-SHA-256', value: hex(body) },
+      { name: 'Content-Type', value: contentType },
+      ...extra,
+    ],
+  })
+
+/** A storage seed holding `txId`, under `definition` (the legacy schema is `bytes32`). */
+const storageSeed = (
+  model: 'html' | 'image',
+  value: string,
+  time: number,
+  definition = 'string storage_transaction_id',
+) => {
+  const seed = seedRow({ definition: `bytes32 ${model}`, time })
+  const version = versionRow(seed, { time: time + 1 })
+  const id = propertyRow(version, { definition, values: [value], time: time + 2 })
+  return { seed, version, id, rows: [seed, version, id] }
+}
+
+/** An article with a title and one Html field. */
+const article = (htmlSeed: IndexerRow, time: number) => {
+  const seed = seedRow({ time })
+  const version = versionRow(seed, { time: time + 1 })
+  const title = propertyRow(version, { values: ['Hello'], time: time + 2 })
+  const html = propertyRow(version, { definition: 'bytes32 html', values: [htmlSeed.id], time: time + 2 })
+  return { seed, version, title, rows: [seed, version, title, html] }
+}
+
+/** The indexer's JSON for a decoded value: integers come as `{ type: 'BigNumber', hex }`. */
+const indexed = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(indexed)
+  if (typeof value !== 'bigint') return value
+  return { type: 'BigNumber', hex: `0x${value.toString(16)}` }
+}
+
+/** A row as query's EAS reads return it: Seeds carry their model name. */
+const toAttestation = (row: IndexerRow): Attestation => {
+  const isSeed = /^0x0+$/.test(row.refUID)
+  return {
+    id: row.id,
+    refUID: row.refUID,
+    schemaId: row.schemaId,
+    time: row.time,
+    timeCreated: row.timeCreated,
+    attester: row.attester,
+    revoked: row.revoked,
+    revocationTime: row.revocationTime,
+    decodedDataJson: JSON.stringify(
+      decodeEasData(row.schemaDefinition, row.data).map(({ name, type, value }) => ({
+        name,
+        type,
+        value: { name, type, value: indexed(value) },
+      })),
+    ),
+    ...(isSeed && { schema: { schemaNames: [{ name: row.schemaDefinition.split(' ')[1] }] } }),
+  } as unknown as Attestation
+}
+
+let rows: IndexerRow[] = []
+let network: ReturnType<typeof fakeNetwork>
+
+/** Publishes `added` and serves `items` from every gateway. */
+const serve = (added: IndexerRow[], items: Item[], outages: Outages = {}) => {
+  rows = added
+  fake.attestations = rows.map(toAttestation)
+  network = fakeNetwork(rows, items, outages)
+  vi.stubGlobal('fetch', network.fetch)
+}
+
+const read = async (uid: string, relations: 'uids' | 'expand' = 'uids', hydrateStorage = false) =>
+  (await getSeed(uid, { relations, hydrateStorage, cache: false }))! as SeedRecord
+
+const verify = async (receipt: Parameters<typeof verifyReceipt>[0]) => {
+  const result = await verifyReceipt(parseReceipt(receipt), { fetch: network.fetch })
+  return { result, state: seedVerificationState(result).state }
+}
+
+const leftOutOf = (result: Awaited<ReturnType<typeof seedReceipt>>) => ('leftOut' in result ? result.leftOut : null)
+
+/** base64url id → the 32 bytes the legacy `bytes32 storage_transaction_id` holds. */
+const bytes32Of = (txId: string) => `0x${Buffer.from(txId, 'base64url').toString('hex')}`
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(NOW * 1000)
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+describe('storage entries', () => {
+  it('names the Html body of an article the same way whether it is hydrated or not', async () => {
+    const body = utf8('<p>Hydrated body one</p>')
+    const item = upload(body)
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const expanded = await read(post.seed.id, 'expand', true)
+    expect(expanded.data.html).toContain('Hydrated body one')
+    const fromBody = await seedReceipt(expanded, { asOf: NOW })
+    const fromUid = await seedReceipt(await read(post.seed.id), { asOf: NOW })
+
+    const entry = { key: 'html', uid: lower(html.id.id), storageSeedUid: lower(html.seed.id), txId: item.txId, sha256: hex(body) }
+    expect(fromBody.receipt!.storage).toEqual([entry])
+    expect(fromUid.receipt!.storage).toEqual([entry])
+    expect(fromBody.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(post.title.id) }])
+    expect(leftOutOf(fromBody)).toEqual([])
+    expect(leftOutOf(fromUid)).toEqual([])
+
+    const { result, state } = await verify(fromBody.receipt!)
+    expect(result.storage.status).toBe('passed')
+    expect(result.values.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('keys an Html seed read directly by storage_transaction_id and claims no such property', async () => {
+    const body = utf8('<p>Read directly</p>')
+    const item = upload(body)
+    const html = storageSeed('html', item.txId, T)
+    serve(html.rows, [item])
+
+    const record = await read(html.seed.id)
+    const result = await seedReceipt(record, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([
+      {
+        key: 'storage_transaction_id',
+        uid: lower(html.id.id),
+        storageSeedUid: lower(html.seed.id),
+        txId: item.txId,
+        sha256: hex(body),
+      },
+    ])
+    expect(result.receipt!.properties).toEqual([])
+    expect(leftOutOf(result)).toEqual([])
+
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.storage.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('keys images shown in reverse by their attested position', async () => {
+    const first = upload(utf8('png one'), [], 'image/png')
+    const second = upload(utf8('png two'), [], 'image/png')
+    const a = storageSeed('image', first.txId, T)
+    const b = storageSeed('image', second.txId, T + 5)
+    const seed = seedRow({ time: T + 10 })
+    const version = versionRow(seed, { time: T + 11 })
+    const images = propertyRow(version, { definition: 'bytes32[] image_ids', values: [[a.seed.id, b.seed.id]], time: T + 12 })
+    serve([...a.rows, ...b.rows, seed, version, images], [first, second])
+
+    const record = await read(seed.id, 'expand')
+    const shown = record.data.images as unknown[]
+    expect(shown).toHaveLength(2)
+    const result = await seedReceipt({ ...record, data: { ...record.data, images: [...shown].reverse() } }, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([
+      { key: 'images[0]', uid: lower(a.id.id), storageSeedUid: lower(a.seed.id), txId: first.txId, sha256: hex(utf8('png one')) },
+      { key: 'images[1]', uid: lower(b.id.id), storageSeedUid: lower(b.seed.id), txId: second.txId, sha256: hex(utf8('png two')) },
+    ])
+    expect(leftOutOf(result)).toEqual([])
+
+    const { result: checked } = await verify(result.receipt!)
+    expect(checked.storage.status).toBe('passed')
+  })
+
+  it('hashes the stored envelope of an encrypted body, not the text', async () => {
+    const envelope = utf8('seed-private/v1\nciphertext that only an entitled reader opens')
+    const item = upload(envelope, [{ name: 'Seed-Encryption', value: 'seed-private/v1' }], 'application/octet-stream')
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const result = await seedReceipt(await read(post.seed.id, 'expand', true), { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([expect.objectContaining({ key: 'html', txId: item.txId, sha256: hex(envelope) })])
+
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.storage.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('builds the entry for an Html field query could not hydrate, from the URL it kept', async () => {
+    const body = utf8('<p>Unread</p>')
+    const item = upload(body)
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const record = await read(post.seed.id)
+    const unread = {
+      ...record,
+      data: { ...record.data, html: `https://arweave.net/raw/${item.txId}` },
+      unreadStorage: ['html'],
+    }
+    const result = await seedReceipt(unread, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([
+      { key: 'html', uid: lower(html.id.id), storageSeedUid: lower(html.seed.id), txId: item.txId, sha256: hex(body) },
+    ])
+
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.storage.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('leaves out an Html field whose URL names another transaction', async () => {
+    const item = upload(utf8('<p>Attested</p>'))
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const record = await read(post.seed.id)
+    const result = await seedReceipt(
+      { ...record, data: { ...record.data, html: `https://arweave.net/raw/${'z'.repeat(43)}` } },
+      { asOf: NOW },
+    )
+    expect(result.receipt!.storage).toEqual([])
+    expect(leftOutOf(result)).toEqual([{ key: 'html', reason: 'shows other content than the attestation at asOf' }])
+
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('reads the id the legacy bytes32 schema holds, and leaves out a value that holds none', async () => {
+    const body = utf8('<p>Legacy</p>')
+    const item = upload(body)
+    const legacy = storageSeed('html', bytes32Of(item.txId), T, 'bytes32 storage_transaction_id')
+    const post = article(legacy.seed, T + 10)
+    const small = storageSeed('html', `0x${'0'.repeat(62)}20`, T + 20, 'bytes32 storage_transaction_id')
+    const other = article(small.seed, T + 30)
+    serve([...legacy.rows, ...post.rows, ...small.rows, ...other.rows], [item])
+
+    const [withId, withoutId] = await seedReceipts([await read(post.seed.id), await read(other.seed.id)], { asOf: NOW })
+    expect(withId!.receipt!.storage).toEqual([
+      { key: 'html', uid: lower(legacy.id.id), storageSeedUid: lower(legacy.seed.id), txId: item.txId, sha256: hex(body) },
+    ])
+    expect(withoutId!.receipt!.storage).toEqual([])
+    expect(leftOutOf(withoutId!)).toEqual([{ key: 'html', reason: 'no recoverable transaction id' }])
+    expect(withoutId!.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(other.title.id) }])
+
+    const { result: checked, state } = await verify(withId!.receipt!)
+    expect(checked.storage.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('hashes the body when the upload has no Content-SHA-256 tag', async () => {
+    const body = utf8('<p>Untagged</p>')
+    const item = dataItem(body, { tags: [{ name: 'Content-Type', value: 'text/html' }] })
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const result = await seedReceipt(await read(post.seed.id), { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([expect.objectContaining({ key: 'html', txId: item.txId, sha256: hex(body) })])
+    expect(network.urls.some((url) => url.endsWith(`/raw/${item.txId}`))).toBe(true)
+
+    const { result: checked } = await verify(result.receipt!)
+    expect(checked.storage.status).toBe('passed')
+  })
+
+  it('leaves the body out when no gateway serves its tags or bytes, and keeps the properties', async () => {
+    const item = upload(utf8('<p>Unreachable</p>'))
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item], { gatewaysDown: true })
+
+    const result = await seedReceipt(await read(post.seed.id), { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([])
+    expect(result.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(post.title.id) }])
+    expect(leftOutOf(result)).toEqual([{ key: 'html', reason: `no gateway served ${item.txId}` }])
+
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('asks for the tags of a body two records share once, and gives each record its entry', async () => {
+    const body = utf8('<p>Shared</p>')
+    const item = upload(body)
+    const html = storageSeed('html', item.txId, T)
+    const one = article(html.seed, T + 10)
+    const two = article(html.seed, T + 20)
+    serve([...html.rows, ...one.rows, ...two.rows], [item])
+
+    const results = await seedReceipts([await read(one.seed.id), await read(two.seed.id)], { asOf: NOW })
+    expect(network.tagRequests).toEqual([[item.txId]])
+    const entry = { key: 'html', uid: lower(html.id.id), storageSeedUid: lower(html.seed.id), txId: item.txId, sha256: hex(body) }
+    expect(results.map((r) => r.receipt!.storage)).toEqual([[entry], [entry]])
+
+    for (const result of results) {
+      const { result: checked } = await verify(result.receipt!)
+      expect(checked.storage.status).toBe('passed')
+    }
+  })
+})

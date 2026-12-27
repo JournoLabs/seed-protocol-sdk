@@ -1,0 +1,91 @@
+/**
+ * SHA-256 of stored bodies, for the `storage` entries of receipts: the `Content-SHA-256` tag when
+ * the upload carries one, else the bytes a read gateway serves.
+ */
+import { sha256 } from '@noble/hashes/sha2.js'
+import { bytesToHex } from '@noble/hashes/utils.js'
+import {
+  BaseArweaveClient,
+  DefaultArweaveClient,
+  getArweaveReadBaseUrls,
+  getTransactionTagsByIds,
+} from '@seedprotocol/arweave'
+
+const CONTENT_SHA256_TAG = 'Content-SHA-256'
+const HEX_SHA256 = /^[0-9a-f]{64}$/i
+const RAW_READ_TIMEOUT_MS = 15_000
+const CACHE_LIMIT = 10_000
+
+/** By transaction id: a transaction's body never changes. Oldest first, for eviction. */
+const cache = new Map<string, string>()
+
+function remember(txId: string, sha: string): void {
+  cache.set(txId, sha)
+  if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!)
+}
+
+/**
+ * The `Content-SHA-256` tag of each id that has a 64-hex one, from one batched GraphQL read.
+ * Publish computes the tag over the bytes it uploads, after encryption, so an encrypted body's
+ * tag is the hash of its envelope. A failed read gives no tags.
+ */
+async function taggedSha256s(txIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  let tags: Awaited<ReturnType<typeof getTransactionTagsByIds>>
+  try {
+    // A browser page reading through query alone has registered no Arweave client.
+    const client = BaseArweaveClient.isConfigured() ? undefined : new DefaultArweaveClient().getArweaveClient()
+    tags = await getTransactionTagsByIds(txIds, { client })
+  } catch {
+    return out
+  }
+  for (const [txId, list] of tags) {
+    const value = list.find((tag) => tag.name === CONTENT_SHA256_TAG)?.value.trim()
+    if (value && HEX_SHA256.test(value)) out.set(txId, value.toLowerCase())
+  }
+  return out
+}
+
+/** SHA-256 of the first non-empty body a read gateway serves with status 200, untransformed. */
+async function servedSha256(txId: string): Promise<string | undefined> {
+  for (const baseUrl of getArweaveReadBaseUrls()) {
+    try {
+      const response = await fetch(`${baseUrl.replace(/\/$/, '')}/raw/${encodeURIComponent(txId)}`, {
+        credentials: 'omit',
+        signal: AbortSignal.timeout(RAW_READ_TIMEOUT_MS),
+      })
+      if (response.status !== 200) continue
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      if (bytes.byteLength > 0) return bytesToHex(sha256(bytes))
+    } catch {
+      // Timed out or unreachable: the next gateway may serve it.
+    }
+  }
+  return undefined
+}
+
+/**
+ * Lowercase hex SHA-256 of each stored body, by transaction id. An id no gateway serves, by tag or
+ * by body, is absent.
+ */
+export async function storedBodySha256s(txIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const wanted: string[] = []
+  for (const txId of new Set(txIds)) {
+    const known = cache.get(txId)
+    if (known) out.set(txId, known)
+    else wanted.push(txId)
+  }
+  if (wanted.length === 0) return out
+
+  const tagged = await taggedSha256s(wanted)
+  const hashed = await Promise.all(
+    wanted.map(async (txId) => [txId, tagged.get(txId) ?? (await servedSha256(txId))] as const),
+  )
+  for (const [txId, sha] of hashed) {
+    if (!sha) continue
+    remember(txId, sha)
+    out.set(txId, sha)
+  }
+  return out
+}
