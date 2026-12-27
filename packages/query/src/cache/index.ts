@@ -4,7 +4,7 @@ import type { PersistentCache, QueryCacheConfig } from './types.js'
 
 export { CacheManager } from './CacheManager.js'
 export { loadQueryCacheConfig } from './config.js'
-export { buildAssembleOptionsKey } from './types.js'
+export { buildAssembleOptionsKey, toPathSegment } from './types.js'
 export type {
   CachedCollectionData,
   CachedItemData,

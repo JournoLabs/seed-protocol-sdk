@@ -33,7 +33,7 @@ Image metadata changes alone do not change a page 1 body's fingerprint; the body
 ## Cache Storage
 
 - **Memory** — active content + image metadata
-- **Files** — `{schema}-{format}.json`, page/archive variants, `image-metadata/{txId}.json`
+- **Files** — `{schema}-{format}.json`, page/archive variants, `image-metadata/{txId}.json`. In a schema name, characters other than letters, digits, `-` and `_` become `_` and a hash of the name is added.
 
 Do not confuse with query’s `collections/` and `items/` subdirectories in the same `CACHE_DIR`.
 

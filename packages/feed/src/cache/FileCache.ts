@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import { join } from 'path';
+import { toPathSegment } from '@seedprotocol/query';
 import type { CachedFeedContent, CacheConfig, CacheContentKeyOptions, CachedImageMetadata } from './types';
 import { buildContentKey } from './types';
 import type { ImageMetadata } from '../types';
@@ -34,14 +35,14 @@ export class FileCache {
     format: string,
     contentKeyOptions?: CacheContentKeyOptions
   ): string {
-    const key = buildContentKey(schemaName, format, contentKeyOptions);
+    const key = buildContentKey(toPathSegment(schemaName), format, contentKeyOptions);
     const filePart = key.replace(/:/g, '-');
     return join(this.cacheDir, `${filePart}.json`);
   }
 
   private getImageMetadataPath(transactionId: string): string {
     const imageMetadataDir = join(this.cacheDir, 'image-metadata');
-    return join(imageMetadataDir, `${transactionId}.json`);
+    return join(imageMetadataDir, `${toPathSegment(transactionId)}.json`);
   }
 
   private async ensureImageMetadataDir(): Promise<void> {

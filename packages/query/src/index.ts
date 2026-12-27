@@ -78,6 +78,7 @@ export {
   loadQueryCacheConfig,
   CacheManager,
   buildAssembleOptionsKey,
+  toPathSegment,
 } from './cache/index.js'
 export type {
   CachedCollectionData,

@@ -4,6 +4,10 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Features
+
+- New `toPathSegment(name)`: a name as one file name segment of letters, digits, `-` and `_`, with a hash of the name added when it had to change.
+
 #### Fixes
 
 - `getClaims`, `claimsByIdentity` and `pendingFor` return a copy of a cached answer. They returned the cached object, so sorting or editing a result changed what later reads returned.
@@ -11,6 +15,7 @@ All notable changes to this package are documented in this file.
 - `queryBySchemaForMonth` returns every Seed of the month from EAS. It stopped at the newest 1,000 without saying so, and feed archives, which use it, left out the rest.
 - `getSeed` with `include: 'changelog'` returns null for a Seed whose Versions are all revoked, as `getSeeds` leaves it out. It returned a record with an empty `versionUid`, and with the cache on `getSeeds` returned that record too if `getSeed` had read the Seed first.
 - `assembleSeedChangelog` gives the same answer for a Seed uid in upper case. It returned an empty changelog.
+- Cache files of two schema names that differ only in characters other than letters, digits, `-` and `_`, or only after 120 characters, are separate. The names shared a file.
 
 ## 0.8.5 (2026-12-11)
 
