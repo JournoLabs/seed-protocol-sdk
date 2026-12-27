@@ -57,6 +57,14 @@ describe('getArweaveReadGatewayHostsForPrimary', () => {
     expect(hosts).toEqual(['gateway.example', ...DEFAULT_ARWEAVE_GATEWAYS])
   })
 
+  it('keeps the port of a primary, and treats it as another gateway than the same host without one', () => {
+    expect(getArweaveReadGatewayHostsForPrimary('127.0.0.1:4000')).toEqual(['127.0.0.1:4000', ...DEFAULT_ARWEAVE_GATEWAYS])
+    expect(getArweaveReadGatewayHostsForPrimary(`${DEFAULT_ARWEAVE_HOST}:8443`)).toEqual([
+      `${DEFAULT_ARWEAVE_HOST}:8443`,
+      ...DEFAULT_ARWEAVE_GATEWAYS,
+    ])
+  })
+
   it('reads from no retired gateway, but still recognizes its links', () => {
     expect(DEFAULT_ARWEAVE_GATEWAYS).not.toContain('permagate.io')
     expect(isKnownArweaveGatewayHostname('permagate.io')).toBe(true)

@@ -77,10 +77,11 @@ export function isArweaveL1AnchoringComplete(status: ArweaveUploadStatusResponse
 export async function getArweaveUploadStatus(
   uploadApiBaseUrl: string,
   dataItemId: string,
+  init?: Pick<RequestInit, 'signal'>,
 ): Promise<ArweaveUploadStatusResponse | null> {
   const url = getUploadApiArweaveStatusUrl(uploadApiBaseUrl, dataItemId)
   try {
-    const response = await fetch(url)
+    const response = await fetch(url, { signal: init?.signal })
     if (!response.ok) {
       return null
     }
@@ -157,7 +158,7 @@ export async function queryArweaveGatewayTransaction(
 
 /**
  * Resolves GraphQL against the first healthy gateway (GET /info probe per host), then runs
- * {@link queryArweaveGatewayTransaction}. Host order: optional `graphqlUrl` hostname first, then
+ * {@link queryArweaveGatewayTransaction}. Host order: optional `graphqlUrl` host (with its port) first, then
  * {@link getDefaultArweaveReadGatewayHostsOrdered}.
  */
 export async function queryArweaveGatewayTransactionWithFallback(
@@ -173,7 +174,7 @@ export async function queryArweaveGatewayTransactionWithFallback(
     try {
       const u = new URL(trimmed)
       protocol = u.protocol === 'http:' ? 'http' : 'https'
-      preferredHost = u.hostname || null
+      preferredHost = u.host || null
     } catch {
       preferredHost = null
     }

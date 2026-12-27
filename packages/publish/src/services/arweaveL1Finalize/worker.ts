@@ -19,24 +19,29 @@ const logger = debug('seedProtocol:arweaveL1Finalize:worker')
  */
 const TICK_MS = 45_000
 
-let intervalId: ReturnType<typeof setInterval> | null = null
-
-export function startArweaveL1FinalizeWorker(): void {
-  if (intervalId != null) return
-  intervalId = setInterval(() => {
-    void runArweaveL1FinalizeTick()
-  }, TICK_MS)
-  void runArweaveL1FinalizeTick()
-}
-
-export function stopArweaveL1FinalizeWorker(): void {
-  if (intervalId != null) {
+/**
+ * Starts the follow-up: a tick now, then one every {@link TICK_MS}. Returns a function that stops
+ * it, aborts the requests a tick has open and resolves once no tick will touch the database again.
+ */
+export function startArweaveL1FinalizeWorker(): () => Promise<void> {
+  const controller = new AbortController()
+  const ticks = new Set<Promise<void>>()
+  const tick = () => {
+    const running: Promise<void> = runArweaveL1FinalizeTick(controller.signal)
+      .catch((err) => logger('tick failed', err))
+      .finally(() => ticks.delete(running))
+    ticks.add(running)
+  }
+  const intervalId = setInterval(tick, TICK_MS)
+  tick()
+  return async () => {
     clearInterval(intervalId)
-    intervalId = null
+    controller.abort()
+    await Promise.all(ticks)
   }
 }
 
-async function runArweaveL1FinalizeTick(): Promise<void> {
+async function runArweaveL1FinalizeTick(signal: AbortSignal): Promise<void> {
   let config: ReturnType<typeof getPublishConfig>
   try {
     config = getPublishConfig()
@@ -44,7 +49,6 @@ async function runArweaveL1FinalizeTick(): Promise<void> {
     return
   }
 
-  // initPublish may start this worker before Seed platformClassesInit configures BaseDb.
   if (!BaseDb.isAppDbReady()) return
   const db = BaseDb.getAppDb()
   if (!db) return
@@ -63,12 +67,14 @@ async function runArweaveL1FinalizeTick(): Promise<void> {
   const uploadedToTurbo = resolvePublishPayment(config).storage.uploadTo === 'turbo'
 
   for (const job of pending) {
+    if (signal.aborted) return
     const dataItemId = job.dataItemId
     try {
       let l1TxId = job.l1TransactionId
 
       if (uploadedToTurbo) {
-        const gql = await queryArweaveGatewayTransactionWithFallback(graphqlUrl, dataItemId)
+        const gql = await queryArweaveGatewayTransactionWithFallback(graphqlUrl, dataItemId, { signal })
+        if (signal.aborted) return
         const bundled = gql?.bundledInId ?? l1TxId ?? null
         if (bundled && gql?.blockHeight != null) {
           await db
@@ -86,7 +92,8 @@ async function runArweaveL1FinalizeTick(): Promise<void> {
       }
 
       if (!l1TxId) {
-        const gql = await queryArweaveGatewayTransactionWithFallback(graphqlUrl, dataItemId)
+        const gql = await queryArweaveGatewayTransactionWithFallback(graphqlUrl, dataItemId, { signal })
+        if (signal.aborted) return
         const bundled = gql?.bundledInId ?? null
         if (bundled) {
           l1TxId = bundled
@@ -101,7 +108,9 @@ async function runArweaveL1FinalizeTick(): Promise<void> {
         }
       }
 
-      const status = await getArweaveUploadStatus(uploadBase, dataItemId)
+      const status = await getArweaveUploadStatus(uploadBase, dataItemId, { signal })
+      // An aborted request reads as no status, which isn't one to save.
+      if (signal.aborted) return
       const statusStr = status ? JSON.stringify(status) : null
 
       if (status && isArweaveL1AnchoringComplete(status)) {
