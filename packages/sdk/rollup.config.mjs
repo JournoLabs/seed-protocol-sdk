@@ -1,7 +1,6 @@
 import typescript from '@rollup/plugin-typescript'
 import copy from 'rollup-plugin-copy'
 import tsConfigPaths from 'rollup-plugin-tsconfig-paths'
-import commonjs from '@rollup/plugin-commonjs'
 import alias from '@rollup/plugin-alias'
 import { fileURLToPath } from 'url'
 import path from 'path'
@@ -20,7 +19,7 @@ const postProcess = () => {
 
 /**
  * @rollup/plugin-typescript can leave open handles so the CLI never exits after a
- * successful multi-config build. Force a clean exit on the final config only.
+ * successful build. Force a clean exit.
  */
 function forceExitAfterBuildPlugin() {
   return {
@@ -136,12 +135,12 @@ function twoStepDynamicImportPlugin() {
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const config = [
-  // ESM build
+  // ESM build, the only one: package.json's "require" conditions point at these files too, which
+  // Node 22.12+ loads via require(esm). One module graph means no second copy of the SDK's singletons.
   {
     input: {
       main: 'src/index.ts',
       node: 'src/node/index.ts',
-      vite: 'src/vite/index.ts', // Separate entry for vite plugin (Node.js only)
       drizzle: 'src/drizzle/index.ts',
       'platform.node': 'src/platform/index.node.ts',
       'platform.browser': 'src/platform/index.browser.ts',
@@ -167,7 +166,6 @@ const config = [
       '@seedprotocol/eas/node',
       '@seedprotocol/arweave',
       '@seedprotocol/query',
-      '@seedprotocol/vite',
       // Resolved by the consumer through package.json `imports` (browser vs Node platform).
       '#seed-node-platform',
     ],
@@ -193,73 +191,6 @@ const config = [
         ],
       }),
       twoStepDynamicImportPlugin(),
-      postProcess(),
-    ],
-  },
-  // CommonJS build of the Vite plugin only, for CommonJS vite configs.
-  // The SDK entries have no CJS build: package.json's "require" conditions
-  // point at the ESM files, which Node 22.12+ loads via require(esm).
-  // One module graph means no second copy of the SDK's singletons.
-  {
-    input: {
-      'vite.cjs': 'src/vite/index.ts',
-    },
-    output: [
-      {
-        dir: 'dist',
-        format: 'cjs',
-        sourcemap: true,
-        preserveModules: false,
-        entryFileNames: '[name]',
-        // CJS chunks go under dist/cjs/ so they do not overwrite ESM chunks in dist/.
-        // They need the .cjs extension: the package is "type": "module", so Node
-        // would load .js chunks as ESM and every require()d export would be undefined.
-        chunkFileNames: 'cjs/[name]-[hash].cjs',
-      },
-    ],
-    external: (id) => {
-      if (id === '@seedprotocol/feed') return true
-      if (id === '@seedprotocol/eas' || id === '@seedprotocol/eas/node') return true
-      if (id === '@seedprotocol/arweave') return true
-      if (id === '@seedprotocol/query') return true
-      if (id === '@seedprotocol/vite') return true
-      // Mark browser imports as external for Node.js build
-      if (id.includes('/browser/') || id.includes('\\browser\\')) {
-        return true
-      }
-      // Standard externals
-      return [
-        'drizzle-orm',
-        'path-browserify',
-        '@zenfs/core',
-        '@zenfs/dom',
-        'arweave',
-        'better-sqlite3',
-        'react',
-        'react-dom',
-        'fsevents',
-        'mocha',
-      ].includes(id) || id.startsWith('drizzle-orm/') || id.startsWith('@zenfs/')
-    },
-    plugins: [
-      json(),
-      alias({
-        entries: [
-          { find: /^@\/(.*)$/, replacement: path.resolve(__dirname, 'src/$1') }
-        ]
-      }),
-      tsConfigPaths({
-        tsConfigPath: './tsconfig.cjs.json',
-      }),
-      typescript({
-        exclude: ['__tests__/**/*', 'src/browser/**/*', 'scripts/**/*', '**/scripts/**/*'],
-        jsx: 'react',
-        tsconfig: './tsconfig.cjs.json',
-        include: ['src/**/*'],
-      }),
-      commonjs({
-        include: ['node_modules/**'],
-      }),
       postProcess(),
       forceExitAfterBuildPlugin(),
     ],

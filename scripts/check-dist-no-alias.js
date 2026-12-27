@@ -10,7 +10,7 @@
  * path mapping. (The rewrite-dts-alias-to-relative.js script must run after
  * tsc to fix this.)
  *
- * Scans all .js files under dist/ (excludes dist/cjs/) and all .d.ts under dist/src/.
+ * Scans all .js files under dist/ and all .d.ts under dist/src/.
  * Exits 0 if no violations; exits 1 and prints file:line on violation.
  */
 
@@ -32,9 +32,7 @@ function* walkJsFiles(dir) {
   if (!existsSync(dir)) return
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
-    const relFromDist = path.relative(distDir, full)
     if (entry.isDirectory()) {
-      if (relFromDist === 'cjs' || relFromDist.startsWith('cjs' + path.sep)) continue
       yield* walkJsFiles(full)
     } else if (entry.isFile() && entry.name.endsWith('.js')) {
       yield full

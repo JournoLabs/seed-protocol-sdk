@@ -51,14 +51,6 @@
   "bugs": {
     "url": "https://github.com/JournoLabs/seed-protocol-sdk/issues"
   },
-  "peerDependencies": {
-    "@seedprotocol/vite": "workspace:*"
-  },
-  "peerDependenciesMeta": {
-    "@seedprotocol/vite": {
-      "optional": true
-    }
-  },
   "dependencies": {
     "@libsql/client": "^0.15.15",
     "@noble/hashes": "^2.5.0",
@@ -128,16 +120,6 @@
         "default": "./dist/drizzle.js"
       }
     },
-    "./vite": {
-      "import": {
-        "types": "./dist/src/vite/index.d.ts",
-        "default": "./dist/vite.js"
-      },
-      "require": {
-        "types": "./dist/src/vite/index.d.ts",
-        "default": "./dist/vite.cjs"
-      }
-    },
     "./package.json": "./package.json"
   },
   "imports": {
@@ -148,11 +130,9 @@
   },
   "devDependencies": {
     "@rollup/plugin-alias": "^6.0.0",
-    "@rollup/plugin-commonjs": "^29.0.0",
     "@rollup/plugin-json": "^6.1.0",
     "@rollup/plugin-typescript": "^12.1.2",
     "@seedprotocol/encryption": "workspace:*",
-    "@seedprotocol/vite": "workspace:*",
     "arweave": "^3.1.0",
     "better-sqlite3": "^13.2.0",
     "graphql": "^16.10.0",

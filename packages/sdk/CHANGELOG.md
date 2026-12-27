@@ -14,6 +14,7 @@ All notable changes to this package are documented in this file.
 - **Breaking:** The `claimUnpublishedDrafts` export is removed. Use `client.claimUnpublishedDrafts(publisher)`, which also updates loaded Items.
 - **Breaking:** `parseAddressesPersistedPayload` is removed. An `ADDRESSES_PERSISTED_EVENT` payload is an `AddressesPersistedPayload` already.
 - **Breaking:** `DbConfig.schemaDir` (`config.dbConfig`) is removed. Nothing read it; delete it from your config.
+- **Breaking:** `@seedprotocol/sdk/vite` is removed, with its CommonJS build. Import `seedVitePlugin` from `@seedprotocol/vite`, the same function, and list that package in your own dependencies. The SDK no longer has an optional peer on it.
 - **Breaking:** `client.addModel` is removed. It saved the model's name and ignored its properties. Use `Model.create`.
 - **Breaking:** `MachineIds` keeps only `CLIENT_MANAGER`, `EAS_SYNC_MANAGER` and `ITEM`. No machine used the other ids.
 - **Breaking:** The client context (`ClientManagerContext`, read from `client.getService()`) has no `addressesSet`, `schemas`, `addresses`, `isSaving` or `saveError`. The first two were never set, and `ownedAddresses` holds what `addresses` did. `client.setAddresses` rejects with what `saveError` held. The service no longer takes a `setAddresses` event; call `client.setAddresses`.
