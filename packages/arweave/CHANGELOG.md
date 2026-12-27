@@ -2,6 +2,16 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `queryArweaveGatewayTransactionWithFallback` keeps the port of the GraphQL URL it is given. `http://127.0.0.1:4000/graphql` was asked as `http://127.0.0.1`, so a gateway on a non-default port was never reached and the data item id went to the default public gateways.
+
+#### Other
+
+- `getArweaveUploadStatus` takes an optional third argument, `{ signal }`, as the gateway queries do. An aborted request resolves null.
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking
