@@ -1,6 +1,12 @@
 import { decodeEasNumber, isEasEmptyValue, isNumericEasType, isUnfilledReference } from '@seedprotocol/eas'
+import {
+  changelogValuesEqual,
+  isRelationProperty,
+  recordKeysOf,
+  toCamelCase,
+} from '@seedprotocol/eas/lite'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
-import { isRelationProperty, relationPropertyKey } from './listRelationKey.js'
+import { modelListRelationKey } from './queryModels.js'
 import type {
   AttestationLike,
   ChangelogEntry,
@@ -8,26 +14,6 @@ import type {
   PropertyChangelogEntry,
   VersionChangelogEntry,
 } from './types.js'
-
-const toCamelCase = (str: string): string => {
-  return str.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-}
-
-/**
- * Stable-ish deep equality for changelog value comparison.
- */
-export function changelogValuesEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true
-  if (a === undefined || b === undefined) return false
-  if (a === null || b === null) return a === b
-  if (typeof a !== typeof b) return false
-  if (typeof a !== 'object') return false
-  try {
-    return JSON.stringify(a) === JSON.stringify(b)
-  } catch {
-    return false
-  }
-}
 
 export type DecodedProperty = {
   propertyName: string
@@ -50,17 +36,17 @@ export function decodePropertyAttestation(
   if (!parsed.ok) return null
 
   const metadata = parsed.metadata
-  let propertyNameSnake = metadata.name
-  if (!propertyNameSnake) return null
+  const name = metadata.name
+  if (!name) return null
 
   const easType = metadata.type
-  let isRelation = false
-  let isList = false
-  if (isRelationProperty(propertyNameSnake, easType)) {
-    isRelation = true
-    isList = Array.isArray(metadata.value)
-    propertyNameSnake = relationPropertyKey(propertyNameSnake, isList, modelName)
-  }
+  const isRelation = isRelationProperty(name, easType)
+  const isList = isRelation && Array.isArray(metadata.value)
+  const { key, alias } = recordKeysOf(
+    name,
+    { isRelation, isList },
+    isList ? modelListRelationKey(name, modelName) : undefined,
+  )
 
   let propertyValue: string | string[] = metadata.value as string | string[]
   // An unfilled reference slot names no seed: absent, as in records
@@ -73,11 +59,10 @@ export function decodePropertyAttestation(
     propertyValue = decimal ?? JSON.stringify(propertyValue)
   }
 
-  const camelName = toCamelCase(propertyNameSnake)
   return {
-    propertyName: propertyNameSnake,
+    propertyName: key,
     value: propertyValue,
-    camelName: camelName !== propertyNameSnake ? camelName : undefined,
+    camelName: alias,
     ...(isEasEmptyValue(easType, metadata.value) && { removed: true }),
   }
 }

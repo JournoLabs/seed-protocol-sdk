@@ -1,7 +1,7 @@
-import { utf8ToBytes } from '@noble/hashes/utils.js'
-import { keccak256Hex } from './keccak.js'
+import { schemaUid as computeSchemaUid } from './lite/uid.js'
 
 const BYTES32_PREFIX = 'bytes32 '
+const ZERO_RESOLVER = `0x${'0'.repeat(40)}`
 
 /**
  * UID of the schema Seed attests under for `definition` (e.g. `string title`): Seed registers every
@@ -11,12 +11,7 @@ const BYTES32_PREFIX = 'bytes32 '
  * Seed's (ADR 0035).
  */
 export function seedSchemaUid(definition: string): `0x${string}` {
-  const text = utf8ToBytes(definition)
-  const packed = new Uint8Array(text.length + 21)
-  packed.set(text, 0)
-  // 20 zero bytes for the resolver, then `true`.
-  packed[text.length + 20] = 1
-  return `0x${keccak256Hex(packed)}`
+  return computeSchemaUid(definition, ZERO_RESOLVER, true)
 }
 
 /**

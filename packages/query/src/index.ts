@@ -46,8 +46,8 @@ export {
   diffPropertyAttestations,
   applyChangelogFilters,
   decodePropertyAttestation,
-  changelogValuesEqual,
 } from './changelog.js'
+export { changelogValuesEqual } from '@seedprotocol/eas/lite'
 
 export type {
   SeedData,

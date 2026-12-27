@@ -7,12 +7,10 @@ import {
   pickLatestPropertyAttestationsByRefAndSchema,
   keepAttestationsFromRefAttester,
 } from '@seedprotocol/eas'
+import { isRelationProperty, recordKeysOf } from '@seedprotocol/eas/lite'
 import { getArweaveUrlForTransaction } from '@seedprotocol/arweave'
-import {
-  isRelationProperty,
-  relationPropertyKey,
-  tryCoerceJsonStringArray,
-} from './listRelationKey.js'
+import { tryCoerceJsonStringArray } from './listRelationKey.js'
+import { modelListRelationKey } from './queryModels.js'
 import { enrichImageSeedClone } from './imageRelationEnrichment.js'
 import { hydrateArweaveRichTextInItems } from './hydrateArweaveRichText.js'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
@@ -31,10 +29,6 @@ import {
 } from './types.js'
 
 const IMAGE_SCHEMA = 'image'
-
-const toCamelCase = (str: string): string => {
-  return str.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())
-}
 
 type AssembleContext = {
   seedUidToModelType: Map<string, string>
@@ -148,8 +142,8 @@ async function processItemProperty(
 
   const metadata = parsed.metadata
 
-  let propertyNameSnake = metadata.name
-  if (!propertyNameSnake) {
+  const name = metadata.name
+  if (!name) {
     return
   }
 
@@ -157,15 +151,13 @@ async function processItemProperty(
   let isList = false
   const easType = metadata.type
   // A one-field attestation's schema is exactly `<type> <name>`.
-  if (easType) setSchemaUidForSchemaDefinition({ text: `${easType} ${propertyNameSnake}`, schemaUid: property.schemaId })
+  if (easType) setSchemaUidForSchemaDefinition({ text: `${easType} ${name}`, schemaUid: property.schemaId })
   // A removed property (ADR 0021): absent from the seed, and a zero uid is no related seed
   if (isEasEmptyValue(easType, metadata.value)) return
   const seedUidForProperty = ctx.versionUidToSeedUid.get(property.refUID)
-  if (isRelationProperty(propertyNameSnake, easType)) {
+  if (isRelationProperty(name, easType)) {
     isRelation = true
     isList = Array.isArray(metadata.value)
-    const modelName = seedUidForProperty && ctx.seedUidToModelType.get(seedUidForProperty)
-    propertyNameSnake = relationPropertyKey(propertyNameSnake, isList, modelName || undefined)
     // A reference slot the publisher's multiPublish never filled names no seed: a relation holding
     // one is absent, and a list keeps its other members.
     if (Array.isArray(metadata.value)) {
@@ -191,16 +183,20 @@ async function processItemProperty(
     return
   }
 
+  const modelName = ctx.seedUidToModelType.get(seedUidForProperty)
+  const { key, alias } = recordKeysOf(
+    name,
+    { isRelation, isList },
+    isList ? modelListRelationKey(name, modelName || undefined) : undefined,
+  )
   const existingItem = ctx.assembledItems.get(seedUidForProperty) || {}
-  existingItem[propertyNameSnake] = propertyValue
-  const propertyNameCamel = toCamelCase(propertyNameSnake)
-  if (propertyNameCamel !== propertyNameSnake) {
-    existingItem[propertyNameCamel] = propertyValue
-  }
+  existingItem[key] = propertyValue
+  if (alias) existingItem[alias] = propertyValue
   ctx.assembledItems.set(seedUidForProperty, existingItem)
   if (isRelation) {
     const relationKeys = ctx.relationKeysBySeedUid.get(seedUidForProperty) ?? new Set<string>()
-    relationKeys.add(propertyNameSnake).add(propertyNameCamel)
+    relationKeys.add(key)
+    if (alias) relationKeys.add(alias)
     ctx.relationKeysBySeedUid.set(seedUidForProperty, relationKeys)
   }
 }

@@ -67,6 +67,7 @@ const workspaceSourceAliases = (platform) => {
     exact('@seedprotocol/archive/seed', 'archive/src/seed/index.ts'),
     exact('@seedprotocol/archive', 'archive/src/index.ts'),
     exact('@seedprotocol/encryption', 'encryption/src/index.ts'),
+    exact('@seedprotocol/eas/lite', 'eas/src/lite/index.ts'),
     exact('@seedprotocol/eas/node', 'eas/src/node/index.ts'),
     exact('@seedprotocol/eas', 'eas/src/index.ts'),
     exact('@seedprotocol/arweave/node', 'arweave/src/node/index.ts'),

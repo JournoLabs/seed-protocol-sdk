@@ -35,13 +35,23 @@ const bool = (value: boolean): Uint8Array => Uint8Array.of(value ? 1 : 0)
 
 const hash = (...parts: Uint8Array[]): `0x${string}` => `0x${bytesToHex(keccak_256(concatBytes(...parts)))}`
 
+/** 4 bytes, big-endian. */
+function uint32(name: string, value: number): Uint8Array {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new Error(`${name}: expected a uint32, got ${value}`)
+  }
+  const out = new Uint8Array(4)
+  new DataView(out.buffer).setUint32(0, value)
+  return out
+}
+
 /**
  * The uid the EAS contract gives an attestation:
  * `keccak256(abi.encodePacked(schema, recipient, attester, time, expirationTime, revocable, refUID,
- * data, uint32(0)))`, lowercase. The last field is the collision counter, which is 0 unless the same
- * attestation is made twice in one block. Throws on a field of the wrong size.
+ * data, bump))`, lowercase. `bump` is the collision counter, which is 0 unless the same attestation
+ * is made twice in one block. Throws on a field of the wrong size.
  */
-export function attestationUid(row: AttestationUidInput): `0x${string}` {
+export function attestationUid(row: AttestationUidInput, bump = 0): `0x${string}` {
   return hash(
     bytes('schema', row.schema, 32),
     bytes('recipient', row.recipient, 20),
@@ -51,7 +61,7 @@ export function attestationUid(row: AttestationUidInput): `0x${string}` {
     bool(row.revocable),
     bytes('refUID', row.refUID, 32),
     bytes('data', row.data),
-    new Uint8Array(4),
+    uint32('bump', bump),
   )
 }
 

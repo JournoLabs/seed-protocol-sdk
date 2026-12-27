@@ -1,5 +1,4 @@
-import { decodeEasNumber, isEasEmptyValue, isNumericEasType, isUnfilledReference } from '@seedprotocol/eas'
-import { isRelationProperty } from './listRelationKey.js'
+import { attestedFieldValue } from '@seedprotocol/eas/lite'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
 import type { AttestationLike, SeedRecord } from './types.js'
 
@@ -65,14 +64,6 @@ export function versionHistory(
   ].map((v) => ({ attestationUid: v.id, attester: v.attester, timeCreated: v.timeCreated }))
 }
 
-function valueOf(easType: string | undefined, raw: unknown): SeedPropertyAttestation['value'] | undefined {
-  if (Array.isArray(raw)) return raw.map((v) => String(v))
-  if (easType === 'bool') return raw === true || raw === 'true'
-  if (isNumericEasType(easType)) return decodeEasNumber(raw)
-  if (typeof raw === 'string') return raw
-  return raw === undefined || raw === null ? undefined : JSON.stringify(raw)
-}
-
 /**
  * The property attestation as attested, or null when it can't be read or is a removed value
  * (ADR 0021), which assembly leaves out of the record too.
@@ -82,19 +73,15 @@ export function toSeedPropertyAttestation(property: AttestationLike): SeedProper
   if (!parsed.ok) return null
   const { name, type, value: raw } = parsed.metadata
   if (!name || !type) return null
-  if (isEasEmptyValue(type, raw)) return null
-  const isRelation = isRelationProperty(name, type)
-  // An unfilled reference slot names no seed: left out, as assembly leaves it out of the record
-  if (isRelation && isUnfilledReference(raw)) return null
-  const value = valueOf(type, isRelation && Array.isArray(raw) ? raw.filter((v) => !isUnfilledReference(v)) : raw)
-  if (value === undefined) return null
+  const field = attestedFieldValue(name, type, raw)
+  if (!field) return null
   return {
     attestationUid: property.id,
     schemaUid: property.schemaId,
     easName: name,
     easType: type,
-    value,
-    isRelation,
+    value: field.value,
+    isRelation: field.isRelation,
     attester: property.attester,
     timeCreated: property.timeCreated,
   }

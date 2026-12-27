@@ -30,6 +30,12 @@ describe('attestationUid', () => {
     )
   })
 
+  it('takes the collision bump as the last field', () => {
+    expect(attestationUid(row, 0)).toBe(uid)
+    expect(attestationUid(row, 1)).toBe('0xbf4837c90a1be33a71242531b885fdb193a7f0c94df11f927a52ffe9357e666b')
+    expect(() => attestationUid(row, 2 ** 32)).toThrow()
+  })
+
   it('ignores hex case', () => {
     expect(attestationUid({ ...row, attester: `0x${'AB'.repeat(20)}`, data: '0xDEADBEEF00' })).toBe(uid)
   })

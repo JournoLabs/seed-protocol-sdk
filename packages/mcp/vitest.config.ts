@@ -10,6 +10,7 @@ export default defineConfig({
     alias: [
       { find: /^@seedprotocol\/feed$/, replacement: src('feed/src/index.ts') },
       { find: /^@seedprotocol\/query$/, replacement: src('query/src/index.ts') },
+      { find: /^@seedprotocol\/eas\/lite$/, replacement: src('eas/src/lite/index.ts') },
       { find: /^@seedprotocol\/eas$/, replacement: src('eas/src/index.ts') },
       { find: /^@seedprotocol\/eas\/node$/, replacement: src('eas/src/node/index.ts') },
       { find: /^@seedprotocol\/arweave$/, replacement: src('arweave/src/index.ts') },

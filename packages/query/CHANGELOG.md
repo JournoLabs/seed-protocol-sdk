@@ -6,6 +6,7 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
+- `getSeedAttestations` gives the entries of an integer array property as decimal strings. Entries the indexer returns as `{ type: 'BigNumber', hex }` read as `[object Object]`.
 - `getClaims`, `claimsByIdentity` and `pendingFor` return a copy of a cached answer. They returned the cached object, so sorting or editing a result changed what later reads returned.
 - Clearing the query cache deletes only its own files, in `items/` and `collections/`. It also deleted every other `.json` file at the top of the cache folder, such as feed's.
 - `queryBySchemaForMonth` returns every Seed of the month from EAS. It stopped at the newest 1,000 without saying so, and feed archives, which use it, left out the rest.
