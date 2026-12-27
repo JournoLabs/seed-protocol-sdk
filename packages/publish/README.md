@@ -300,8 +300,14 @@ Provide a data item signer at publish time via `PublishManager.createPublish` op
 // Signer passed at publish time (recommended for apps where signer isn't available at startup)
 PublishManager.createPublish(item, address, account, {
   signDataItems: async (uploads) => {
-    // Sign with wallet (ArConnect, MetaMask, etc.). Each upload's content is `u.blob`.
-    return uploads.map((u) => ({ transaction: { id: '...' }, versionId: u.versionLocalId, modelName: u.itemPropertyName }))
+    // Publish uploads nothing itself here: it attests the ids you return, in the order of `uploads`.
+    const results = []
+    for (const u of uploads) {
+      // Your code: sign `u.blob` with `u.tags` as a data item (ArConnect, MetaMask, etc.) and upload it.
+      const id = await signAndUpload(u.blob, u.tags)
+      results.push({ transaction: { id }, versionId: u.versionLocalId, modelName: u.itemPropertyName })
+    }
+    return results
   },
 })
 
@@ -313,7 +319,7 @@ PublishManager.createPublish(item, address, account, {
 
 You can also provide `signDataItems` or `dataItemSigner` in the PublishProvider config as a fallback when the signer is available at startup.
 
-**Html properties with embedded `data:image/...;base64,...` (materialization):** the publish machine runs a two-phase flow: phase 1 uploads non-deferred payloads (including materialized Image DataItems), rewrites Html files on disk with Arweave URLs, then phase 2 builds and uploads Html-only DataItems. **`signDataItems` is invoked twice per publish** in that scenario (once per phase)—implementations should sign/upload the `uploads` array they receive each time. The in-process **`dataItemSigner`** path performs two HTTP batch uploads to your bundler API. Per-property `htmlEmbeddedDataUriPolicy: 'preserve'` skips materialization and keeps a single phase, unless the Html has `seed:property/<name>` placeholders (see [docs/PUBLISHING.md](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/PUBLISHING.md)), which always take the two-phase path.
+**Html properties with embedded `data:image/...;base64,...` (materialization):** the publish machine runs a two-phase flow: phase 1 uploads non-deferred payloads (including materialized Image DataItems), rewrites Html files on disk with Arweave URLs, then phase 2 builds and uploads Html-only DataItems. **`signDataItems` is invoked twice per publish** in that scenario (once per phase)—implementations must sign and upload the `uploads` array they receive each time. The in-process **`dataItemSigner`** path performs two HTTP batch uploads to your bundler API. Per-property `htmlEmbeddedDataUriPolicy: 'preserve'` skips materialization and keeps a single phase, unless the Html has `seed:property/<name>` placeholders (see [docs/PUBLISHING.md](https://github.com/JournoLabs/seed-protocol-sdk/blob/main/docs/PUBLISHING.md)), which always take the two-phase path.
 
 ### Arweave upload tags
 
