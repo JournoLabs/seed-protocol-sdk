@@ -17,6 +17,9 @@ const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 // `import type` / `export type` are left out: TypeScript erases them.
 const STATIC_IMPORT = /(?:^|[\n;])\s*(?:import|export)(?!\s+type\s)(?:\s+[^'";]*?\s+from)?\s*['"]([^'"]+)['"]/g
 
+// `import('y')`, followed only when findStaticImports gets `dynamic: true`.
+const DYNAMIC_IMPORT = /\bimport\s*\(\s*['"]([^'"]+)['"]/g
+
 function isFile(p) {
   try {
     return statSync(p).isFile()
@@ -33,9 +36,10 @@ export function findThirdwebImports(srcDir, entry) {
 /**
  * Static imports reachable from `entry` whose specifier `matches`, each with the import chain that
  * reaches it (paths relative to `srcDir`). Follows relative and `~/` (= `srcDir`) imports, with or
- * without a `.js` extension.
+ * without a `.js` extension. `dynamic: true` also reads and follows `import('…')` with a literal
+ * specifier.
  */
-export function findStaticImports(srcDir, entry, matches) {
+export function findStaticImports(srcDir, entry, matches, { dynamic = false } = {}) {
   const resolve = (fromFile, spec) => {
     const base = spec.startsWith('~/') ? path.join(srcDir, spec.slice(2)) : path.resolve(path.dirname(fromFile), spec)
     // An ESM specifier names the emitted file: './a.js' is a.ts or a.tsx on disk.
@@ -50,7 +54,8 @@ export function findStaticImports(srcDir, entry, matches) {
   while (queue.length > 0) {
     const file = queue.shift()
     const src = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-    for (const [, spec] of src.matchAll(STATIC_IMPORT)) {
+    const found = [...src.matchAll(STATIC_IMPORT), ...(dynamic ? src.matchAll(DYNAMIC_IMPORT) : [])]
+    for (const [, spec] of found) {
       if (matches(spec)) {
         hits.push({ file, spec })
         continue

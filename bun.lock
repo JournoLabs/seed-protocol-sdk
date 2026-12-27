@@ -482,6 +482,22 @@
         "@seedprotocol/vite",
       ],
     },
+    "packages/verify": {
+      "name": "@seedprotocol/verify",
+      "version": "0.8.5",
+      "dependencies": {
+        "@noble/curves": "^2.4.0",
+        "@noble/hashes": "^2.5.0",
+        "@seedprotocol/eas": "workspace:*",
+      },
+      "devDependencies": {
+        "@types/node": "^24.10.1",
+        "rimraf": "^6.0.1",
+        "typescript": "~5.9.3",
+        "vite": "^8.0.0",
+        "vitest": "^5.1.2",
+      },
+    },
     "packages/vite": {
       "name": "@seedprotocol/vite",
       "version": "0.8.5",
@@ -1508,6 +1524,8 @@
     "@seedprotocol/react": ["@seedprotocol/react@workspace:packages/react"],
 
     "@seedprotocol/sdk": ["@seedprotocol/sdk@workspace:packages/sdk"],
+
+    "@seedprotocol/verify": ["@seedprotocol/verify@workspace:packages/verify"],
 
     "@seedprotocol/vite": ["@seedprotocol/vite@workspace:packages/vite"],
 

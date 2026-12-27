@@ -7,14 +7,15 @@
  *   node scripts/publish-package.js [-f] [-y] [--tag <tag>] [--provenance] all
  *   node scripts/publish-package.js [-f] [-y]          # same as "all" (used by bun run publish:all)
  *
- * Packages: archive, eas, arweave, vite, next, encryption, licensing, query, sdk, rdf, ipfs, feed, feed-hyper,
+ * Packages: archive, eas, arweave, vite, next, encryption, licensing, verify, query, sdk, rdf, ipfs, feed, feed-hyper,
  *   gateway-hyper, react, publish, mapping, mcp
  *
  * Single-package mode:
  * - If publishing anything except 'sdk' / lean packages, checks that @seedprotocol/sdk@<version> is published
  * - If SDK version is not published, prompts to publish it first
  * - If publishing 'feed' or 'rdf', also checks that @seedprotocol/query@<same version> is published;
- *   for 'ipfs', @seedprotocol/publish
+ *   for 'ipfs', @seedprotocol/publish;
+ *   for 'verify', @seedprotocol/eas
  * - If publishing 'feed-hyper', also checks that @seedprotocol/feed@<same version> is published
  * - If publishing 'publish', also checks that @seedprotocol/react@<same version> is published
  * - If React version is not published, prompts to publish it first
@@ -49,7 +50,7 @@ const rootDir = join(__dirname, '..')
 
 // AWAITING_FIRST_PUBLISH packages can only be published one at a time, by hand.
 const VALID_PACKAGES = [...PUBLISH_ORDER, ...AWAITING_FIRST_PUBLISH]
-const LEAN_PACKAGES = ['archive', 'eas', 'arweave', 'vite', 'next', 'rdf', 'ipfs', 'encryption', 'licensing']
+const LEAN_PACKAGES = ['archive', 'eas', 'arweave', 'vite', 'next', 'rdf', 'ipfs', 'encryption', 'licensing', 'verify']
 
 /** Extra `npm publish` arguments from --tag / --provenance; set in main(). */
 const npmPublishOptions = { tag: null, provenance: false }
@@ -258,7 +259,7 @@ async function ensureSinglePackageDependencies(packageArg, { skipTests = false }
   }
 
   // Lean packages that need one other internal package on npm first.
-  const prerequisite = { feed: 'query', rdf: 'query', ipfs: 'publish' }[packageArg]
+  const prerequisite = { feed: 'query', rdf: 'query', ipfs: 'publish', verify: 'eas' }[packageArg]
   if (prerequisite) {
     console.log(`\n[Publish] Checking if @seedprotocol/${prerequisite} is published on npm...`)
     if (!isPackageVersionPublished(prerequisite, sdkVersion)) {

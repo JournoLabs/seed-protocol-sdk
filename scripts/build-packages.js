@@ -26,6 +26,8 @@ const BUILD_ORDER = [
   // Reads no workspace package.
   'licensing',
   'eas',
+  // Reads only eas's lite entry.
+  'verify',
   'arweave',
   'query',
   'rdf',
