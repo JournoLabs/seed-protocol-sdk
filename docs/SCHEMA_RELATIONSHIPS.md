@@ -16,7 +16,7 @@ Example: For a Publication that has many Posts, define `publication` on Post, no
    "publication": { "type": "Relation", "model": "Publication", "required": true }
    ```
 
-   Stored as `publicationId` in metadata with the related item's seed UID.
+   Stored as `publicationId` in metadata with the related item's seed UID, or its local id until the relation is published.
 
 2. **List of relations** – Multiple foreign keys from child to parents (e.g. `authors: List('Relation', 'Identity')`):
 
@@ -55,12 +55,20 @@ Example: For a Publication that has many Posts, define `publication` on Post, no
 
 ### Getting Posts for a Publication
 
-Load Posts and filter by the `publication` property value:
+In a React component, list Posts with `useItems` and filter by the `publication` property value. The value is the publication's seed UID, or its `seedLocalId` when it was assigned by local id and not published since, so compare both:
 
-```typescript
-const posts = await useItems({ modelName: 'Post' })
-const publicationPosts = posts.filter(p => p.publication === publicationUid)
+```tsx
+import { useItems } from '@seedprotocol/react'
+
+const { items: posts } = useItems({ modelName: 'Post', includeEas: true })
+const publicationPosts = posts.filter((post) => {
+  // Schema properties aren't in the item's TypeScript type
+  const ref = (post as any).publication
+  return ref === publication.seedLocalId || (!!publication.seedUid && ref === publication.seedUid)
+})
 ```
+
+A property is `undefined` until it has loaded; the component renders again when it has. Without `includeEas: true`, `useItems` leaves out Posts that are already attested.
 
 Or implement a custom query layer if you need filtering by relation value at the database level.
 
@@ -76,4 +84,4 @@ The `accessor` field in the schema (e.g. `"accessor": "ImageSrc"`) is used for *
 | Publication has `posts` (List) | ❌ Avoid – doesn't scale, duplicates data |
 | Both | ❌ Avoid – redundant and hard to keep in sync |
 
-**Define the relation on the "many" side only.** To get "posts for a publication," query or filter Posts where `publication` equals the publication's UID.
+**Define the relation on the "many" side only.** To get "posts for a publication," query or filter Posts where `publication` equals the publication's seed UID or local id.

@@ -17,6 +17,8 @@ All notable changes to this project will be documented in this file.
 
 #### Fixes
 
+- The background worker that follows uploads until they are anchored on Arweave L1 stops with `client.stop()` and starts again with the next `client.init`. It was a timer that ran for the life of the process, which nothing outside the package could stop. A request it has open is aborted before the database closes, and its job is left as it was. It now also waits for the client: calling `initPublish` before `client.init` started it in every tab, not only the leader.
+- That worker asks `arweaveGraphqlUrl` on its port. A gateway on a non-default port was never asked, and the data item ids went to the default public gateways.
 - `ensureSmartWalletThenPublish` without `useModularExecutor` signs data items with `PublishConfig.dataItemSigner` when the caller passes no signer, as every other publish entry point does. It used the registered session's signer or the wallet's admin EOA ahead of the config's.
 - A disconnect wins over a wallet that is still registering. `setPublishWallet` followed by `clearPublishWallet` before `client.init` finished saved the old wallet's addresses as owned and claimed drafts for it, and `ConnectButton` could register a wallet that was disconnected or replaced during its account lookup.
 - `createManagedAccountTxSender` with a `paymasterUrl` other than `bundlerUrl` throws `PublishGasError` when the paymaster fails, as the EIP-7702 sender does: `SPONSOR_DECLINED` for a refusal, `SPONSOR_UNREACHABLE` when it can't be reached. Both came out as "Check that bundlerUrl and paymasterUrl support EntryPoint v0.6", and the attestation attempt could stay open although nothing was sent. Now it is recorded as not sent, so a retry sends again.

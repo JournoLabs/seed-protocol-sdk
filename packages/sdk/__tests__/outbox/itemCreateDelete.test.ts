@@ -6,7 +6,7 @@ import { Item } from '@/Item/Item'
 import { importJsonSchema } from '@/imports/json'
 import { generateId } from '@/helpers'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
-import { renamePendingWritesForProperty } from '@/helpers/db'
+import { applySchemaFile } from '@/helpers/schemaApply'
 import { hardDeleteLocalSeedsByLocalIds } from '@/db/write/removeLocalCopiesForAddresses'
 import { appendOutboxOp, getOutboxOps, startItemOutbox, waitForPendingOutboxOps } from '@/outbox'
 import { OutboxSaveTimeoutError, outboxIdleForTests, pauseOutboxDrainForTests } from '@/outbox/outbox'
@@ -50,9 +50,11 @@ function schemaFile(): SchemaFileFormat {
 type Post = Item<any> & { title?: string; body?: string }
 
 testDescribe('item lifecycle through the outbox', () => {
+  let file: SchemaFileFormat
+
   beforeAll(async () => {
     await setupTestEnvironment({ testFileUrl: import.meta.url, timeout: SETUP_HOOK_TIMEOUT_MS })
-    const file = schemaFile()
+    file = schemaFile()
     await importJsonSchema({ contents: JSON.stringify(file) }, file.version)
     startItemOutbox()
   }, SETUP_HOOK_TIMEOUT_MS)
@@ -172,11 +174,17 @@ testDescribe('item lifecycle through the outbox', () => {
     const post = await createPost()
     pauseOutboxDrainForTests(true)
     const opId = await appendOutboxOp({ seedLocalId: post.seedLocalId, propertyName: 'body', kind: 'set', value: { newValue: 'y' } })
-    await renamePendingWritesForProperty(MODEL, 'body', 'summary')
+    /** The schema's next version, with `body`'s property under `name`. */
+    const applyBodyAs = (version: number, name: string) => {
+      const { body, ...properties } = file.models[MODEL].properties
+      return applySchemaFile({ ...file, version, models: { [MODEL]: { ...file.models[MODEL], properties: { ...properties, [name]: body } } } })
+    }
+    await applyBodyAs(2, 'summary')
     const [op] = await getOutboxOps([opId])
     expect(op.propertyName).toBe('summary')
     // Back, for the other tests' rows
-    await renamePendingWritesForProperty(MODEL, 'summary', 'body')
+    await applyBodyAs(3, 'body')
+    expect((await getOutboxOps([opId]))[0].propertyName).toBe('body')
     await db().delete(pendingWrites).where(eq(pendingWrites.opId, opId))
     post.unload()
   }, 30000)

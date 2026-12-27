@@ -39,11 +39,12 @@ export const getItemVersionsFromEas = async ({
   const queryClient = BaseQueryClient.getQueryClient()
   const easClient = BaseEasClient.getEasClient()
 
-  const versionsOfSeeds = { refUID: { in: seedUids }, schemaId: { equals: VERSION_SCHEMA_UID } }
+  const uids = seedUids.map(indexerUid)
+  const versionsOfSeeds = { refUID: { in: uids }, schemaId: { equals: VERSION_SCHEMA_UID } }
   const where = excludeRevoked ? withExcludeRevokedFilter(versionsOfSeeds) : versionsOfSeeds
 
   const { itemVersions } = (await timedFetchQuery(queryClient, {
-    queryKey: [`getVersionsForAllModels`, [...seedUids].sort(), excludeRevoked],
+    queryKey: [`getVersionsForAllModels`, [...uids].sort(), excludeRevoked],
     queryFn: async () =>
       easClient.request(GET_VERSIONS, {
         where,
@@ -73,11 +74,12 @@ export const getItemPropertiesFromEas = async ({
   const queryClient = BaseQueryClient.getQueryClient()
   const easClient = BaseEasClient.getEasClient()
 
-  const onVersions = { refUID: { in: versionUids }, ...notVersionSidecar }
+  const uids = versionUids.map(indexerUid)
+  const onVersions = { refUID: { in: uids }, ...notVersionSidecar }
   const where = excludeRevoked ? withExcludeRevokedFilter(onVersions) : onVersions
 
   const { itemProperties } = (await timedFetchQuery(queryClient, {
-    queryKey: [`getPropertiesForAllModels`, [...versionUids].sort(), excludeRevoked],
+    queryKey: [`getPropertiesForAllModels`, [...uids].sort(), excludeRevoked],
     queryFn: async () =>
       easClient.request(GET_PROPERTIES, {
         where,

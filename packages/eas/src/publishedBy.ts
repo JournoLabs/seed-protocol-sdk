@@ -1,5 +1,6 @@
 import { checksumAddresses } from './utils.js'
 import { withExcludeRevokedFilter } from './easRevokedFilter.js'
+import { indexerUid } from './indexerUid.js'
 import { BaseEasClient } from './EasClient/BaseEasClient.js'
 import { BaseQueryClient } from './QueryClient/BaseQueryClient.js'
 import { GET_SEEDS } from './queries.js'
@@ -26,10 +27,11 @@ export type GetPublishedByFromEasParams = {
 export async function getPublishedByFromEas(
   params: GetPublishedByFromEasParams,
 ): Promise<Attestation[]> {
-  const { toolAddresses, refUIDs, schemaUid, excludeRevoked = true } = params
+  const { toolAddresses, schemaUid, excludeRevoked = true } = params
   if (!toolAddresses.length) return []
 
   const attesterAddresses = checksumAddresses(toolAddresses)
+  const refUIDs = (params.refUIDs ?? []).map(indexerUid)
 
   let where: Record<string, unknown> = {
     attester: { in: attesterAddresses },
@@ -38,7 +40,7 @@ export async function getPublishedByFromEas(
   // Its UID, not its name: anyone can attach a name to another schema (ADR 0035).
   where.schemaId = { equals: schemaUid ?? seedSchemaUid(PUBLISHED_BY_SCHEMA_DEF) }
 
-  if (refUIDs?.length) {
+  if (refUIDs.length) {
     where.refUID = { in: refUIDs }
   }
 
@@ -55,7 +57,7 @@ export async function getPublishedByFromEas(
       excludeRevoked,
       schemaUid ?? PUBLISHED_BY_SCHEMA_NAME,
       [...attesterAddresses].sort(),
-      [...(refUIDs ?? [])].sort(),
+      [...refUIDs].sort(),
     ],
     queryFn: async () =>
       easClient.request(GET_SEEDS, {

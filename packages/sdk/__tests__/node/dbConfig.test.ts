@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createActor, fromPromise, waitFor } from 'xstate'
-import { NodeDb } from '@/node/db/Db'
+import { NodeDb, resolveDbUrl } from '@/node/db/Db'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { clientManagerMachine } from '@/client/clientManagerMachine'
 import { ClientManagerState } from '@/client/constants'
@@ -31,6 +31,39 @@ describe('config.dbConfig', () => {
     expect(fs.existsSync(dbFile)).toBe(true)
     expect(fs.existsSync(path.join(outDir, 'meta', '_journal.json'))).toBe(true)
     expect(fs.existsSync(path.join(filesDir, 'db', 'seed.db'))).toBe(false)
+  })
+
+  it('opens the same file for a relative path, an absolute path and a file: URL', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-dbconfig-forms-'))
+    const filesDir = path.join(root, '.seed')
+    const absolute = path.join(root, 'forms', 'app.db')
+    const forms = [absolute, path.relative(process.cwd(), absolute), `file:${absolute}`, `file://${absolute}`]
+
+    for (const dbUrl of forms) {
+      fs.rmSync(path.dirname(absolute), { recursive: true, force: true })
+      const db = new NodeDb()
+      await db.prepareDb(filesDir, { dbUrl })
+      expect(fs.existsSync(absolute), dbUrl).toBe(true)
+      await db.close()
+    }
+  })
+
+  // Resolved as paths, each of these made a local file or folder under the working directory.
+  it.each([':memory:', 'libsql://db.example.com', 'https://db.example.com', 'wss://db.example.com'])(
+    'refuses dbUrl %s before writing anything',
+    async (dbUrl) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-dbconfig-refused-'))
+      vi.spyOn(process, 'cwd').mockReturnValue(root)
+      const db = new NodeDb()
+      await expect(db.prepareDb(path.join(root, '.seed'), { dbUrl }).finally(() => db.close())).rejects.toThrow(
+        /dbUrl.*file path or a file: URL/,
+      )
+      expect(fs.readdirSync(root)).toEqual([])
+    },
+  )
+
+  it.each(['C:\\seed\\app.db', 'C:/seed/app.db', 'C://seed/app.db', 'notes:2026.db'])('takes %s as a path', (dbUrl) => {
+    expect(resolveDbUrl('/tmp/.seed', { dbUrl })).toBe(`file:${path.resolve(dbUrl)}`)
   })
 
   it('client init passes dbConfig to prepareDb', async () => {

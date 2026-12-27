@@ -49,7 +49,7 @@ To ask before the user presses Publish, `estimatePublishCost(item)` (and `usePub
 | Path | Notes |
 |------|--------|
 | **`dataItemSigner`** | Signs and batch-uploads in the same process as the publish machine. **Highest renderer peak** for large content. |
-| **`signDataItems`** | Your callback typically signs/uploads via a wallet/extension; the package may skip the batch upload step when there are no `signedDataItems`. Each upload arrives as a `blob`, so peak depends on whether your callback loads it whole. |
+| **`signDataItems`** | Your callback signs and uploads each item, for example through a wallet extension; the package uploads nothing itself. Each upload arrives as a `blob`, so peak depends on whether your callback loads it whole. |
 
 When **Html embedded images** are materialized (`htmlEmbeddedDataUriPolicy` / defaults), publish runs **two sequential phases** (images + other files, then Html after rewrite). Peak memory is dominated by **one phase’s** packed batch at a time, not both simultaneously—but **`signDataItems` runs twice**, so wallet/extension flows should expect two back-to-back batches.
 
