@@ -20,6 +20,7 @@ All notable changes to this package are documented in this file.
 
 #### Features
 
+- `readArweaveRawAcrossGateways` is exported from the package entry: a transaction's bytes from the first read gateway that has them, and what each gateway answered.
 - The types `SchemaAllOptions`, `SchemaPropertyUpdate` and `SchemaModelUpdate` are exported from the package entry.
 - `beforeDbClose(hook)`: runs an async hook each time the client stops, while the database is still open, and closes the database once the hook settles. `@seedprotocol/publish` finishes its queued `publish_processes` writes in one. A hook that rejects doesn't keep the client from stopping. Returns a function that removes the hook.
 - `isDbOpenState(state)`: whether the app database is open in a clientManager state. A stopped client keeps its last state, so check `snapshot.status` too.

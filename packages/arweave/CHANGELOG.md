@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `readArweaveRawAcrossGateways` and `fetchArweaveRawBytesAcrossGateways` take `maxBytes` and `accept`. A gateway whose body is over `maxBytes`, or that `accept(bytes)` turns down, is passed over and the next one asked; its attempt's outcome is `'too-large'` or `'refused'`. With `maxBytes`, `timeoutMs` also covers reading the body. The options type is exported as `ArweaveRawReadOptions`.
+
 ## 0.8.5 (2026-12-11)
 
 #### Breaking

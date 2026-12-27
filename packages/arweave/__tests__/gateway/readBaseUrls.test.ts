@@ -271,6 +271,73 @@ describe('readArweaveRawAcrossGateways', () => {
   })
 })
 
+describe('readArweaveRawAcrossGateways with maxBytes and accept', () => {
+  const FIRST = 'https://first.example'
+  const SECOND = 'https://second.example'
+
+  /** `FIRST` answers with `first`, `SECOND` with "good", and nothing else has the item. */
+  function serve(first: () => Response) {
+    BaseArweaveClient.setHost('https://arweave.net')
+    setPreferredArweaveReadBaseUrls([FIRST, SECOND])
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL) => {
+        const s = String(url)
+        if (s.startsWith(FIRST)) return first()
+        return s.startsWith(SECOND) ? new Response('good') : new Response('', { status: 404 })
+      }),
+    )
+  }
+  /** A body that sends `chunks` and then stays open. */
+  function openBody(chunks: string[], onCancel = () => {}) {
+    return new ReadableStream<Uint8Array>({
+      start: (c) => chunks.forEach((chunk) => c.enqueue(new TextEncoder().encode(chunk))),
+      cancel: onCancel,
+    })
+  }
+  const read = async (options: Parameters<typeof readArweaveRawAcrossGateways>[1]) => {
+    const { bytes, attempts } = await readArweaveRawAcrossGateways(TX, options)
+    return { text: bytes && new TextDecoder().decode(bytes), attempts }
+  }
+
+  it('returns a body of exactly maxBytes', async () => {
+    serve(() => new Response('1234'))
+    expect(await read({ maxBytes: 4 })).toEqual({ text: '1234', attempts: [{ baseUrl: FIRST, outcome: 200 }] })
+  })
+
+  it('passes over a gateway whose Content-Length is above maxBytes', async () => {
+    serve(() => new Response('12345', { headers: { 'content-length': '5' } }))
+    expect(await read({ maxBytes: 4 })).toEqual({
+      text: 'good',
+      attempts: [{ baseUrl: FIRST, outcome: 'too-large' }, { baseUrl: SECOND, outcome: 200 }],
+    })
+  })
+
+  it('stops reading a body without a length once it passes maxBytes', async () => {
+    const cancelled = vi.fn()
+    serve(() => new Response(openBody(['123', '456'], cancelled)))
+    const { text, attempts } = await read({ maxBytes: 4 })
+    expect(text).toBe('good')
+    expect(attempts[0]).toEqual({ baseUrl: FIRST, outcome: 'too-large' })
+    expect(cancelled).toHaveBeenCalled()
+  })
+
+  it('passes over a gateway that stalls mid-body', async () => {
+    serve(() => new Response(openBody(['1'])))
+    const { text, attempts } = await read({ maxBytes: 4, timeoutMs: 20 })
+    expect(text).toBe('good')
+    expect(attempts[0]).toEqual({ baseUrl: FIRST, outcome: 'timeout' })
+  })
+
+  it('passes over a body accept refuses', async () => {
+    serve(() => new Response('<html>'))
+    expect(await read({ accept: (bytes) => bytes[0] !== 60 })).toEqual({
+      text: 'good',
+      attempts: [{ baseUrl: FIRST, outcome: 'refused' }, { baseUrl: SECOND, outcome: 200 }],
+    })
+  })
+})
+
 describe('BaseArweaveClient.getArweaveJsApiConfig', () => {
   it('uses 443 for an https host without a port', () => {
     BaseArweaveClient.setHost('arweave.net')
