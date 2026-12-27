@@ -1,5 +1,7 @@
+import { DEFAULT_ARWEAVE_GATEWAYS } from '@seedprotocol/arweave'
 import { describe, expect, it } from 'vitest'
 
+import { DEFAULT_GATEWAYS } from '../src/checks/urls.js'
 import type { IndexerRow } from '../src/eas/indexer.js'
 import { verifySeed, type SeedRecordLike } from '../src/verifySeed.js'
 import type { SeedVerification, VerifySeedOptions } from '../src/types.js'
@@ -939,5 +941,131 @@ describe('verifySeed', () => {
     })
     expect(item(result, 'values', 'computed')?.status).toBe('unattested')
     expect(result.values.status).toBe('not_checked')
+  })
+})
+
+describe('an earlier Version with encrypted content', () => {
+  const envelope = dataItem(utf8('seed-private/v1\n…'), {
+    tags: [{ name: 'Seed-Encryption', value: 'seed-private/v1' }],
+  })
+  const secret = storageSeed('html', envelope.txId)
+  const parent = seedRow({ definition: 'bytes32 comment', time: 100 })
+  const parentVersion = versionRow(parent, { time: 110 })
+  const about = propertyRow(parentVersion, { definition: 'bytes32 post_id', values: [seed.id], time: 120 })
+  const link = propertyRow(version, { definition: 'bytes32 html', values: [secret.seed.id], time: 120 })
+  const summary = propertyRow(version, { definition: 'string summary', values: ['Short'], time: 120 })
+  const newer = versionRow(seed, { time: 600 })
+  const edited = [
+    newer,
+    propertyRow(newer, { time: 610, values: ['New'] }),
+    propertyRow(newer, { definition: 'string summary', values: ['Short'], time: 610 }),
+    propertyRow(newer, { definition: 'bytes32 html', values: [secret.seed.id], time: 610 }),
+  ]
+  const rows = [parent, parentVersion, about, seed, version, title, link, summary, ...secret.rows, ...edited]
+  const subject: SeedRecordLike = {
+    seedUid: parent.id,
+    versionUid: parentVersion.id,
+    schemaName: 'comment',
+    data: { post: { seedUid: seed.id, title: 'Hello', summary: 'Short', html: 'decrypted text' } },
+  }
+
+  it('passes the values of a related post read before a title edit, as outdated', async () => {
+    const result = await run(subject, { rows, items: [envelope] }, {})
+    const related = result.related.post!
+    expect(item(related, 'values', 'title')).toMatchObject({ status: 'passed', uid: title.id })
+    expect(related.values.status).toBe('passed')
+    expect(related.currency.status).toBe('failed')
+  })
+
+  it('does not fail a value when a value of the earlier Version cannot be checked', async () => {
+    const unsound = rows.map((row) => (row === summary ? { ...row, time: 121, timeCreated: 121 } : row))
+    const result = await run(subject, { rows: unsound, items: [envelope] }, {})
+    expect(item(result.related.post!, 'values', 'title')?.status).toBe('not_checked')
+  })
+})
+
+describe('default gateways', () => {
+  it('are the default gateways of @seedprotocol/arweave', () => {
+    expect(DEFAULT_GATEWAYS).toEqual(DEFAULT_ARWEAVE_GATEWAYS.map((host) => `https://${host}`))
+  })
+
+  it.each([...DEFAULT_ARWEAVE_GATEWAYS])('trusts a URL on %s', async (host) => {
+    const { fetch } = world({ gateways: { [`https://${host}`]: { items: [post] } } })
+    const subject = record({ html: `https://${host}/raw/${post.txId}` })
+    const result = await verifySeed(subject, { easEndpoint: ENDPOINT, fetch, asOf: 1000 })
+    expect(statuses(result)).toEqual(PASSED)
+  })
+
+  it('trusts an Html link re-hosted onto one', async () => {
+    const { fetch } = world({ gateways: { 'https://arweave.net': { items: [post] } } })
+    const subject = record({ html: BODY.replace('https://arweave.net/', 'https://zigza.xyz/') })
+    const result = await verifySeed(subject, { easEndpoint: ENDPOINT, fetch, asOf: 1000 })
+    expect(statuses(result)).toEqual(PASSED)
+  })
+})
+
+describe('a URL the record holds', () => {
+  const evil = `https://evil.example/raw/${post.txId}`
+  const phish = 'https://evil.example/phish'
+  const bodies = { html: BODY }
+  const direct = (value: string): SeedRecordLike => ({
+    seedUid: html.seed.id,
+    versionUid: html.version.id,
+    schemaName: 'html',
+    data: { storage_transaction_id: post.txId, html: value },
+  })
+
+  it.each([evil, phish, `${GATEWAY}/raw/${'z'.repeat(43)}`])('is checked beside a given body: %s', async (url) => {
+    const result = await run(record({ html: url }), {}, { asOf: 1000, bodies })
+    expect(item(result, 'values', 'html')?.status).toBe('failed')
+    const own = await run(direct(url), {}, { asOf: 1000, bodies })
+    expect(item(own, 'values', 'html')?.status).toBe('failed')
+  })
+
+  it.each([evil, phish])('is checked beside a body when no transaction id can be had: %s', async (url) => {
+    const stored = storageSeed('html', 'not an id')
+    const link = propertyRow(version, { definition: 'bytes32 html', values: [stored.seed.id], time: 120 })
+    const setup = { rows: [seed, version, title, link, ...stored.rows] }
+    const result = await run(record({ html: url }), setup, { asOf: 1000, bodies })
+    expect(item(result, 'values', 'html')?.status).toBe('failed')
+  })
+
+  it('passes beside a given body when it is a trusted link to it', async () => {
+    const url = `${GATEWAY}/raw/${post.txId}`
+    expect(statuses(await run(record({ html: url }), {}, { asOf: 1000, bodies }))).toEqual(PASSED)
+    expect(statuses(await run(direct(url), {}, { asOf: 1000, bodies }))).toEqual(PASSED)
+  })
+
+  it.each([phish, ` ${phish}\n`, `ar://${post.txId}/x`])('is not decrypted text: %j', async (url) => {
+    const envelope = dataItem(utf8('seed-private/v1\n…'), {
+      tags: [{ name: 'Seed-Encryption', value: 'seed-private/v1' }],
+    })
+    const stored = storageSeed('html', envelope.txId)
+    const link = propertyRow(version, { definition: 'bytes32 html', values: [stored.seed.id], time: 120 })
+    const setup = { rows: [seed, version, title, link, ...stored.rows], items: [envelope] }
+    const result = await run(record({ html: url }), setup)
+    expect(item(result, 'values', 'html')?.status).toBe('failed')
+  })
+
+  it('fails a lowercased transaction id', async () => {
+    const lowered = `${GATEWAY}/raw/${post.txId.toLowerCase()}`
+    const linked = await run(record({ html: lowered }))
+    expect(item(linked, 'values', 'html')?.status).toBe('failed')
+    const own = await run({ ...direct(BODY), data: { storage_transaction_id: post.txId, arweaveUrl: lowered } })
+    expect(item(own, 'values', 'arweaveUrl')).toMatchObject({ status: 'failed', detail: 'names another transaction' })
+  })
+})
+
+describe('a body given for storage_transaction_id', () => {
+  it('leaves the id omitted when the record does not hold it', async () => {
+    const subject: SeedRecordLike = {
+      seedUid: html.seed.id,
+      versionUid: html.version.id,
+      schemaName: 'html',
+      data: {},
+    }
+    const result = await run(subject, {}, { asOf: 1000, bodies: { storage_transaction_id: utf8(BODY) } })
+    expect(statuses(result)).toEqual(PASSED)
+    expect(result.values.items?.map((i) => i.status).sort()).toEqual(['omitted', 'passed'])
   })
 })

@@ -12,6 +12,9 @@ export type ArweaveUrl = {
   host: string
 }
 
+/** `DEFAULT_ARWEAVE_GATEWAYS` in `@seedprotocol/arweave`, as URLs; verifySeed.test.ts holds the two in step. */
+export const DEFAULT_GATEWAYS: readonly string[] = ['https://arweave.net', 'https://zigza.xyz', 'https://ar.seedprotocol.io']
+
 const word = (target: string): string => (target.startsWith('0x') ? target.toLowerCase() : target)
 
 /** Whether `url` is `/raw/<target>` or `/<id>` directly under `base`. */
@@ -54,3 +57,10 @@ export function arweaveUrl(value: string, bases: readonly string[]): ArweaveUrl 
 }
 
 export const untrusted = ({ host }: ArweaveUrl): string => `links to ${host}, not a trusted gateway or linkBase`
+
+/** Whether `url` names `txId`, or the attested word `attested` of a legacy item. */
+export const namesContent = ({ target }: ArweaveUrl, txId: string | undefined, attested: unknown): boolean =>
+  target === txId || (target.startsWith('0x') && typeof attested === 'string' && target === attested.toLowerCase())
+
+/** A value that is nothing but an absolute link, whether or not it names stored content. */
+export const isBareLink = (value: string): boolean => /^(https?|ar):\/\/\S+$/i.test(value.trim())

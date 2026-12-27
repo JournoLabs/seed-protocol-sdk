@@ -14,6 +14,7 @@ import { evaluateRecord, type Nested, type Subject, type View } from './checks/r
 import { revocationCheck } from './checks/revocation.js'
 import { modelOf, type Reads, storageCheck, versionAt } from './checks/storage.js'
 import { equalValues, fieldsOf, keysOfFields, matchKey, pickField, valuesCheck } from './checks/values.js'
+import { DEFAULT_GATEWAYS } from './checks/urls.js'
 import { type IndexerRow, readAttestations, ServiceError } from './eas/indexer.js'
 import { coveredTime, currentProperties, readProperties, readSeedAt, type SeedAt } from './eas/seedAt.js'
 import type { SeedVerification, VerifyCheck, VerifyItem, VerifySeedOptions } from './types.js'
@@ -32,8 +33,6 @@ type Context = Reads & {
   chain: Chain | undefined
   models: QueryModels | undefined
 }
-
-const DEFAULT_GATEWAYS = ['https://arweave.net']
 
 function cached<T>(read: (uid: string) => Promise<T>): (uid: string) => Promise<T> {
   const reads = new Map<string, Promise<T>>()

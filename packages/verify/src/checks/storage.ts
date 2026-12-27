@@ -8,7 +8,7 @@ import { currentProperties, type SeedAt } from '../eas/seedAt.js'
 import { normalizeArweaveLinks } from '../html/links.js'
 import type { CheckStatus, VerifyCheck, VerifyItem } from '../types.js'
 import { type Ledger, lower, worstStatus } from './attestations.js'
-import { arweaveUrl, untrusted } from './urls.js'
+import { arweaveUrl, isBareLink, namesContent, untrusted } from './urls.js'
 import { type Field, fieldsOf, newestFirst, pickField } from './values.js'
 
 /** What the walk reads; each call is cached for one `verifySeed`. */
@@ -221,6 +221,12 @@ export async function walkLink(request: LinkRequest, ledger: Ledger, reads: Read
       const url = typeof content === 'string' ? arweaveUrl(content, reads.bases) : undefined
       const link = unchecked('no recoverable transaction id')
       if (url && !url.trusted) Object.assign(link, { value: 'failed', detail: untrusted(url) })
+      // Nor a URL beside a given body that names no stored content at all.
+      const beside = body !== undefined && !isUid ? arweaveUrl(shown, reads.bases) : undefined
+      if (body !== undefined && !isUid && isBareLink(shown) && !beside?.trusted) {
+        const detail = beside ? untrusted(beside) : 'is a link that names no stored content'
+        Object.assign(link, { value: 'failed', detail })
+      }
       return { ...link, rows: [found.seed, version] }
     }
 
@@ -229,6 +235,10 @@ export async function walkLink(request: LinkRequest, ledger: Ledger, reads: Read
       const link = await checkContent(found.seed, candidate, content, ledger, reads, key)
       // An envelope that isn't the current one can't vouch for the text shown.
       if (candidate !== head && link.value === 'encrypted') link.value = 'failed'
+      // A body given for the key doesn't excuse a URL the record holds beside it.
+      const problem =
+        body !== undefined && !isUid ? recordUrlProblem(shown, body, candidate, reads.bases) : undefined
+      if (problem) Object.assign(link, { value: 'failed', detail: problem })
       link.rows.unshift(found.seed, candidate.version, candidate.field.row)
       if (content !== undefined) link.version = { used: candidate.version.id, current: version.id }
       link.changed =
@@ -244,6 +254,26 @@ export async function walkLink(request: LinkRequest, ledger: Ledger, reads: Read
     if (!(error instanceof ServiceError)) throw error
     return { ...unchecked(error.message), unknown: error.message }
   }
+}
+
+/**
+ * Why the record value `held` can't stand beside the body `given` for the same key: it is a link,
+ * and not a trusted one to what `candidate` names. A value that isn't a link is left to the body.
+ */
+export function recordUrlProblem(
+  held: string,
+  given: string | Uint8Array,
+  { field, txId }: Candidate,
+  bases: readonly string[],
+): string | undefined {
+  // The same text as the body is checked as the body.
+  if (held === (typeof given === 'string' ? given : new TextDecoder().decode(given))) return undefined
+  const url = arweaveUrl(held, bases)
+  if (url) {
+    if (!url.trusted) return untrusted(url)
+    return namesContent(url, txId, field.record?.value) ? undefined : `names ${url.target}, not ${txId}`
+  }
+  return isBareLink(held) ? `is a link that doesn't name ${txId}` : undefined
 }
 
 /** `content` against the data item `candidate` names; undefined content checks the item alone. */
@@ -279,7 +309,7 @@ export async function checkContent(
   if (content === undefined) return link('passed')
   // A link names the content by its id, or by the attested word of a legacy item.
   const raw = field.record?.value
-  const names = url && (url.target === txId || (typeof raw === 'string' && url.target === lower(raw)))
+  const names = url && namesContent(url, txId, raw)
   if (url?.trusted && names) return link('passed')
   if (typeof stored === 'string') {
     if (!url) return link('not_checked', stored)
@@ -290,6 +320,8 @@ export async function checkContent(
   // Also a body whose text is itself a link.
   if (sameBody(content, stored.bytes, html, reads.bases)) return link('passed')
   if (url) return link('failed', url.trusted ? `names ${url.target}, not ${txId}` : untrusted(url))
+  // A link isn't decrypted text.
+  if (typeof content === 'string' && isBareLink(content)) return link('failed', `is a link that doesn't name ${txId}`)
   if (tags.some((tag) => tag.name === 'Seed-Encryption')) {
     return link('encrypted', 'encrypted; the stored envelope was checked')
   }

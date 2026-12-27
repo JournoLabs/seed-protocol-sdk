@@ -14,9 +14,10 @@ import {
   STORAGE_MODELS,
   STORAGE_PROPERTY,
   transactionIdOf,
+  recordUrlProblem,
   walkLink,
 } from './storage.js'
-import { arweaveUrl, untrusted } from './urls.js'
+import { arweaveUrl, namesContent, untrusted } from './urls.js'
 import { equalValues, type Field, type KeysOf, matchKey, newestFirst, pickField } from './values.js'
 
 export type Subject = {
@@ -102,8 +103,8 @@ function compareOwnUrl(field: Field, value: unknown, { reads }: Env): Outcome {
   if (!url.trusted) return { ...outcome, status: 'failed', detail: untrusted(url) }
   const txId = transactionIdOf(field)
   const raw = field.record?.value
-  const word = typeof raw === 'string' && url.target === lower(raw)
-  if (txId !== undefined && (url.target === txId || word)) return outcome
+  const word = url.target.startsWith('0x') && namesContent(url, undefined, raw)
+  if (txId !== undefined && namesContent(url, txId, raw)) return outcome
   return word
     ? { ...outcome, status: 'not_checked', detail: 'no recoverable transaction id' }
     : { ...outcome, status: 'failed', detail: 'names another transaction' }
@@ -235,9 +236,16 @@ async function checkOwnContent(
     if (!content) continue
     const item: VerifyItem = { key: content.key, status: statusOf(link.value), uid: used.field.row.id }
     if (link.value !== 'passed') item.detail = link.detail
+    // A body given for the key doesn't excuse a URL the record holds beside it.
+    const held = env.subject.data[content.key]
+    const problem =
+      env.subject.bodies[content.key] !== undefined && typeof held === 'string'
+        ? recordUrlProblem(held, content.content, used, env.reads.bases)
+        : undefined
+    if (problem) Object.assign(item, { status: 'failed', detail: problem })
     items.push(item)
     relies.set(item, [env.seed.id, view.version.id])
-    if (link.value === 'encrypted') exempt.add(item)
+    if (!problem && link.value === 'encrypted') exempt.add(item)
   }
 }
 
@@ -294,6 +302,11 @@ async function evaluate(view: View, env: Env): Promise<Evaluation> {
       continue
     }
 
+    // A body for a key the record leaves out: the content is checked, and the attested id is omitted.
+    if (value === undefined && found.name === STORAGE_PROPERTY) {
+      contents.push({ key, content: body! })
+      continue
+    }
     names.add(found.name)
     let field = found
     let outcome = await compare(field, key, env)
@@ -378,11 +391,14 @@ export async function evaluateRecord(
     }
     if (tried.items.some((item) => item.status === 'failed')) continue
     const held = compared.map((key) => tried.items.find((item) => item.key === key))
-    if (held.every((item) => item?.status === 'passed') && held.length > 0) {
+    // Encrypted content has nothing to compare in any Version, so it doesn't rule one out.
+    const holds = (item: VerifyItem | undefined) => item !== undefined && (item.status === 'passed' || tried.exempt.has(item))
+    if (held.every(holds) && held.some((item) => item!.status === 'passed')) {
       tried.shown.push({ row: version, key: 'earlier Version' })
       return tried
     }
-    if (held.every((item) => item && (item.status === 'passed' || (item.status === 'not_checked' && !tried.exempt.has(item))))) {
+    const unread = held.some((item) => item?.status === 'not_checked' && !tried.exempt.has(item))
+    if (unread && held.every((item) => item?.status === 'passed' || item?.status === 'not_checked')) {
       unsure = 'a value couldn\'t be read'
     }
   }

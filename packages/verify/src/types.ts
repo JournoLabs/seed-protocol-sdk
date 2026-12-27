@@ -35,6 +35,7 @@ export type VerifyOptions = {
   chainId?: number
   easEndpoint?: string
   rpcUrl?: string
+  /** Read from, and trusted in links. Default: the default gateways of `@seedprotocol/arweave`. */
   gateways?: readonly string[]
   fetch?: typeof globalThis.fetch
   signal?: AbortSignal
