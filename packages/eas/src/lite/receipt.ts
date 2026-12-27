@@ -1,4 +1,7 @@
-/** The claims a page embeds about the content it shows. The format is SPEC.md. */
+/**
+ * The claims a page embeds about the content it shows. The format is `@seedprotocol/verify`'s
+ * SPEC.md.
+ */
 
 export type SeedReceipt = {
   v: 1
@@ -103,7 +106,8 @@ const lowerEntries = (value: unknown, fields: string[]) =>
 
 /**
  * A receipt as JSON that can go inside a script element: uids and hashes lowercase, fields in
- * SPEC.md's order, others dropped, and no `<`, `>`, `&`, U+2028 or U+2029.
+ * the order of `@seedprotocol/verify`'s SPEC.md, others dropped, and no `<`, `>`, `&`, U+2028 or
+ * U+2029.
  * @throws ReceiptError naming the first field that is missing or wrongly encoded
  */
 export function seedReceiptJson(receipt: SeedReceipt): string {
