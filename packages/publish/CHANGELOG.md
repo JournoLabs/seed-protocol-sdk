@@ -9,6 +9,12 @@ All notable changes to this project will be documented in this file.
 - **Breaking:** `initPublish` throws `PublishPaymentConfigError` when `payment.sponsorPaymaster` is set on any sender but the EIP-7702 one (`bundlerUrl`). Its deposit is read on EntryPoint v0.8, so on a ManagedAccount (v0.6) or the connected wallet the publish preflight, `getSponsorStatus` and `useSponsorStatus` read the wrong deposit.
 - **Breaking:** `PublishConfig` no longer has `gatewayTransport`, `gatewayHyperKey`, `modularAccountModuleData` or `useArweaveBundler`. Publish read none of them, except that `useArweaveBundler: false` threw. Delete them from the config: uploads go to `uploadApiBaseUrl`, or to Turbo with `payment.storage: 'user'`.
 
+#### Features
+
+- `openEncryptionIdentity({ account, unlock })` opens the encryption identity an account registered, on a device that doesn't hold it. It takes the registration `getVerifiedEncryptionKey` picks, reads its keystore manifest from Arweave and unlocks it with a recovery phrase, a passkey or a wallet signature. With `includeRevoked: true` it also opens the account's revoked keys, for older Versions, and returns `{ current, revoked, unopened }`. When there is no manifest to unlock it throws `EncryptionIdentityError`, whose `code` is `NO_REGISTRATION`, `NO_KEYSTORE`, `KEYSTORE_UNAVAILABLE` or `KEYSTORE_MISMATCH`.
+- `@seedprotocol/encryption` is now a dependency. Its code loads when `openEncryptionIdentity` is called.
+- `registerEncryptionKey` refuses a keystore manifest over 64 KiB, the most `openEncryptionIdentity` reads.
+
 #### Fixes
 
 - The background worker that follows uploads until they are anchored on Arweave L1 stops with `client.stop()` and starts again with the next `client.init`. It was a timer that ran for the life of the process, which nothing outside the package could stop. A request it has open is aborted before the database closes, and its job is left as it was. It now also waits for the client: calling `initPublish` before `client.init` started it in every tab, not only the leader.

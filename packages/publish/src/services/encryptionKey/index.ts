@@ -116,6 +116,15 @@ function isKeyBindingValid(
   }
 }
 
+/** The largest manifest registered or read. One with a phrase and a passkey is about 2 KB. */
+export const MAX_KEYSTORE_MANIFEST_BYTES = 64 * 1024
+
+/** Whether `manifest` says it is `keyId`'s keystore manifest. Doesn't check its contents. */
+export function isKeystoreManifestFor(manifest: Uint8Array, keyId: string): boolean {
+  const bind = manifestBind(manifest)
+  return bind?.purpose === 'keystore' && bind.keyId === keyId
+}
+
 /** The manifest's bind, read from its second line, or undefined when it isn't an envelope. */
 function manifestBind(manifest: Uint8Array): Record<string, unknown> | undefined {
   const head = new TextDecoder().decode(manifest.subarray(0, 4096)).split('\n')
@@ -139,9 +148,9 @@ function checkInput(input: RegisterEncryptionKeyInput, account: string) {
   if (!isKeyBindingValid(input, account, chainId)) {
     throw new Error(`bindingSignature is not this key's binding to ${account} on chain ${chainId}; sign it with signKeyBinding`)
   }
-  const bind = manifestBind(keystoreManifest)
-  if (bind?.purpose !== 'keystore' || bind.keyId !== keyId) {
-    throw new Error(`keystoreManifest is not a keystore manifest for ${keyId}`)
+  if (!isKeystoreManifestFor(keystoreManifest, keyId)) throw new Error(`keystoreManifest is not a keystore manifest for ${keyId}`)
+  if (keystoreManifest.length > MAX_KEYSTORE_MANIFEST_BYTES) {
+    throw new Error(`keystoreManifest is ${keystoreManifest.length} bytes, over the limit of ${MAX_KEYSTORE_MANIFEST_BYTES}`)
   }
 }
 
@@ -189,27 +198,33 @@ async function uploadManifest(manifest: Uint8Array, wallet: PublishWallet, optio
 }
 
 /**
- * Whether EAS on the publish chain holds `registration` as a live encryption key attestation from
- * `account`, with the data the indexer decoded. Throws when the chain can't be read.
+ * Whether EAS on the publish chain holds `registration` as an encryption key attestation from
+ * `account`, with the data the indexer decoded: `live`, `ended` when it was revoked or has expired,
+ * or undefined when it doesn't. Throws when the chain can't be read.
  */
-async function isLiveOnChain(registration: EncryptionKeyRegistration, account: string): Promise<boolean> {
+export async function registrationStatusOnChain(
+  registration: EncryptionKeyRegistration,
+  account: string,
+): Promise<'live' | 'ended' | undefined> {
   const uid = registration.uid.toLowerCase() as `0x${string}`
-  if (!/^0x[0-9a-f]{64}$/.test(uid)) return false
+  if (!/^0x[0-9a-f]{64}$/.test(uid)) return undefined
   const onChain = await getPublishPublicClient().readContract({
     address: getPublishConfig().easContractAddress as `0x${string}`,
     abi: easAbi,
     functionName: 'getAttestation',
     args: [uid],
   })
+  if (
+    onChain.uid.toLowerCase() !== uid ||
+    onChain.schema.toLowerCase() !== ENCRYPTION_KEY_SCHEMA_UID ||
+    onChain.attester.toLowerCase() !== account.toLowerCase() ||
+    onChain.data.toLowerCase() !== encodeEncryptionKeyData(registration).toLowerCase()
+  ) {
+    return undefined
+  }
   const now = BigInt(Math.floor(Date.now() / 1000))
-  return (
-    onChain.uid.toLowerCase() === uid &&
-    onChain.schema.toLowerCase() === ENCRYPTION_KEY_SCHEMA_UID &&
-    onChain.attester.toLowerCase() === account.toLowerCase() &&
-    onChain.revocationTime === 0n &&
-    (onChain.expirationTime === 0n || onChain.expirationTime > now) &&
-    onChain.data.toLowerCase() === encodeEncryptionKeyData(registration).toLowerCase()
-  )
+  const live = onChain.revocationTime === 0n && (onChain.expirationTime === 0n || onChain.expirationTime > now)
+  return live ? 'live' : 'ended'
 }
 
 /**
@@ -232,13 +247,13 @@ export async function getVerifiedEncryptionKey({ account }: { account: string })
   const chainId = getPublishViemChain().id
   for (const registration of await getEncryptionKeysFromEas({ attester: account })) {
     if (!isUsableKey(registration, account, chainId)) continue
-    if (await isLiveOnChain(registration, account)) return registration
+    if ((await registrationStatusOnChain(registration, account)) === 'live') return registration
   }
   return undefined
 }
 
 /** A `seed-private/v1` key whose id matches its public keys and whose binding names `account`. */
-function isUsableKey(registration: EncryptionKeyRegistration, account: string, chainId: number): boolean {
+export function isUsableKey(registration: EncryptionKeyRegistration, account: string, chainId: number): boolean {
   return (
     registration.suite === SUITE &&
     keyIdOf(registration.recipientKey, registration.tagKey, registration.bindingKey) === registration.keyId &&
@@ -257,7 +272,7 @@ async function revokeEarlierRegistrations(
   for (const registration of earlier) {
     if (registration.uid.toLowerCase() === keep.toLowerCase()) continue
     // EAS reverts the whole multiRevoke on one already revoked, which a stale indexer still lists.
-    if (await isLiveOnChain(registration, account)) live.push(registration.uid.toLowerCase())
+    if ((await registrationStatusOnChain(registration, account)) === 'live') live.push(registration.uid.toLowerCase())
   }
   if (live.length === 0) return []
   await waitForPublishReceipt(
