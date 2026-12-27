@@ -34,7 +34,7 @@ if (record) {
 | `models` | Matches List relations under the keys query gives them with your models. Without it, a list key that comes from the models (`coAuthors`) is `not_checked` when it holds uids, and stays `unattested` when it holds expanded objects. |
 | `bodies` | By record key, the body you show for a stored field, before sanitizing, as a string or bytes. It replaces the record's value. |
 | `gateways` | Arweave gateways to read from, and the hosts trusted in links. Default: `https://arweave.net`, `https://zigza.xyz` and `https://ar.seedprotocol.io`. Passing it replaces all three. |
-| `linkBases` | The base URLs your app re-hosted Arweave links onto, besides `gateways`. An Html or URL value that links to any other host fails. |
+| `linkBases` | The base URLs your app re-hosted Arweave links onto, besides `gateways`. An Arweave link moved to any other host counts as a change and fails. |
 | `rpcUrl` | Confirms revocation and attestation data on chain. |
 | `chainId`, `easEndpoint` | The EAS chain, OP Sepolia by default, or an indexer's GraphQL URL. |
 | `fetch`, `signal` | The `fetch` to use, and a signal to abort requests. |
@@ -110,7 +110,7 @@ data item, which can be a different key.
 - Which attestation was current at `asOf` is decided by the indexer's `timeCreated`, which isn't
   part of the uid and isn't read from the chain.
 - With `rpcUrl`, an RPC that fails or serves another chain leaves `revocation` `not_checked`, and
-  the `attestations` detail says nothing was confirmed on chain. A node that hasn't seen an
+  the `attestations` detail says which rows were not confirmed on chain. A node that hasn't seen an
   attestation made in the last 15 minutes leaves both checks `not_checked`. An older attestation
   the contract doesn't have fails `attestations`.
 - The attester is an address. Who holds it is not checked.
