@@ -9,7 +9,35 @@ import {
   DefaultArweaveClient,
   getArweaveReadBaseUrls,
   getTransactionTagsByIds,
+  parseArweaveTransactionLink,
 } from '@seedprotocol/arweave'
+
+const TX_ID = /^[A-Za-z0-9_-]{43}$/
+const RELATIVE_RAW = /^\/(?:raw\/)?([A-Za-z0-9_-]{43})(?:[/?#]|$)/
+
+/**
+ * What a string shown in place of a stored seed names. `link`: a transaction, by Arweave URL, bare
+ * id or a relative `/raw/<id>`. `address`: some other URL, path or id, which names no transaction
+ * we can match. `body`: text, taken as a body query hydrated. `empty`: nothing.
+ */
+export type ShownContent =
+  | { kind: 'link'; txId: string }
+  | { kind: 'address' }
+  | { kind: 'body' }
+  | { kind: 'empty' }
+
+export function shownContent(value: string): ShownContent {
+  const text = value.trim()
+  if (!text) return { kind: 'empty' }
+  if (TX_ID.test(text)) return { kind: 'link', txId: text }
+  const relative = RELATIVE_RAW.exec(text)
+  if (relative) return { kind: 'link', txId: relative[1]! }
+  const linked = parseArweaveTransactionLink(text)?.transactionId
+  if (linked) return { kind: 'link', txId: linked }
+  // Anything with a scheme or starting with a slash is an address, not a body.
+  if (/^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('/')) return { kind: 'address' }
+  return { kind: 'body' }
+}
 
 const CONTENT_SHA256_TAG = 'Content-SHA-256'
 const HEX_SHA256 = /^[0-9a-f]{64}$/i

@@ -342,3 +342,150 @@ describe('storage entries', () => {
     }
   })
 })
+
+describe('what a shown string names', () => {
+  const OTHER_CONTENT = 'shows other content than the attestation at asOf'
+  const otherId = 'z'.repeat(43)
+
+  it.each([
+    ['an empty string', ''],
+    ['a bare id of another transaction', otherId],
+    ['a relative /raw path to another transaction', `/raw/${otherId}`],
+    ['another transaction on a host that is no gateway', `https://cdn.example.com/${otherId}`],
+    ['a URL that is no Arweave link', 'https://example.com/other.png'],
+  ])('leaves out an Html field showing %s', async (_, shown) => {
+    const item = upload(utf8(`<p>Attested ${shown}</p>`))
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const record = await read(post.seed.id)
+    const result = await seedReceipt({ ...record, data: { ...record.data, html: shown } }, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([])
+    expect(leftOutOf(result)).toEqual([{ key: 'html', reason: OTHER_CONTENT }])
+  })
+
+  it('takes a bare id of the attested transaction as naming it', async () => {
+    const item = upload(utf8('<p>Bare id</p>'))
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+
+    const record = await read(post.seed.id)
+    const result = await seedReceipt({ ...record, data: { ...record.data, html: item.txId } }, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([expect.objectContaining({ key: 'html', txId: item.txId })])
+  })
+
+  it('takes text as a body only for Html: an Image showing text is left out', async () => {
+    const item = upload(utf8('png'), [], 'image/png')
+    const image = storageSeed('image', item.txId, T)
+    const seed = seedRow({ time: T + 10 })
+    const version = versionRow(seed, { time: T + 11 })
+    const cover = propertyRow(version, { definition: 'bytes32 image_id', values: [image.seed.id], time: T + 12 })
+    serve([...image.rows, seed, version, cover], [item])
+
+    const record = await read(seed.id)
+    const result = await seedReceipt({ ...record, data: { ...record.data, image: 'A caption' } }, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([])
+    expect(leftOutOf(result)).toEqual([{ key: 'image', reason: OTHER_CONTENT }])
+  })
+
+  describe('in a list', () => {
+    /** A post whose `image_ids` list attests `targets`. */
+    const listOf = (field: string, targets: string[], time = T + 50) => {
+      const seed = seedRow({ time })
+      const version = versionRow(seed, { time: time + 1 })
+      const list = propertyRow(version, { definition: `bytes32[] ${field}`, values: [targets], time: time + 2 })
+      return { seed, rows: [seed, version, list] }
+    }
+    const showing = async (uid: string, key: string, shown: unknown[]) => {
+      const record = await read(uid)
+      return seedReceipt({ ...record, data: { ...record.data, [key]: shown } }, { asOf: NOW })
+    }
+
+    it('matches URLs shown in reverse to their attested positions', async () => {
+      const first = upload(utf8('list png one'), [], 'image/png')
+      const second = upload(utf8('list png two'), [], 'image/png')
+      const a = storageSeed('image', first.txId, T)
+      const b = storageSeed('image', second.txId, T + 5)
+      const post = listOf('image_ids', [a.seed.id, b.seed.id])
+      serve([...a.rows, ...b.rows, ...post.rows], [first, second])
+
+      const result = await showing(post.seed.id, 'images', [
+        `https://arweave.net/raw/${second.txId}`,
+        `ar://${first.txId}`,
+      ])
+      expect(result.receipt!.storage.map((e) => [e.key, e.txId])).toEqual([
+        ['images[0]', first.txId],
+        ['images[1]', second.txId],
+      ])
+      expect(leftOutOf(result)).toEqual([])
+      const { result: checked } = await verify(result.receipt!)
+      expect(checked.storage.status).toBe('passed')
+    })
+
+    it('leaves out a URL naming no attested body', async () => {
+      const item = upload(utf8('list png three'), [], 'image/png')
+      const a = storageSeed('image', item.txId, T)
+      const post = listOf('image_ids', [a.seed.id])
+      serve([...a.rows, ...post.rows], [item])
+
+      const result = await showing(post.seed.id, 'images', [`https://arweave.net/raw/${otherId}`])
+      expect(result.receipt!.storage).toEqual([])
+      expect(leftOutOf(result)).toEqual([{ key: 'images', reason: OTHER_CONTENT }])
+    })
+
+    it('gives the unreadable id as the reason when an attested body could be the one shown', async () => {
+      const a = storageSeed('image', `0x${'0'.repeat(62)}20`, T, 'bytes32 storage_transaction_id')
+      const post = listOf('image_ids', [a.seed.id])
+      serve([...a.rows, ...post.rows], [])
+
+      const result = await showing(post.seed.id, 'images', [`https://arweave.net/raw/${otherId}`])
+      expect(leftOutOf(result)).toEqual([{ key: 'images', reason: 'no recoverable transaction id' }])
+    })
+
+    it('gives the unknown seed as the reason when read 2 has no attested target', async () => {
+      const missing = `0x${'ab'.repeat(32)}`
+      const post = listOf('image_ids', [missing])
+      serve(post.rows, [])
+
+      const result = await showing(post.seed.id, 'images', [`https://arweave.net/raw/${otherId}`])
+      expect(leftOutOf(result)).toEqual([{ key: 'images', reason: `the EAS indexer has no Seed ${missing} at ${NOW}` }])
+    })
+
+    it('leaves out text in a list of ordinary seeds as differing', async () => {
+      const seed = seedRow({ definition: 'bytes32 identity', time: T })
+      const version = versionRow(seed, { time: T + 1 })
+      const name = propertyRow(version, { definition: 'string name', values: ['Ada'], time: T + 2 })
+      const post = listOf('author_identity_ids', [seed.id])
+      serve([seed, version, name, ...post.rows], [])
+
+      const result = await showing(post.seed.id, 'authors', ['Ada'])
+      expect(result.receipt!.related).toEqual([])
+      expect(leftOutOf(result)).toEqual([{ key: 'authors', reason: 'differs from the attestation at asOf' }])
+    })
+
+    it('leaves out a body in a list of Html, since nothing says which entry it is', async () => {
+      const item = upload(utf8('<p>List body</p>'))
+      const html = storageSeed('html', item.txId, T)
+      const post = listOf('html_ids', [html.seed.id])
+      serve([...html.rows, ...post.rows], [item])
+
+      const result = await showing(post.seed.id, 'htmls', ['<p>List body</p>'])
+      expect(result.receipt!.storage).toEqual([])
+      expect(leftOutOf(result)).toEqual([
+        { key: 'htmls', reason: 'shows a body without naming which attested entry it is' },
+      ])
+    })
+
+    it('leaves out text in a list of images as other content', async () => {
+      const item = upload(utf8('list png four'), [], 'image/png')
+      const a = storageSeed('image', item.txId, T)
+      const post = listOf('image_ids', [a.seed.id])
+      serve([...a.rows, ...post.rows], [item])
+
+      const result = await showing(post.seed.id, 'images', ['A caption'])
+      expect(leftOutOf(result)).toEqual([{ key: 'images', reason: OTHER_CONTENT }])
+    })
+  })
+})

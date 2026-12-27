@@ -4,7 +4,6 @@
  * EAS again at the time the records were read and claiming only the values that match what was
  * attested then.
  */
-import { parseArweaveTransactionLink } from '@seedprotocol/arweave'
 import { getEasReadChainId } from '@seedprotocol/eas'
 import {
   changelogValuesEqual,
@@ -16,7 +15,7 @@ import {
 import { getSeedAttestations } from './api.js'
 import { tryCoerceJsonStringArray } from './listRelationKey.js'
 import { modelListRelationKey } from './queryModels.js'
-import { storedBodySha256s } from './receiptStorage.js'
+import { shownContent, storedBodySha256s } from './receiptStorage.js'
 import type { SeedAttestations, SeedPropertyAttestation } from './seedAttestations.js'
 import type { SeedRecord } from './types.js'
 
@@ -42,7 +41,7 @@ export type SeedReceiptResult =
 const DIFFERS = 'differs from the attestation at asOf'
 const OTHER_CONTENT = 'shows other content than the attestation at asOf'
 const NO_TX_ID = 'no recoverable transaction id'
-/** A body in a list: nothing says which of the attested bodies it is. */
+/** A body in a list of Html: nothing says which of the attested bodies it is. */
 const UNPLACED_BODY = 'shows a body without naming which attested entry it is'
 const STORAGE_TX_ID = 'storage_transaction_id'
 const STORAGE_SCHEMAS = new Set(['html', 'image', 'file'])
@@ -188,8 +187,8 @@ function storageEntryOf(
   }
 }
 
-/** The transaction id an Arweave URL names, or undefined for a string that isn't one (a body). */
-const linkedTxId = (value: string) => parseArweaveTransactionLink(value)?.transactionId
+/** Html is the only stored content query hydrates into text. */
+const holdsTextBody = (seed: SeedAttestations) => seed.record.schemaName === 'html'
 
 /** Matches a shown relation value to the attested targets, entry by entry. */
 function relationEntries(key: string, shown: unknown, field: HeldField): RelationEntry[] | null {
@@ -335,25 +334,34 @@ function relatedOf(
       continue
     }
     if (entry.shown.kind === 'content') {
-      const shown = entry.shown.value
-      const shownTxId = linkedTxId(shown)
+      const shown = shownContent(entry.shown.value)
       if (entry.target === undefined) {
-        // A list entry: the first unused attested position whose stored body is the one linked.
-        if (shownTxId === undefined) {
-          leaveOut(UNPLACED_BODY)
+        // A list entry: the first unused attested position whose stored body the string names.
+        const open = attested.flatMap((uid, n) => (used.has(n) ? [] : [{ uid, n, target: targets.get(uid) }]))
+        const stored = open.filter((o) => !o.target || isStorageSeed(o.target))
+        if (stored.length === 0) {
+          // Every entry it could be is an ordinary seed: a string names none of them.
+          leaveOut(DIFFERS)
           continue
         }
-        const n = attested.findIndex((uid, i) => {
-          const target = targets.get(uid)
-          return !used.has(i) && target !== undefined && storageIdOf(target)?.txId === shownTxId
-        })
-        if (n < 0) {
-          leaveOut(OTHER_CONTENT)
+        if (shown.kind !== 'link') {
+          const html = stored.some((o) => o.target && holdsTextBody(o.target))
+          leaveOut(shown.kind === 'body' && html ? UNPLACED_BODY : OTHER_CONTENT)
           continue
         }
-        used.add(n)
-        const made = storageEntryOf(targets.get(attested[n]!)!, entryKey(n), key)
-        if ('pending' in made) placed.push({ n, part: { kind: 'storage', pending: made.pending } })
+        const match = stored.find((o) => o.target && storageIdOf(o.target)?.txId === shown.txId)
+        if (!match) {
+          // An entry it could name but whose id we can't read gives the reason; else other content.
+          const unknown = stored.find((o) => !o.target)
+          const unreadable = stored.find((o) => o.target && !storageIdOf(o.target))
+          leaveOut(
+            unknown ? noSeedReason(unknown.uid, draft.asOf) : unreadable ? NO_TX_ID : OTHER_CONTENT,
+          )
+          continue
+        }
+        used.add(match.n)
+        const made = storageEntryOf(match.target!, entryKey(match.n), key)
+        if ('pending' in made) placed.push({ n: match.n, part: { kind: 'storage', pending: made.pending } })
         else leaveOut(made.reason)
         continue
       }
@@ -371,8 +379,11 @@ function relatedOf(
         leaveOut(made.reason)
         continue
       }
-      // A body is taken as read from the transaction query hydrated it from.
-      if (shownTxId !== undefined && shownTxId !== made.pending.txId) {
+      // A link must name the attested transaction. Text counts only as an Html body, taken as read
+      // from the transaction query hydrated it from.
+      const names =
+        shown.kind === 'link' ? shown.txId === made.pending.txId : shown.kind === 'body' && holdsTextBody(target)
+      if (!names) {
         leaveOut(OTHER_CONTENT)
         continue
       }
