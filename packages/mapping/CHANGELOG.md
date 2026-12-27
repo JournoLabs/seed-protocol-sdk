@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `useFieldMapper`: `setLookupEntries` follows a change of `rowKey`. When `rowKey` changed while `onChange` and the other props stayed the same, it looked rows up by the old `rowKey` and dropped the edit.
+
 ## 0.8.6 (2026-12-27)
 
 No user-facing changes; released at the same version as the other packages.
