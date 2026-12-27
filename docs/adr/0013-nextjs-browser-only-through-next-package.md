@@ -44,6 +44,11 @@ Next apps get a one-line config. The `@seedprotocol/vite` change is breaking for
 `@seedprotocol/sdk/vite` without installing `@seedprotocol/vite`. Rspack and plain webpack 5
 outside Next are untested, and what Safari needs with `COEP: credentialless` is unverified.
 
+## Amendment (2026-12-26, `@seedprotocol/sdk/vite` removed)
+
+The `@seedprotocol/sdk/vite` re-export is gone, so the SDK no longer has an optional peer on
+`@seedprotocol/vite`. Vite apps import `seedVitePlugin` from `@seedprotocol/vite`.
+
 ## Alternatives considered
 
 - **Server-side support now.** No user has asked for it, and it would need a Node storage story

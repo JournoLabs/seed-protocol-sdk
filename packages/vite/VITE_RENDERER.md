@@ -1,7 +1,5 @@
 # What `seedVitePlugin()` sets, and why
 
-`@seedprotocol/sdk/vite` re-exports this package's `seedVitePlugin` for backward compatibility. `@seedprotocol/vite` is an optional peer of the SDK, so install it in your app to use either import.
-
 ## Settings and what needs them
 
 These were checked with a Vite 8.3 + React 19 app that installs only `@seedprotocol/sdk`, `@seedprotocol/react`, `@seedprotocol/publish` and their peers, with npm, pnpm and bun, and once more with the Seed packages linked (`file:`) from a checkout, each under `vite dev` and `vite build` + `vite preview` in Chromium. The app initializes the SDK, creates an item with Text, Html, Image and File values, reads it back through `useItems`, `Item.find` and a drizzle query, publishes it (Arweave data items to a local upload stub, attestations to a local EAS chain), downloads the uploaded files into OPFS, and syncs the item from EAS into a fresh browser profile.

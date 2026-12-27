@@ -1,8 +1,7 @@
 /**
  * Checks that package.json's entry points (main/module/exports) point at files the rollup build actually
- * emits. The SDK ships no CommonJS build of its own entries: `require` conditions point at the same ESM
- * file as their `import` twin, which Node 22.12+ loads via require(esm). A `require` condition
- * may also point at a CommonJS output (vite.cjs), whose chunks then need the .cjs extension.
+ * emits. The SDK ships no CommonJS build: `require` conditions point at the same ESM file as their
+ * `import` twin, which Node 22.12+ loads via require(esm).
  * scripts/check-dist-cjs-entries.js checks the built files really load under require().
  *
  * Runs without building: rollup.config.mjs is imported with its plugins stubbed out, so only the
@@ -18,7 +17,6 @@ const stubPlugin = (name: string) => ({ default: () => ({ name }) })
 vi.mock('@rollup/plugin-typescript', () => stubPlugin('typescript'))
 vi.mock('rollup-plugin-copy', () => stubPlugin('copy'))
 vi.mock('rollup-plugin-tsconfig-paths', () => stubPlugin('tsconfig-paths'))
-vi.mock('@rollup/plugin-commonjs', () => stubPlugin('commonjs'))
 vi.mock('@rollup/plugin-alias', () => stubPlugin('alias'))
 vi.mock('@rollup/plugin-json', () => stubPlugin('json'))
 
@@ -73,15 +71,6 @@ describe('CommonJS compatibility of package entry points', () => {
       if (cjsSource !== esmSource) problems.push(`${subpath}: require builds ${cjsSource}, import builds ${esmSource}`)
     }
     expect(problems).toEqual([])
-  })
-
-  it('CommonJS chunks use the .cjs extension so Node does not load them as ESM', async () => {
-    const { default: configs } = (await import('../rollup.config.mjs')) as { default: RollupOptions[] }
-    const cjsOutputs = configs.flatMap((config) => config.output).filter((output) => output.format === 'cjs')
-    expect(cjsOutputs.length).toBeGreaterThan(0)
-    for (const output of cjsOutputs) {
-      expect(output.chunkFileNames).toMatch(/\.cjs$/)
-    }
   })
 
   it('"." and "./node" resolve to the same ESM file for require and import', () => {
