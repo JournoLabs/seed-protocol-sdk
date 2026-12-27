@@ -12,3 +12,15 @@ export * from './uid.js'
 export * from './fieldRules.js'
 export * from './listRelationModels.js'
 export * from '../seedSchemaUid.js'
+export * from '../easPropertyCanonical.js'
+export * from '../easRefAttester.js'
+export { isSeedAttestation } from '../seedAttestation.js'
+export {
+  VERSION_SCHEMA_DEF,
+  VERSION_SCHEMA_UID,
+  ARCHIVE_ANCHOR_SCHEMA_DEF,
+  ARCHIVE_ANCHOR_SCHEMA_UID,
+  LICENSE_OFFER_SCHEMA_DEF,
+  LICENSE_OFFER_SCHEMA_UID,
+} from '../constants.js'
+export { checksumAddresses } from '../utils.js'
