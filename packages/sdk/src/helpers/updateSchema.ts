@@ -240,12 +240,10 @@ export async function renameModelProperty(
   )
   logger(`Renamed property ${oldPropertyName} to ${newPropertyName} in schema ${schemaName} v${schemaFile.version}`)
 
-  // Item values follow the property by property_id (decision D4); only pending edits name it
-  const { renamePendingWritesForProperty } = await import('./db')
-  await renamePendingWritesForProperty(modelName, oldPropertyName, newPropertyName)
-
-  // Applied after a delay: applying posts to BroadcastChannel and causes React invalidates, and
-  // running that inside the caller's save flow froze it (updateContext/refetch loops).
+  // Item values follow the property by property_id (decision D4); applying the file renames the
+  // property's row and its pending edits together. Applied after a delay: applying posts to
+  // BroadcastChannel and causes React invalidates, and running that inside the caller's save flow
+  // froze it (updateContext/refetch loops).
   const reload: Promise<void> = new Promise<void>((resolve) => setTimeout(resolve, 100))
     .then(() => applySchemaFile(schemaFile, { store: false }))
     .then(
