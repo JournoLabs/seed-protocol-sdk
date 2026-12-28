@@ -1,4 +1,4 @@
-import { easName, keepAttestationsFromRefAttester } from '@seedprotocol/eas'
+import { keepAttestationsFromRefAttester } from '@seedprotocol/eas'
 import { initializeQueryPlatform } from './bootstrap.js'
 import {
   assembleSeedRecords,
@@ -27,7 +27,8 @@ import {
   getRemoteQueryDataSource,
 } from './source/index.js'
 import { createAsOfQueryDataSource } from './source/asOf.js'
-import type { QueryDataSource, SeedListFilter } from './source/types.js'
+import { listedModelNames } from './queryModels.js'
+import type { QueryDataSource, SeedListFilter, SeedListNames } from './source/types.js'
 import {
   toSeedPropertyAttestation,
   versionHistory,
@@ -73,11 +74,33 @@ type Assembled = {
 /** A page's records, how many Seeds the listing returned for it, and whether more follow. */
 type ListedAssembled = Assembled & { listed: number; hasMore: boolean }
 
+/**
+ * What a listing by `name` reads: the model's EAS name and, with models set that say it was renamed
+ * (ADR 0043), its earlier ones.
+ */
+function listingOf(name: string): { schemaName: string; names: SeedListNames } {
+  const { current, earlier } = listedModelNames(name)
+  return { schemaName: current, names: earlier.length > 0 ? { earlierNames: earlier } : {} }
+}
+
+/** Records of listed seeds, each with the name it is attested under when the listing reads several. */
+const assembleListed = (
+  schemaName: string,
+  names: SeedListNames,
+  seeds: AttestationLike[],
+  options: AssembleOptions | undefined,
+  dataSource: QueryDataSource,
+  readAt: number,
+) =>
+  names.earlierNames
+    ? assembleSeedRecords(seeds, options, dataSource, { readAt })
+    : assembleSeedsWithDependencies(schemaName, seeds, options, dataSource, { readAt })
+
 async function fetchAndAssemble(
   schemaName: string,
   limit: number,
   skip: number,
-  filter: SeedListFilter,
+  filter: SeedListFilter & SeedListNames,
   options: AssembleOptions | undefined,
   dataSource: QueryDataSource,
   readAt: number,
@@ -85,7 +108,7 @@ async function fetchAndAssemble(
   // One Seed past the page says whether more follow; it isn't assembled.
   const read = await dataSource.listSeedsBySchemaName(schemaName, { limit: limit + 1, skip, ...filter })
   const seeds = read.slice(0, limit)
-  const assembled = await assembleSeedsWithDependencies(schemaName, seeds, options, dataSource, { readAt })
+  const assembled = await assembleListed(schemaName, filter, seeds, options, dataSource, readAt)
   return { ...assembled, listed: seeds.length, hasMore: read.length > limit }
 }
 
@@ -157,6 +180,7 @@ function collectionChangeChecks(cached: CachedCollectionData): Map<string, SeedD
  */
 async function refreshCollection(
   schemaName: string,
+  names: SeedListNames,
   limit: number,
   options: QueryBySchemaOptions | undefined,
   optionsKey: string,
@@ -167,7 +191,7 @@ async function refreshCollection(
   const cached = await cache.getCollection(schemaName, optionsKey)
   const checks = cached ? collectionChangeChecks(cached) : undefined
   const [read, found] = await Promise.all([
-    dataSource.listSeedsBySchemaName(schemaName, { limit: limit + 1, skip: 0 }),
+    dataSource.listSeedsBySchemaName(schemaName, { limit: limit + 1, skip: 0, ...names }),
     cached && checks ? findChangedSeeds(dataSource, checks, cached) : undefined,
   ])
   // One Seed past the page says whether more follow; it isn't assembled.
@@ -189,7 +213,7 @@ async function refreshCollection(
   const toAssemble = listed.filter((seed) => !cachedBySeedUid.has(seed.id) || changed.has(seed.id))
   const fresh =
     toAssemble.length > 0
-      ? await assembleSeedsWithDependencies(schemaName, toAssemble, options, dataSource, { readAt: startedAt })
+      ? await assembleListed(schemaName, names, toAssemble, options, dataSource, startedAt)
       : { records: [], dependencies: new Map<string, SeedDependencies>() } satisfies Assembled
   const freshBySeedUid = new Map(fresh.records.map((record) => [record.seedUid, record]))
 
@@ -284,20 +308,24 @@ export function normalizeAttesters(attesters: readonly string[]): string[] | nul
  * it. `listed` is the number of Seeds listed for the page and `hasMore` says whether the listing
  * goes on: page on (`skip += listed`) while `hasMore` is true. `name` is the model name in any form (`BlogPost`, `blog_post`); records, cache keys
  * and the listing use its EAS name (`blog_post`), as a read by uid does.
+ *
+ * With models set (`setQueryModels`), a model that was renamed is listed with the Seeds published
+ * under its `previousNames`, in one order, whichever of its names is given. Each record's
+ * `schemaName` is the name its Seed is attested under, as `getSeed` gives it.
  */
 export async function queryBySchema(
   name: string,
   options?: QueryBySchemaOptions,
 ): Promise<QueryBySchemaResult> {
-  const schemaName = easName(name)
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
+  const { schemaName, names } = listingOf(name)
   const limit = options?.limit ?? 100
   const skip = options?.skip ?? 0
   const mode = normalizeSourceMode(options?.source)
   const resolved = resolveQuerySource(mode)
   const optionsKey = buildAssembleOptionsKey(options)
 
-  const filter: SeedListFilter = {}
+  const filter: SeedListFilter & SeedListNames = { ...names }
   if (options?.uidPrefix !== undefined) {
     const uidPrefix = normalizeUidPrefix(options.uidPrefix)
     if (!uidPrefix) return { items: [], limit, skip, listed: 0, hasMore: false }
@@ -333,6 +361,7 @@ export async function queryBySchema(
       }
       const result = await refreshCollection(
         schemaName,
+        names,
         limit,
         options,
         optionsKey,
@@ -713,7 +742,8 @@ export async function getSeedAttestations(
 }
 
 /**
- * Query seeds of a schema created within a calendar month, in UTC.
+ * Query seeds of a schema created within a calendar month, in UTC. A renamed model's earlier names
+ * are read as {@link queryBySchema} reads them.
  * No collection cache; may write-through to item cache when remote.
  */
 export async function queryBySchemaForMonth(
@@ -722,8 +752,8 @@ export async function queryBySchemaForMonth(
   month: number,
   options?: AssembleOptions,
 ): Promise<SeedRecord[]> {
-  const schemaName = easName(name)
   await initializeQueryPlatform({ source: normalizeSourceMode(options?.source) })
+  const { schemaName, names } = listingOf(name)
   const mode = normalizeSourceMode(options?.source)
   const resolved = resolveQuerySource(mode)
 
@@ -733,8 +763,9 @@ export async function queryBySchemaForMonth(
       schemaName,
       year,
       month,
+      ...(names.earlierNames ? [names] : []),
     )
-    return assembleSeedsWithDependencies(schemaName, seeds, options, ds, { readAt: startedAt })
+    return assembleListed(schemaName, names, seeds, options, ds, startedAt)
   }
 
   const { assembled, dataSource: used, useQueryCache } =

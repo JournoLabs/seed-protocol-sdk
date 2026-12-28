@@ -3,14 +3,15 @@ import type {
   AttestationLike,
   QueryDataSource,
   SeedListFilter,
+  SeedListNames,
 } from '@seedprotocol/query'
 import { parseArweaveTransactionLink } from '@seedprotocol/arweave'
-import { easName, isValidEasAttestationUid } from '@seedprotocol/eas'
+import { easName, isValidEasAttestationUid, seedSchemaUid } from '@seedprotocol/eas'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { getMetadata } from '@/db/read/getMetadata'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { resolveHtmlStorageSeedLocalId } from '@/helpers/readHtmlBodyForStorageSeed'
-import { seeds, versions, metadata } from '@/seedSchema'
+import { models, seeds, versions, metadata } from '@/seedSchema'
 import { findFileInDir } from '@/storageValue/findFile'
 
 function msToUnixSeconds(ms: number | null | undefined): number {
@@ -94,6 +95,22 @@ function attestationFromRaw(raw: string | null | undefined): AttestationLike | n
   return null
 }
 
+/** The one of `names` (EAS names) whose model schema `schemaUid` is. */
+const nameOfSchemaUid = (schemaUid: string | null | undefined, names: readonly string[]): string | undefined =>
+  schemaUid ? names.find((name) => seedSchemaUid(`bytes32 ${name}`).toLowerCase() === schemaUid.toLowerCase()) : undefined
+
+/**
+ * Every EAS name of the models that were renamed (ADR 0043). `seeds.type` has a model's current
+ * name; a Seed published before the rename is attested under one of the others.
+ */
+async function renamedModelNames(): Promise<string[]> {
+  const rows: { previousNames: string[] | null }[] = await BaseDb.getAppDb()
+    .select({ previousNames: models.previousNames })
+    .from(models)
+    .where(isNotNull(models.previousNames))
+  return [...new Set(rows.flatMap((row) => row.previousNames ?? []).map(easName))]
+}
+
 function seedRowToAttestation(row: {
   uid: string | null
   schemaUid: string | null
@@ -102,12 +119,13 @@ function seedRowToAttestation(row: {
   attestationRaw: string | null
   attestationCreatedAt: number | null
   revokedAt?: number | null
-}): LocalAttestation | null {
+}, earlierNames: readonly string[]): LocalAttestation | null {
   if (!row.uid || !isValidEasAttestationUid(row.uid)) return null
   const fromRaw = attestationFromRaw(row.attestationRaw)
   if (fromRaw) {
-    // The EAS schema name ("post"), which `seeds.type` also holds.
-    const schemaName = fromRaw.schema?.schemaNames?.[0]?.name ?? row.type ?? 'unknown'
+    // The EAS schema name ("post"), which `seeds.type` also holds unless the model was renamed.
+    const schemaName =
+      fromRaw.schema?.schemaNames?.[0]?.name ?? nameOfSchemaUid(row.schemaUid, earlierNames) ?? row.type ?? 'unknown'
     return withLocalRevocation(
       {
         ...fromRaw,
@@ -125,7 +143,7 @@ function seedRowToAttestation(row: {
     )
   }
 
-  const schemaName = row.type ?? 'unknown'
+  const schemaName = nameOfSchemaUid(row.schemaUid, earlierNames) ?? row.type ?? 'unknown'
   return withLocalRevocation(
     {
       id: row.uid,
@@ -241,7 +259,7 @@ function monthBoundsUnix(year: number, month: number): {
 
 async function listPublishedSeedRows(
   schemaName: string,
-  opts?: { startTs?: number; endTs?: number } & SeedListFilter,
+  opts?: { startTs?: number; endTs?: number } & SeedListFilter & SeedListNames,
 ): Promise<AttestationLike[]> {
   const appDb = BaseDb.getAppDb()
   if (!appDb) return []
@@ -253,7 +271,13 @@ async function listPublishedSeedRows(
       )
   // Prefer exact type match (EAS schema names are usually lowercase singular)
   const typeCandidates = Array.from(
-    new Set([schemaName, schemaName.toLowerCase(), snakeType.toLowerCase(), easName(schemaName)]),
+    new Set([
+      schemaName,
+      schemaName.toLowerCase(),
+      snakeType.toLowerCase(),
+      easName(schemaName),
+      ...(opts?.earlierNames ?? []),
+    ]),
   )
 
   const rows = await appDb
@@ -288,7 +312,7 @@ async function listPublishedSeedRows(
   const out: AttestationLike[] = []
   for (const row of rows) {
     if (!row.uid || !isValidEasAttestationUid(row.uid)) continue
-    const att = seedRowToAttestation(row)
+    const att = seedRowToAttestation(row, [])
     if (!att) continue
     if (attesters && !attesters.has(att.attester?.toLowerCase() ?? '')) continue
     // Must have at least one published version that is not revoked: the SDK's latest published
@@ -308,8 +332,8 @@ async function listPublishedSeedRows(
     )
     if (!hasPublished) continue
 
-    // The requested model's EAS name, as the remote source gives it
-    att.schema = { schemaNames: [{ name: easName(schemaName) }] }
+    // The requested model's EAS name, or the earlier one the seed is under, as the remote source gives it
+    att.schema = { schemaNames: [{ name: nameOfSchemaUid(att.schemaId, opts?.earlierNames ?? []) ?? easName(schemaName) }] }
 
     if (opts?.startTs != null || opts?.endTs != null) {
       const t = att.timeCreated
@@ -358,16 +382,17 @@ export function createLocalQueryDataSource(): QueryDataSource {
       if (!row?.uid || !isValidEasAttestationUid(row.uid)) return null
       if (isRevokedLocally(row.revokedAt)) return null
 
-      return seedRowToAttestation(row)
+      return seedRowToAttestation(row, await renamedModelNames())
     },
 
     async listSeedsBySchemaName(
       schemaName: string,
-      opts: { limit: number; skip: number } & SeedListFilter,
+      opts: { limit: number; skip: number } & SeedListFilter & SeedListNames,
     ): Promise<AttestationLike[]> {
       const matching = await listPublishedSeedRows(schemaName, {
         uidPrefix: opts.uidPrefix,
         attesters: opts.attesters,
+        earlierNames: opts.earlierNames,
       })
       return matching.slice(opts.skip, opts.skip + opts.limit)
     },
@@ -376,9 +401,10 @@ export function createLocalQueryDataSource(): QueryDataSource {
       schemaName: string,
       year: number,
       month: number,
+      opts?: SeedListNames,
     ): Promise<AttestationLike[]> {
       const { startTs, endTs } = monthBoundsUnix(year, month)
-      return listPublishedSeedRows(schemaName, { startTs, endTs })
+      return listPublishedSeedRows(schemaName, { startTs, endTs, earlierNames: opts?.earlierNames })
     },
 
     async getVersionsForSeed(seedUid: string): Promise<AttestationLike[]> {
@@ -465,10 +491,11 @@ export function createLocalQueryDataSource(): QueryDataSource {
         .from(seeds)
         .where(inArray(seeds.uid, uids))
 
+      const earlierNames = await renamedModelNames()
       const out: AttestationLike[] = []
       for (const row of rows) {
         if (isRevokedLocally(row.revokedAt)) continue
-        const att = seedRowToAttestation(row)
+        const att = seedRowToAttestation(row, earlierNames)
         if (att) out.push(att)
       }
       return out

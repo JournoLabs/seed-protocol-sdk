@@ -10,7 +10,7 @@ export type { IItem, IItemProperty } from '../interfaces'
 
 // Errors. Every error class the main entry exports that Node code can throw is exported here too
 // (__tests__/node/nodeEntryErrors.test.ts checks).
-export { AmbiguousModelError, ModelRenameError } from '../Model/errors'
+export { AmbiguousModelError, ModelNameRetiredError } from '../Model/errors'
 export {
   ItemCreateError,
   ItemCreateValidationError,

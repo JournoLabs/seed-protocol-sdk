@@ -429,11 +429,12 @@ async function check(
   for (const claim of claims.properties) await checkProperty(run, claim)
   await checkStorageClaims(run, claims.storage)
   const related = await checkRelated(run, claims.related)
-  const omitted = omittedFields(run.current, run.named, keysOfFields(undefined, ''))
+  const keysOf = keysOfFields(undefined, '')
+  const omitted = omittedFields(run.current, run.named, keysOf)
   // A related entry names no values, so the content behind every one of its fields is checked.
   const shown = claims.isRelated ? omitted.map(({ item, field }) => ({ key: item.key, field })) : run.matched
   await checkUnlistedContent(run, shown, claims.storage)
-  markChanged(run.matched, latestRows, currency)
+  markChanged(run.matched, latestRows, currency, keysOf)
 
   const items = [...run.values, ...omitted.map(({ item }) => item)]
   const vital = [seed.id, version.id]

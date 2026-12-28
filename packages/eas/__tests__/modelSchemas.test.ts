@@ -89,3 +89,29 @@ describe('matchEasModelSchemas', () => {
     ).toEqual([])
   })
 })
+
+describe('a renamed model (ADR 0043)', () => {
+  const writer = { name: 'Writer', previousNames: ['Author'], level: 'exact' as const }
+
+  it('asks for its earlier names too', async () => {
+    await fetchEasModelSchemas([writer])
+    const variables = request.mock.calls[0]?.[1] as unknown as { where: { id: { in: string[] } } }
+    expect([...variables.where.id.in].sort()).toEqual(
+      ['bytes32 author', 'bytes32 writer'].map((definition) => seedSchemaUid(definition)).sort(),
+    )
+  })
+
+  it("marks the earlier names' schemas, which nothing new is written under", () => {
+    const matches = matchEasModelSchemas(
+      [
+        { id: uid('a'), schema: 'bytes32 author' },
+        { id: uid('b'), schema: 'bytes32 writer' },
+      ] as never,
+      [writer],
+    )
+    expect(matches.map((m) => [m.schema.id, m.modelName, m.tier, !!m.earlier])).toEqual([
+      [uid('a'), 'Writer', 'exact', true],
+      [uid('b'), 'Writer', 'exact', false],
+    ])
+  })
+})

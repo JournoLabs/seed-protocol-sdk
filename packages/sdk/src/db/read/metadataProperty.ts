@@ -24,6 +24,8 @@ export type MetadataProperty = {
   refValueType: string | null
   /** The ref model's name (Relation, List of Relation). */
   ref: string | undefined
+  /** Names the ref model had before a rename (ADR 0043). */
+  refPreviousNames: string[] | null
   schemaFileId: string | null
   storageName: string
 }
@@ -36,6 +38,7 @@ const propertyColumns = {
   refValueType: properties.refValueType,
   schemaFileId: properties.schemaFileId,
   ref: models.name,
+  refPreviousNames: models.previousNames,
 }
 
 type PropertyRow = Omit<MetadataProperty, 'storageName' | 'ref'> & { ref: string | null }
@@ -85,7 +88,10 @@ export function findMetadataPropertyByName(
   storedName: string,
 ): MetadataProperty | undefined {
   const defs = Object.fromEntries(
-    props.map((p) => [p.name, { dataType: p.dataType, refValueType: p.refValueType ?? undefined, ref: p.ref }]),
+    props.map((p) => [
+      p.name,
+      { dataType: p.dataType, refValueType: p.refValueType ?? undefined, ref: p.ref, refPreviousNames: p.refPreviousNames },
+    ]),
   )
   const key = propertyKeyFromStoredName(defs, storedName)
   return key ? props.find((p) => p.name === key) : undefined
@@ -180,6 +186,7 @@ export const metadataPropertyNameForms = (property: MetadataProperty): string[] 
     dataType: property.dataType,
     refValueType: property.refValueType ?? undefined,
     ref: property.ref,
+    refPreviousNames: property.refPreviousNames,
   })
 
 /**

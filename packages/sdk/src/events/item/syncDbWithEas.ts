@@ -11,13 +11,16 @@ import {
   matchEasName,
   partitionByRefAttester,
   matchEasModelSchemas,
+  type NameMatchLevel,
 } from '@seedprotocol/eas'
-import { loadNameMatchLevels, nameMatchLevels } from '@/db/read/nameMatchLevels'
+import { loadNameMatchLevels, nameMatchLevels, type NameMatchLevels } from '@/db/read/nameMatchLevels'
 import { normalizeDataType } from '@/helpers/property'
 import { easTypeFitsProperty, syncedPropertyValue } from '@/helpers/easValueTypes'
 import {
   easPropertyNameForPublish,
+  listRelationDefsUnderEarlierRefs,
   listRelationEasPropertyName,
+  listRelationRef,
   metadataStorageName,
 } from '@/helpers/metadataPropertyNames'
 import { resolveMetadataPropertyId } from '@/db/read/metadataProperty'
@@ -178,18 +181,25 @@ export const resolveSyncedPropertyName = (
 ): SyncedPropertyName | undefined => {
   const internal = easPropertyName === 'storage_transaction_id' || easPropertyName === 'storage_provider_transaction_id'
   if (modelSchema && !internal) {
-    const candidates = Object.entries(modelSchema).map(([key, def]) => {
+    const candidates = Object.entries(modelSchema).flatMap(([key, def]) => {
       const dataType = normalizeDataType(def?.dataType)
       const refValueType = normalizeDataType(def?.refValueType)
       const isListRelation = !!listRelationEasPropertyName(key, def)
       const isSingleRef = !isListRelation && (RELATION_DATA_TYPES.has(dataType) || RELATION_DATA_TYPES.has(refValueType))
-      return {
+      const candidate = {
         value: { key, def, isListRelation, isSingleRef },
         name: easPropertyNameForPublish(key, { ...def, name: key }),
         relation: isListRelation || isSingleRef,
         // ADR 0009: set by modelSchemaForSyncedProperty from the schema file.
         level: isNameMatchLevel(def?.nameMatch) ? def.nameMatch : undefined,
       }
+      // A List of relations published before its ref model was renamed (ADR 0043)
+      const earlier = listRelationDefsUnderEarlierRefs(def).map((earlierDef) => ({
+        ...candidate,
+        name: easPropertyNameForPublish(key, { ...earlierDef, name: key }),
+        earlier: true,
+      }))
+      return [candidate, ...earlier]
     })
     const match = matchEasName(easPropertyName, candidates)
     if (match.kind === 'ambiguous') {
@@ -242,6 +252,30 @@ export const resolveSyncedPropertyName = (
   return { propertyName: camelCase(easPropertyName), isRelation: true, isList: false }
 }
 
+/**
+ * A model's property definitions as {@link resolveSyncedPropertyName} takes them: with each one's
+ * nameMatch level (ADR 0009) and its ref model's earlier names (ADR 0043).
+ */
+export const withEasMatching = <D extends Record<string, any>>(
+  definitions: Record<string, D>,
+  levels: NameMatchLevels,
+  modelName: string,
+  modelFileId?: string,
+): Record<string, D & { nameMatch: NameMatchLevel; refPreviousNames: readonly string[] }> =>
+  Object.fromEntries(
+    Object.entries(definitions).map(([key, def]) => {
+      const ref = listRelationRef(def)
+      return [
+        key,
+        {
+          ...def,
+          nameMatch: levels.property(modelName, key, modelFileId),
+          refPreviousNames: ref ? levels.previousNames(ref) : [],
+        },
+      ]
+    }),
+  )
+
 /** The local model schema (properties object) of the seed a property attestation belongs to. */
 const modelSchemaForSyncedProperty = async (
   Model: typeof import('../../Model/Model').Model,
@@ -256,13 +290,7 @@ const modelSchemaForSyncedProperty = async (
     resolveSyncedSeedModel(Model, modelType, { seedLocalId, seedUid }),
   )
   if (!model?.properties) return undefined
-  // Each property's nameMatch level (ADR 0009), for resolveSyncedPropertyName.
-  const levels = await nameMatchLevels()
-  const schema = modelPropertiesToObject(model.properties)
-  for (const [key, def] of Object.entries(schema)) {
-    schema[key] = { ...def, nameMatch: levels.property(model.modelName ?? '', key, model.id) }
-  }
-  return schema
+  return withEasMatching(modelPropertiesToObject(model.properties), await nameMatchLevels(), model.modelName ?? '', model.id)
 }
 
 /**

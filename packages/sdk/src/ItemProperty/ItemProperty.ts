@@ -12,6 +12,7 @@ import {
   INTERNAL_PROPERTY_NAMES,
   PROPERTY_NAMES_EXEMPT_FROM_ID_SUFFIX_STRIP,
 } from '@/helpers/constants'
+import { addModelRenameFollower, renamedCachedItems, type ModelRename } from '@/helpers/entity/modelRenames'
 import debug from 'debug'
 import pluralize from 'pluralize'
 import { currentPropertyRow } from '@/db/read/currentPropertyRow'
@@ -884,6 +885,14 @@ export class ItemProperty<PropertyType> implements IItemProperty<PropertyType> {
     ;(this as any)._isRelation = isList
       ? !!propertyRecordSchema.ref
       : isDataType(propertyRecordSchema.dataType, ModelPropertyDataTypes.Relation)
+  }
+
+  /** Sets `modelName` on the loaded properties of items whose rows a model rename moved. */
+  static async followModelRenames(renames: ModelRename[]): Promise<void> {
+    const active = this.cache.instances().filter((instance) => !isActorStopped(instance._service))
+    for (const { instance, modelName } of await renamedCachedItems(renames, active, (i) => i._getSnapshotContext())) {
+      if (!isActorStopped(instance._service)) instance._service.send({ type: 'updateContext', modelName })
+    }
   }
 
   /**
@@ -2051,3 +2060,4 @@ export class ItemProperty<PropertyType> implements IItemProperty<PropertyType> {
 }
 
 addCachedPropertyRefresher((propertyFileIds) => ItemProperty.refreshDefinitions(propertyFileIds))
+addModelRenameFollower((renames) => ItemProperty.followModelRenames(renames))

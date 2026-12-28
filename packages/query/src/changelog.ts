@@ -7,6 +7,7 @@ import {
   toCamelCase,
 } from '@seedprotocol/eas/lite'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
+import { newestOfEachList } from './newestOfEachList.js'
 import { holdsBefore } from './seedAttestations.js'
 import { modelListRelationKey } from './queryModels.js'
 import type {
@@ -75,7 +76,7 @@ export function flattenPropertyAttestations(
   const data: Record<string, unknown> = {}
   // By property name: where two schemas hold one name, the attestation SPEC.md picks.
   const held = new Map<string, { property: AttestationLike; decoded: DecodedProperty }>()
-  for (const property of properties) {
+  for (const property of newestOfEachList(properties, () => modelName)) {
     const decoded = decodePropertyAttestation(property, modelName)
     // A removed property is absent, so it diffs as removed
     if (!decoded || decoded.removed) continue

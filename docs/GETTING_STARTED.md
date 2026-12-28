@@ -216,11 +216,25 @@ try {
 
 ### Renaming a model
 
-`model.modelName = 'Writer'` renames a model and moves its local drafts to the new name. A model with published items can't be renamed this way, because a published Seed's EAS schema is fixed: the model keeps its name and `lastSaveError` is a `ModelRenameError`, with the number of items in `publishedItems`. Items synced from other publishers count, and so do items being published.
+`model.modelName = 'Writer'` renames a model. Every item follows it: `Item.all('Writer')` and `useItems` list local drafts, your published items and items synced from other publishers, and you can edit and publish them as before.
 
-A schema file that gives a model's `id` a new name renames the model too. Drafts move, but with published items the SDK only logs a warning, so that `client.init` doesn't fail. Those items stay under the old name on EAS, and lists of the renamed model leave them out. To keep them listed, keep the old model and add the new name as a model with its own `id`.
+A published Seed's EAS schema can't change, so a Seed published as an `Author` stays under `bytes32 author` on EAS, and so do its later Versions. The model keeps its earlier names for that reason. `schema.saveNewVersion()` after a rename writes them to the schema file:
 
-Renaming a model together with its published items is planned ([#98](https://github.com/JournoLabs/seed-protocol-sdk/issues/98)).
+```json
+"Writer": {
+  "id": "Vy7kQ2mXpA",
+  "previousNames": ["Author"],
+  "properties": { "name": { "type": "Text" } }
+}
+```
+
+If you rename a model in the schema file yourself, keep its `id` and add the old name to `previousNames`. A device that had the model under the old name applies the file without that line, and logs a warning with the line to add. A new device can't know the old name without it, and won't sync the items published under it.
+
+New items publish under the new name, which needs one new EAS schema, and one more for each List that has the model as its `ref` (`author_author_ids` becomes `author_writer_ids`). If you publish with automation keys, call `ensureEasSchemasForModels` with another wallet after the rename, because those keys can't register schemas.
+
+An earlier name still belongs to its model. `Model.create` with that name throws a `ModelNameRetiredError`, and a rename to it leaves the model's name as it was, with the error in `lastSaveError`. Renaming the model back is allowed.
+
+To list a renamed model with `@seedprotocol/query`, give it the schema's models with `setQueryModels`. Without them it reads one EAS schema per name.
 
 ### Validating a schema
 

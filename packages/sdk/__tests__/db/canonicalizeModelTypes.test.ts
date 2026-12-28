@@ -62,4 +62,46 @@ testDescribe('canonicalizeModelTypes (ADR 0008)', () => {
 
     expect(await canonicalizeModelTypes()).toBe(0)
   })
+
+  it("moves items a build without the rename left under a model's earlier name, keeping a published item's schema", async () => {
+    const { BaseDb } = await import('@/db/Db/BaseDb')
+    const { seeds, versions, metadata } = await import('@/seedSchema')
+    const { canonicalizeModelTypes } = await import('@/db/canonicalizeModelTypes')
+    const { importJsonSchema } = await import('@/imports/json')
+    const { seedSchemaUid } = await import('@seedprotocol/eas')
+    await importJsonSchema({
+      contents: JSON.stringify({
+        name: 'canonical-model-types-renamed-test',
+        models: { CanonWriter: { previousNames: ['CanonAuthor'], properties: { name: { type: 'Text' } } } },
+      }),
+    })
+    const appDb = BaseDb.getAppDb()
+    const ids = ['canonEarlierPub1', 'canonEarlierPub2', 'canonEarlierDraft']
+    const [stored, unstored, draft] = ids
+    const oldUid = seedSchemaUid('bytes32 canon_author')
+    const otherUid = '0x' + 'c1'.repeat(32)
+    const createdAt = Date.now()
+    await appDb.insert(seeds).values([
+      { localId: stored, type: 'canon_author', uid: '0x' + 'd1'.repeat(32), schemaUid: otherUid, createdAt },
+      { localId: unstored, type: 'canon_author', uid: '0x' + 'd2'.repeat(32), createdAt },
+      { localId: draft, type: 'canon_author', schemaUid: oldUid, createdAt },
+    ])
+    await appDb.insert(versions).values({ localId: 'canonEarlierVersion', seedLocalId: stored, seedType: 'canon_author', createdAt })
+    await appDb.insert(metadata).values({
+      localId: 'canonEarlierMeta', seedLocalId: stored, modelType: 'canon_author', propertyName: 'name', propertyValue: 'Ada', createdAt,
+    })
+
+    await canonicalizeModelTypes(appDb)
+
+    const rows = await appDb.select().from(seeds).where(inArray(seeds.localId, ids))
+    const byId = new Map(rows.map((r: any) => [r.localId, r]))
+    expect(rows.map((r: any) => r.type)).toEqual(['canon_writer', 'canon_writer', 'canon_writer'])
+    expect(byId.get(stored)!.schemaUid).toBe(otherUid)
+    expect(byId.get(unstored)!.schemaUid).toBe(oldUid)
+    expect(byId.get(draft)!.schemaUid).toBeNull()
+    const [version] = await appDb.select().from(versions).where(inArray(versions.localId, ['canonEarlierVersion']))
+    const [meta] = await appDb.select().from(metadata).where(inArray(metadata.localId, ['canonEarlierMeta']))
+    expect(version.seedType).toBe('canon_writer')
+    expect(meta.modelType).toBe('canon_writer')
+  })
 })

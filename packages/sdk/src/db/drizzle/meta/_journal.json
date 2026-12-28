@@ -253,6 +253,13 @@
       "when": 1798381977952,
       "tag": "0035_add_publish_uploaded_bytes",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798463288026,
+      "tag": "0036_add_previous_names_to_models",
+      "breakpoints": true
     }
   ]
 }

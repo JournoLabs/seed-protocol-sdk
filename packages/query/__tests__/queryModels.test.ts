@@ -6,8 +6,8 @@ vi.mock('../src/bootstrap.js', () => ({
 
 import { assembleSeeds } from '../src/assembleSeeds'
 import { buildAssembleOptionsKey } from '../src/cache/index'
-import { decodePropertyAttestation } from '../src/changelog'
-import { setQueryModels, type QueryModels } from '../src/queryModels'
+import { buildFlatSnapshotFromProperties, decodePropertyAttestation } from '../src/changelog'
+import { listedModelNames, modelListRelationKey, setQueryModels, type QueryModels } from '../src/queryModels'
 import type { QueryDataSource } from '../src/source/types'
 import type { AttestationLike } from '../src/types'
 
@@ -112,5 +112,82 @@ describe('List relation keys from the schema models', () => {
     expect(buildAssembleOptionsKey({ relations: 'uids' })).not.toBe(withModels)
     setQueryModels(null)
     expect(buildAssembleOptionsKey({ relations: 'uids' })).toBe(plain)
+  })
+})
+
+describe('a renamed model (ADR 0043)', () => {
+  const WRITER = '0x' + 'e'.repeat(64)
+  const renamedModels: QueryModels = {
+    Writer: { previousNames: ['Author'], properties: { books: { type: 'List', ref: 'Book' } } },
+    Book: { previousNames: ['BlogPost'], properties: { authors: { type: 'List', ref: 'Writer' } } },
+  }
+  const before = prop('0xq1', 'author_author_ids', [PERSON], 'bytes32[]')
+  const after = { ...prop('0xq2', 'author_writer_ids', [WRITER], 'bytes32[]'), timeCreated: 30 }
+  const emptied = { ...prop('0xq3', 'author_writer_ids', [], 'bytes32[]'), timeCreated: 30 }
+  const read = async (properties: AttestationLike[]) =>
+    (
+      await assembleSeeds('blog_post', [postSeed], { relations: 'uids', hydrateStorage: false }, {
+        ...source,
+        getPropertiesForVersionUids: async () => properties,
+      })
+    )[0]!.data
+
+  it('reads a List under any name its related model had, on a Seed under any name its own had', async () => {
+    setQueryModels(renamedModels)
+    expect((await read([before])).authors).toEqual([PERSON])
+    expect((await read([after])).authors).toEqual([WRITER])
+  })
+
+  it.each([
+    ['newest first', [after, before]],
+    ['oldest first', [before, after]],
+  ])('takes the newest of a Version attested under both, %s', async (_order, properties) => {
+    setQueryModels(renamedModels)
+    expect((await read(properties)).authors).toEqual([WRITER])
+    // Both names parse to `authors` without models too
+    setQueryModels(null)
+    expect((await read(properties)).authors).toEqual([WRITER])
+  })
+
+  it('reads a List emptied under the new name as empty', async () => {
+    setQueryModels(renamedModels)
+    expect((await read([emptied, before])).authors).toEqual([])
+  })
+
+  it('takes the newest in changelog snapshots', () => {
+    setQueryModels(renamedModels)
+    expect(buildFlatSnapshotFromProperties([after, before], 'blog_post')).toMatchObject({ authors: [WRITER] })
+  })
+
+  it("gives a List's current name to that List when it was another's earlier one", () => {
+    setQueryModels({
+      Post: {
+        properties: { leads: { type: 'List', ref: 'Person' }, leadUsers: { type: 'List', ref: 'Person' } },
+      },
+      Person: { previousNames: ['UserPerson'], properties: {} },
+    })
+    expect(modelListRelationKey('lead_user_person_ids', 'post')).toBe('lead_users')
+  })
+
+  it('names the listing, by any of its names, unless another model has it now', () => {
+    setQueryModels({ ...(renamedModels as object), Editor: { previousNames: ['Book', 'Reviewer'], properties: {} } } as QueryModels)
+    const writer = { current: 'writer', earlier: ['author'] }
+    expect(listedModelNames('Writer')).toEqual(writer)
+    expect(listedModelNames('author')).toEqual(writer)
+    expect(listedModelNames('Editor')).toEqual({ current: 'editor', earlier: ['reviewer'] })
+    expect(listedModelNames('Book').current).toBe('book')
+    expect(listedModelNames('SomethingElse')).toEqual({ current: 'something_else', earlier: [] })
+    setQueryModels(null)
+    expect(listedModelNames('Writer')).toEqual({ current: 'writer', earlier: [] })
+  })
+
+  it('puts earlier names in the cache key, also for models without Lists', () => {
+    const key = () => buildAssembleOptionsKey({ relations: 'uids' })
+    const plain = key()
+    setQueryModels({ Writer: { previousNames: ['Author'], properties: {} } })
+    const renamedOnce = key()
+    expect(renamedOnce).not.toBe(plain)
+    setQueryModels({ Writer: { previousNames: ['Author', 'Scribe'], properties: {} } })
+    expect(key()).not.toBe(renamedOnce)
   })
 })

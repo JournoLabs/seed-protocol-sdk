@@ -10,6 +10,7 @@ import {
   type RecordField,
   recordFieldValue,
   recordKeysOf,
+  withoutReplacedLists,
 } from '@seedprotocol/eas/lite'
 
 import type { IndexerRow } from '../eas/indexer.js'
@@ -88,6 +89,8 @@ export type KeysOf = (field: Field) => {
   keys: string[]
   /** The keys it gives a List relation without models. */
   fallback: string[]
+  /** The schema key the models give a List relation. */
+  listKey?: string
 }
 
 export function keysOfFields(models: QueryModels | undefined, schemaName: string): KeysOf {
@@ -95,9 +98,16 @@ export function keysOfFields(models: QueryModels | undefined, schemaName: string
   const names = ({ key, alias }: { key: string; alias?: string }): string[] => (alias ? [key, alias] : [key])
   return (field) => {
     const modelKey = field.isList ? listRelationKeyIn(listKeys, field.name, schemaName) : undefined
-    return { keys: names(recordKeysOf(field.name, field, modelKey)), fallback: names(recordKeysOf(field.name, field)) }
+    return { keys: names(recordKeysOf(field.name, field, modelKey)), fallback: names(recordKeysOf(field.name, field)), listKey: modelKey }
   }
 }
+
+/**
+ * `current` without the Lists a newer attestation replaced under another of their related model's
+ * names, which query leaves out too (ADR 0043). Without models no two names are known to be one List.
+ */
+export const heldLists = (current: readonly Field[], keysOf: KeysOf): Field[] =>
+  withoutReplacedLists(current, (field) => keysOf(field).listKey, ({ row }) => row)
 
 export type KeyMatch = { kind: 'none' } | { kind: 'ambiguous' } | { kind: 'match'; field: Field }
 

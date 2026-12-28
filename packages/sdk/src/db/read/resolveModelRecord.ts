@@ -172,14 +172,30 @@ const resolveModelRecordByNameOnly = async (
  * The model names a model name or EAS model type can refer to: the name itself, else the names
  * that match it in the tightest tier (ADR 0008, as Model.findByModelType matches): `new_model` →
  * "New model", `sync_storage_post` → "SyncStoragePost", `htmlpage` → "HTMLPage". Each name at its
- * nameMatch level (ADR 0009).
+ * nameMatch level (ADR 0009), current names before earlier ones (ADR 0043). With a schema scope, a
+ * match among that schema's models comes first.
  */
-const modelNamesForNameOrType = async (nameOrType: string, db: NonNullable<Db>): Promise<string[]> => {
-  const rows = (await db.selectDistinct({ name: modelsTable.name }).from(modelsTable)) as { name: string }[]
-  const names = rows.map((r) => r.name)
-  if (names.includes(nameOrType)) return [nameOrType]
+const modelNamesForNameOrType = async (nameOrType: string, scope: ModelScope, db: NonNullable<Db>): Promise<string[]> => {
   const levels = await nameMatchLevels(db)
-  return [...localNamesInBestMatchTier(nameOrType, names, { level: (name) => levels.model(name) })]
+  const matching = (rows: { name: string }[]): string[] => {
+    const names = rows.map((r) => r.name)
+    if (names.includes(nameOrType)) return [nameOrType]
+    return [
+      ...localNamesInBestMatchTier(nameOrType, names, { level: levels.model, previousNames: levels.previousNames }),
+    ]
+  }
+  if (scope.schemaId || scope.schemaName) {
+    const inSchema = matching(
+      await db
+        .selectDistinct({ name: modelsTable.name })
+        .from(modelsTable)
+        .innerJoin(modelSchemas, eq(modelsTable.id, modelSchemas.modelId))
+        .innerJoin(schemasTable, eq(modelSchemas.schemaId, schemasTable.id))
+        .where(scope.schemaId ? eq(schemasTable.id, scope.schemaId) : eq(schemasTable.name, scope.schemaName!)),
+    )
+    if (inSchema.length > 0) return inSchema
+  }
+  return matching(await db.selectDistinct({ name: modelsTable.name }).from(modelsTable))
 }
 
 /**
@@ -200,7 +216,7 @@ export const resolveModelRecordByNameOrType = async (
   }
   if (!nameOrType) return undefined
 
-  const names = await modelNamesForNameOrType(nameOrType, db)
+  const names = await modelNamesForNameOrType(nameOrType, scope, db)
   if (names.length === 0) return undefined
   if (names.length === 1) {
     return resolveModelRecord(

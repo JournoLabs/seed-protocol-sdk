@@ -1,0 +1,1 @@
+ALTER TABLE `models` ADD `previous_names` text;

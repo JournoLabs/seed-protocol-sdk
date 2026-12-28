@@ -68,6 +68,26 @@ testDescribe('Item.unpublish integration', () => {
     expect(afterRows[0].revokedAt!).toBeGreaterThan(0)
   }, 30000)
 
+  it('revokes under the schema the row records, not the one the instance loaded with (ADR 0043)', async () => {
+    const { item, seedLocalId } = await createPublishedItemForUnpublish({ title: 'Unpublish schema test' })
+    const attestedUnder = `0x${'5c'.repeat(32)}`
+    expect(item.schemaUid).not.toBe(attestedUnder)
+    await BaseDb.getAppDb().update(seeds).set({ schemaUid: attestedUnder }).where(eq(seeds.localId, seedLocalId))
+    // A model renamed since: the loaded instance still has the old name's schema
+    const testExecutor = createTestRevokeExecutor()
+    let revokedUnder: string | undefined
+    setRevokeExecutor(async (params) => {
+      revokedUnder = params.seedSchemaUid
+      await testExecutor(params)
+    })
+    try {
+      await item.unpublish()
+    } finally {
+      setRevokeExecutor(createTestRevokeExecutor())
+    }
+    expect(revokedUnder).toBe(attestedUnder)
+  }, 30000)
+
   it('unpublish throws when not published (no seedUid)', async () => {
     const { createItemWithBasicPropertiesOnly } = await import(
       '../test-utils/getPublishPayloadIntegrationHelpers'

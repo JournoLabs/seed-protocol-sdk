@@ -8,6 +8,10 @@ All notable changes to this package are documented in this file.
 
 - `@seedprotocol/eas/lite` reads and writes seed receipts: `SeedReceipt`, `parseReceipt`, `ReceiptError`, `SEED_RECEIPT_TYPE`, `seedReceiptJson` and `seedReceiptScript`. The writers lowercase uids and hashes and escape `<`, `>`, `&`, U+2028 and U+2029, so the JSON can go inside a script element. The format is `SPEC.md` in `@seedprotocol/verify`.
 - `@seedprotocol/eas/lite` exports `storageTransactionIdOf`, which reads the Arweave transaction id from a `storage_transaction_id` value of either schema.
+- `QueryModel.previousNames`, the names a model had before: `listRelationKeysByModel` keys its List relations under them too, and those of Lists that have it as `ref`. `modelEasNames(models)` gives each model's current and earlier EAS names.
+- `withoutReplacedLists` drops a List that a newer attestation under another name replaced, which happens when its related model is renamed.
+- `matchEasName` takes candidates marked `earlier`: in one tier, a current name wins over an earlier one.
+- `getSeedsBySchemaName` takes `earlierNames` and lists the seeds of all the names in one order. Each seed's schema name is the one it is attested under.
 
 ## 0.8.6 (2026-12-27)
 

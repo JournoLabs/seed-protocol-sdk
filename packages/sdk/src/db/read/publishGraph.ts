@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm'
-import { isValidEasAttestationUid } from '@seedprotocol/eas'
+import { easName, isValidEasAttestationUid, seedSchemaUid } from '@seedprotocol/eas'
 import { normalizeRelationPropertyValue, resolveSeedIdsFromRefString } from '@seedprotocol/arweave'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { htmlEmbeddedImageCoPublish } from '@/seedSchema/HtmlEmbeddedImageCoPublishSchema'
 import { findSeedRow, type FoundSeedRow } from '@/db/read/findSeedRow'
 import { currentPropertyRow, type CurrentPropertyRow } from '@/db/read/currentPropertyRow'
 import { getLatestVersionRow } from '@/db/read/getLatestVersionRow'
+import { nameMatchLevels } from '@/db/read/nameMatchLevels'
 import { getLatestPublishedVersionRow } from '@/db/read/getLatestPublishedVersionRow'
 import { metadataPropertyNameForms, readModelMetadataProperties } from '@/db/read/metadataProperty'
 import { resolveModelRecord, resolveModelRecordByNameOrType, type ResolvedModelRecord } from '@/db/read/resolveModelRecord'
@@ -242,6 +243,12 @@ async function readNode(
 
   const head = await getLatestVersionRow(seed.localId)
   const published = seedUid ? await getLatestPublishedVersionRow(seed.localId) : null
+  // A draft whose publish failed after its model was renamed holds the earlier name's schema (ADR
+  // 0043). It was never attested under it, so it publishes under the current name.
+  const underEarlierName =
+    !seedUid &&
+    !!seed.schemaUid &&
+    (await nameMatchLevels()).previousNames(model.name).some((name) => seedSchemaUid(`bytes32 ${easName(name)}`).toLowerCase() === seed.schemaUid!.toLowerCase())
   const isFullNode = kind === 'root' || kind === 'draft'
   const embeddedImages = isFullNode
     ? await db.select().from(htmlEmbeddedImageCoPublish).where(eq(htmlEmbeddedImageCoPublish.parentSeedLocalId, seed.localId))
@@ -253,7 +260,7 @@ async function readNode(
     seedUid,
     newSeed: !seedUid || (kind === 'root' && isVersionRevoked(seed.revokedAt)),
     modelName: model.name,
-    seedSchemaUid: isValidEasAttestationUid(seed.schemaUid) ? seed.schemaUid! : undefined,
+    seedSchemaUid: isValidEasAttestationUid(seed.schemaUid) && !underEarlierName ? seed.schemaUid! : undefined,
     version: {
       localId: head?.localId ?? undefined,
       uid: isValidEasAttestationUid(head?.uid) ? head!.uid! : undefined,

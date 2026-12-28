@@ -142,6 +142,16 @@ describe('lean seed queries', () => {
     expect(JSON.stringify(where)).not.toMatch(/schemaNames/)
   })
 
+  it('getSeedsBySchemaName lists earlier names in the same request, each seed with its own name', async () => {
+    seedsResponse = [seed('0x1', seedSchemaUid('bytes32 author')), seed('0x2', seedSchemaUid('bytes32 writer'))]
+    const seeds = await getSeedsBySchemaName('Writer', 10, 0, { earlierNames: ['Author'] })
+    expect(seeds.map((s) => s.schema.schemaNames)).toEqual([[{ name: 'author' }], [{ name: 'writer' }]])
+    expect(requests).toHaveLength(1)
+    expect(requests[0]!.variables.where.schemaId).toEqual({
+      in: [seedSchemaUid('bytes32 writer'), seedSchemaUid('bytes32 author')],
+    })
+  })
+
   it('getSeedsBySchemaName sends attesters checksummed, before take and skip', async () => {
     await getSeedsBySchemaName('post', 20, 40, {
       attesters: ['0x5AAEB6053F3E94C9B9A09F33669435E7EF1BEAED', 'not-an-address', '5aaeb6053f3e94c9b9a09f33669435e7ef1beaed'],

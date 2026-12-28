@@ -20,6 +20,11 @@ export type JsonImportSchema = {
       description?: string
       /** {@link SchemaNameMatch} for the model's name, and the default for its properties. */
       nameMatch?: SchemaNameMatch
+      /**
+       * Names the model had before (ADR 0043). Items published under one keep its EAS schema and
+       * are this model's items. No other model of the schema can use them.
+       */
+      previousNames?: string[]
       properties: {
         [propertyName: string]: {
           type: string
@@ -76,6 +81,11 @@ export type SchemaFileFormat = {
       description?: string
       /** {@link SchemaNameMatch} for the model's name, and the default for its properties. */
       nameMatch?: SchemaNameMatch
+      /**
+       * Names the model had before (ADR 0043). Items published under one keep its EAS schema and
+       * are this model's items. No other model of the schema can use them.
+       */
+      previousNames?: string[]
       properties: {
         [propertyName: string]: {
           id?: string // Property ID generated when first written to JSON file

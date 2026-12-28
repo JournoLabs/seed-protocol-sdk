@@ -3,7 +3,7 @@ import { type IndexerRow, ServiceError } from '../eas/indexer.js'
 import { currentProperties } from '../eas/seedAt.js'
 import type { CurrencyCheck } from '../types.js'
 import type { Ledger } from './attestations.js'
-import { equalValues, type Field, fieldsOf, pickField } from './values.js'
+import { equalValues, type Field, fieldsOf, heldLists, type KeysOf, pickField } from './values.js'
 
 export type Currency = {
   /** The newest live Version, when it is newer than the one shown. */
@@ -57,11 +57,13 @@ export function markChanged(
   matched: readonly { key: string; field: Field }[],
   latestRows: readonly IndexerRow[] | undefined,
   currency: Currency,
+  keysOf: KeysOf,
 ): void {
   if (!latestRows) return
-  const newest = fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY))
+  const newest = heldLists(fieldsOf(currentProperties(latestRows, Number.POSITIVE_INFINITY)), keysOf)
   for (const { key, field } of matched) {
-    const now = pickField(newest.filter((f) => f.name === field.name))
+    const { listKey } = keysOf(field)
+    const now = pickField(newest.filter((f) => f.name === field.name || (listKey && keysOf(f).listKey === listKey)))
     const gone = !now?.record || now.row.revoked
     if (field.record && (gone || !equalValues(field.type, field.record.value, now.record!.value))) {
       currency.changed.add(key)

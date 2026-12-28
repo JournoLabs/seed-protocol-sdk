@@ -5,8 +5,9 @@ import { models as modelsTable, modelUids } from '@/seedSchema'
 
 /**
  * Records each model's EAS seed schema uid in `model_uids`, for init and sync alike. Only a match
- * at tier `exact` (`bytes32 <easName>`, what publish writes seeds under) is recorded; looser matches
- * (older SDKs' names) are read from but never written to. Same-named models share one EAS schema,
+ * at tier `exact` on the current name (`bytes32 <easName>`, what publish writes new seeds under) is
+ * recorded; looser matches (older SDKs' names) and earlier names (ADR 0043) are read from but never
+ * written to. Same-named models share one EAS schema,
  * so every `models` row with the name gets the uid, and a uid recorded earlier is replaced.
  */
 export const writeModelUids = async (
@@ -15,8 +16,8 @@ export const writeModelUids = async (
 ): Promise<void> => {
   if (!db) return
   const uidByModelName = new Map<string, string>()
-  for (const { modelName, schema, tier } of matches) {
-    if (tier === 'exact' && !uidByModelName.has(modelName)) uidByModelName.set(modelName, schema.id)
+  for (const { modelName, schema, tier, earlier } of matches) {
+    if (tier === 'exact' && !earlier && !uidByModelName.has(modelName)) uidByModelName.set(modelName, schema.id)
   }
   if (uidByModelName.size === 0) return
 

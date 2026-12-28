@@ -1,5 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test'
 import { encodeAbiParameters, encodeEventTopics, parseAbi, zeroAddress } from 'viem'
+import { seedSchemaUid } from '@seedprotocol/eas'
 import { easAbi } from './abi/eas'
 
 const realChainClient = await import('./chainClient')
@@ -40,6 +41,7 @@ mock.module('../config', () => ({ ...realConfig, getPublishConfig: () => ({ easC
 const schemaUids: Record<string, string> = { Post: POST_SCHEMA }
 mock.module('@seedprotocol/sdk', () => ({
   getEasSchemaUidForModel: async (modelName: string) => schemaUids[modelName],
+  nameMatchLevels: async () => ({ previousNames: (modelName: string) => (modelName === 'Post' ? ['BlogEntry'] : []) }),
 }))
 
 const { findPublishByNonceKey, pinnedNonce, publishNonceKey } = await import('./pinnedNonce')
@@ -80,6 +82,11 @@ describe('findPublishByNonceKey with modelName', () => {
     landed((i) => [attested(i, POST_SCHEMA, ROOT_UID), attested(i + 1, VERSION_SCHEMA, VERSION_UID)])
     const userOp = { transactionHash: TX, success: true, seedUids: [ROOT_UID], seedUid: ROOT_UID }
     expect(await find('Post')).toEqual({ sequence: 1n, userOp, parts: [{ part: 1, sequence: 1n, userOp }] })
+  })
+
+  test("gives a Seed published again under the model's earlier name (ADR 0043)", async () => {
+    landed((i) => [attested(i, seedSchemaUid('bytes32 blog_entry') as `0x${string}`, ROOT_UID)])
+    expect((await find('Post')).userOp?.seedUid).toBe(ROOT_UID)
   })
 
   test('two new Seeds of the model: both uids and no seedUid', async () => {

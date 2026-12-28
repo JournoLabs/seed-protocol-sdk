@@ -49,6 +49,11 @@ const SCHEMAS = {
   name: 'string seedSplitStackName',
   authors: 'bytes32[] seedSplitStackAuthors',
 } as const
+/** The schemas a rename of the author model to `Writer` adds; the last test registers them. */
+const RENAMED = {
+  writerSeed: 'bytes32 seedSplitStackWriter',
+  authorsAsWriters: 'bytes32[] seedSplitStackAuthorWriterIds',
+} as const
 const uidOfSchema = (schema: string) => keccak256(encodePacked(['string', 'address', 'bool'], [schema, zeroAddress, true]))
 const SCHEMA = Object.fromEntries(Object.entries(SCHEMAS).map(([k, s]) => [k, uidOfSchema(s)])) as Record<
   keyof typeof SCHEMAS,
@@ -102,6 +107,22 @@ let client: ReturnType<typeof createPublicClient>
 let publisher: Address
 let wallet: PublishWallet
 
+const registrar = privateKeyToAccount(keyFor('registrar'))
+
+/** Registers schemas on the fork, so the tests don't depend on which ones OP Sepolia has. */
+async function registerSchemas(schemas: readonly string[]) {
+  const registrarClient = createWalletClient({ account: registrar, chain: optimismSepolia, transport: http(stack.rpcUrl) })
+  for (const schema of schemas) {
+    const hash = await registrarClient.writeContract({
+      address: SCHEMA_REGISTRY,
+      abi: schemaRegistryAbi,
+      functionName: 'register',
+      args: [schema, zeroAddress, true],
+    })
+    await client.waitForTransactionReceipt({ hash })
+  }
+}
+
 beforeAll(async () => {
   setSystemTime(new Date('2026-11-06T00:00:00Z'))
   stack = await startAaStack()
@@ -113,19 +134,8 @@ beforeAll(async () => {
   await rpc('evm_setNextBlockTimestamp', [Date.parse('2030-01-01T00:00:00Z') / 1000])
   await rpc('anvil_setBlockTimestampInterval', [1])
 
-  // Register this file's schemas on the fork, so it doesn't depend on which ones OP Sepolia has.
-  const registrar = privateKeyToAccount(keyFor('registrar'))
   await stack.setBalance(registrar.address, parseEther('1'))
-  const registrarClient = createWalletClient({ account: registrar, chain: optimismSepolia, transport: http(stack.rpcUrl) })
-  for (const schema of Object.values(SCHEMAS)) {
-    const hash = await registrarClient.writeContract({
-      address: SCHEMA_REGISTRY,
-      abi: schemaRegistryAbi,
-      functionName: 'register',
-      args: [schema, zeroAddress, true],
-    })
-    await client.waitForTransactionReceipt({ hash })
-  }
+  await registerSchemas(Object.values(SCHEMAS))
 
   const signer = fromEthersWallet(new Wallet(keyFor('publisher'))).signer
   const txSender = await createManagedAccountTxSender({
@@ -231,5 +241,37 @@ describe('a split publish on the AA stack', () => {
     } finally {
       initPublish(baseConfig)
     }
+  }, 120_000)
+
+  // The requests are the ones ensureEasSchemas.renamedModel.test.ts gets from getPublishPayload.
+  test('after a model rename, an edit adds a Version to the Seed under the old schema (ADR 0043)', async () => {
+    const [first] = draftGraph('c', 1)
+    const [seedUid] = (await sendPart(partRequests([[first!]], 1)))(SCHEMA.authorSeed)
+    await registerSchemas(Object.values(RENAMED))
+    const [writerSeed, authorsAsWriters] = Object.values(RENAMED).map(uidOfSchema) as [Hex, Hex]
+    const read = (uid: Hex) => client.readContract({ address: EAS, abi: easAbi, functionName: 'getAttestation', args: [uid] })
+
+    // An edit of the published author, and a new Post whose List names the renamed model.
+    const edit = { ...first!, seedUid: seedUid!, propertiesToUpdate: [] }
+    const post = postRequest('cpost', [seedUid!])
+    const uids = await sendPart([
+      edit,
+      { ...post, listOfAttestations: [{ ...post.listOfAttestations[0]!, schema: authorsAsWriters }] },
+    ])
+
+    // No second author Seed, under either name
+    expect(uids(SCHEMA.authorSeed)).toEqual([])
+    expect(uids(writerSeed)).toEqual([])
+    const [nameUid] = uids(SCHEMA.name)
+    const version = await read((await read(nameUid!)).refUID)
+    expect(version.schema).toBe(SCHEMA.version)
+    expect(version.refUID).toBe(seedUid!)
+    expect((await read(seedUid!)).schema).toBe(SCHEMA.authorSeed)
+    const [listed] = decodeAbiParameters([{ type: 'bytes32[]' }], (await read(uids(authorsAsWriters)[0]!)).data)
+    expect(listed).toEqual([seedUid!])
+
+    // A new author after the rename is a Seed under the new name
+    const [created] = (await sendPart([{ ...first!, seedSchemaUid: writerSeed, propertiesToUpdate: [] }]))(writerSeed)
+    expect((await read(created!)).schema).toBe(writerSeed)
   }, 120_000)
 })

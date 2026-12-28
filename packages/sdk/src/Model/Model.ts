@@ -36,8 +36,10 @@ import { loadModel } from './loadModel'
 import { getModelsData } from '@/db/read/getModelsData'
 import { localNamesInBestMatchTier } from '@seedprotocol/eas'
 import { currentNameMatchLevels } from '@/db/read/nameMatchLevels'
+import { resolveModelRecord } from '@/db/read/resolveModelRecord'
 import { eq, or } from 'drizzle-orm'
-import { AmbiguousModelError, ModelRenameError } from './errors'
+import { AmbiguousModelError, ModelNameRetiredError } from './errors'
+import { addModelRenameFollower, type ModelRename } from '@/helpers/entity/modelRenames'
 import { getDraftSaveError, queueDraftSave, trackDraftSave } from '@/helpers/entity/draftSaveErrors'
 import debug from 'debug'
 
@@ -150,9 +152,6 @@ function assertNewModelCanPublish(modelName: string, properties?: { [propertyNam
     })
   }
 }
-
-/** A refused rename with another queued behind it: the row's name, and the name it was refused. */
-const refusedRenames = new WeakMap<object, { from: string; to: string }>()
 
 export class Model {
   /**
@@ -691,7 +690,8 @@ export class Model {
   /**
    * Find Model by modelType (an EAS model name, as seeds.type stores it). Matched as ADR 0008
    * matches EAS names: `new_model` finds "New model", and `htmlpage` (an older SDK's name) finds
-   * "HTMLPage", unless HTMLPage's nameMatch (ADR 0009) is `exact`. Only the tightest matching tier
+   * "HTMLPage", unless HTMLPage's nameMatch (ADR 0009) is `exact`. A renamed model is found by its
+   * earlier names too (ADR 0043). Only the tightest matching tier
    * counts; matches in several schemas are ambiguous. Takes no hold.
    */
   static findByModelType(modelType: string): Model | undefined {
@@ -699,7 +699,10 @@ export class Model {
     const cachedNames = this.cache.instances().map((model) => model._getSnapshotContext().modelName).filter(Boolean)
     // Each name at its nameMatch level (ADR 0009), as last loaded.
     const levels = currentNameMatchLevels()
-    const best = localNamesInBestMatchTier(modelType, cachedNames, { level: (name) => levels.model(name) })
+    const best = localNamesInBestMatchTier(modelType, cachedNames, {
+      level: levels.model,
+      previousNames: levels.previousNames,
+    })
     return this._getUniqueCachedModel(modelType, (cachedModelName) => best.has(cachedModelName))
   }
 
@@ -1173,26 +1176,24 @@ export class Model {
 
       if (oldName && newName && oldName !== newName) {
         saveDraftLogger(`Renaming model from "${oldName}" to "${newName}"`)
-        // This rename may have been queued behind a refused one, so the row still has the name before it.
-        const refused = refusedRenames.get(this._service)
-        const storedName = refused?.to === oldName ? refused.from : oldName
-        refusedRenames.delete(this._service)
         try {
-          if (storedName !== newName) await renameModelInDb(storedName, newName, context.schemaName)
+          await renameModelInDb(oldName, newName, context.schemaName, context.id)
         } catch (error) {
-          if (error instanceof ModelRenameError) {
-            refusedRenames.set(this._service, { from: storedName, to: newName })
-            // Back to the row's name, unless a later rename is queued: saveNewVersion writes
-            // instances' names to the schema file, which would make the refused rename.
-            if (this._getSnapshotContext().modelName === newName) {
-              refusedRenames.delete(this._service)
+          // Back to the row's name, unless a later rename is queued: saveNewVersion writes
+          // instances' names to the schema file, which would make the refused rename.
+          if (error instanceof ModelNameRetiredError && this._getSnapshotContext().modelName === newName) {
+            const storedName = (await resolveModelRecord(oldName, { modelFileId: context.id, schemaName: context.schemaName }))?.name
+            if (storedName) {
               Model.cache.setKeys(this, [context.id, modelKey(context.schemaName, storedName)])
               this._service.send({ type: 'updateContext', modelName: storedName })
             }
           }
           throw error
         }
-        if (context.id) Item.setModelNameForCachedItems(context.id, newName)
+        // The rename is an edit of the schema, which no version file has yet. A schema loaded later
+        // reads it from the row's is_edited.
+        const { Schema } = await import('@/Schema/Schema')
+        Schema.cache.peek(context.schemaName)?.getService().send({ type: 'markAsDraft', propertyKey: 'schema:models' })
       } else {
         // Only modelName is saved immediately
         saveDraftLogger(`No name change detected, skipping save (modelName: "${modelName}")`)
@@ -1204,6 +1205,27 @@ export class Model {
         _dbUpdatedAt: Date.now(),
       })
     })
+  }
+
+  /**
+   * Gives cached models the names their rows were renamed to, and their name keys. An instance
+   * renamed in code already has its new name, or a later one still being saved.
+   */
+  static followRenames(renames: ModelRename[]): void {
+    const followed = renames.flatMap((rename) => {
+      const instance = Model.cache.peek(rename.modelFileId)
+      if (!instance || isActorStopped(instance._service)) return []
+      return instance._getSnapshotContext().modelName === rename.from ? [{ instance, rename }] : []
+    })
+    // Every old name key is given up before a new one is taken, so two models can swap names
+    for (const { instance, rename } of followed) Model.cache.setKeys(instance, [rename.modelFileId])
+    for (const { instance, rename } of followed) {
+      Model.cache.setKeys(instance, [
+        rename.modelFileId,
+        modelKey(instance._getSnapshotContext().schemaName, rename.to),
+      ])
+      instance._service.send({ type: 'renamed', modelName: rename.to })
+    }
   }
 
   /** Resolves once `status` is `ready`; rejects when the load failed or `timeout` ms pass. */
@@ -1632,3 +1654,4 @@ export class Model {
 
 }
 
+addModelRenameFollower((renames) => Model.followRenames(renames))

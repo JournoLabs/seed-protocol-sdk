@@ -6,14 +6,22 @@ All notable changes to this package are documented in this file.
 
 #### Breaking
 
-- **Breaking:** Renaming a model in code (`model.modelName = 'Writer'`) is refused when the model has published items, synced ones and ones being published included. The model keeps its name and `lastSaveError` is a `ModelRenameError` (`modelName`, `newName`, `publishedItems`). The rename used to go through and the items dropped out of the model's lists. A published Seed's EAS schema can't change; add the new name as a new model instead.
+- **Breaking:** A model can't take a name that another model of its schema had before. `Model.create` throws the new `ModelNameRetiredError` (`modelName`, `heldBy`); a rename to such a name leaves the model's name as it was, with the error in `lastSaveError`. A schema file that lists a name both as a model and in `previousNames` is refused.
 - **Breaking:** The `includeAllVersions` option of `Schema.all` is removed. It returned the same instances as without it. `listSchemas` lists the stored version files.
+
+#### Features
+
+- A renamed model keeps its earlier names, and its items follow it, published and synced ones included ([ADR 0043](../../docs/adr/0043-a-renamed-model-keeps-its-earlier-names.md)). They used to drop out of the model's lists. A published item stays under its Seed's EAS schema when it is edited and published again; new items publish under the new name.
+- Schema files have `previousNames` on a model, the names it had before. `saveNewVersion` writes them. A file that renames a model by `id` without it is applied, with a warning that gives the line to add.
+- EAS sync finds and stores items published under a model's earlier names, and List relations whose EAS name holds one.
+- New `withEasMatching(definitions, levels, modelName)`: property definitions with what `matchEasPropertyName` needs to match their EAS names, earlier names of related models included.
 
 #### Fixes
 
-- Renaming a model, in code or in a schema file, moves its drafts to the new name, items still being created included. They kept the old type, so `Item.all` and `useItems` didn't list them under either name. Drafts and the model also drop the old name's EAS schema uid, so the next publish looks up the new one.
-- A schema file that renames a model with published items logs a warning. Those items stay under the old name.
-- `saveNewVersion` waits for model renames that are still being saved.
+- `saveNewVersion` after only a model rename writes a version, and waits for model renames that are still being saved.
+- Renaming a model also renames items still being created. Drafts and the model drop the old name's EAS schema uid, so the next publish looks up the new one.
+- A published Seed's row and a published property's row record the EAS schema they were attested under. They kept what they had before: a draft whose model was renamed before its publish couldn't be unpublished, and revoking a property attestation could name the wrong schema.
+- The local query source names a seed whose stored attestation has no schema name after its EAS schema, also when its model was renamed since.
 
 ## 0.8.6 (2026-12-27)
 

@@ -27,6 +27,8 @@ All notable changes to this project will be documented in this file.
 - `partsSent`, `expectedParts`, the "N of M parts are on chain" text and `onPublished` count the parts of a parked publish that a new one replaced. Without a `nonceKey` they counted only the new run's.
 - `stopPublish` called before the database is ready, in a process that never starts the publish manager, marks the row `interrupted` once the database is there. The stop was lost, so the next load resumed the publish.
 - `anchorArchive` refuses a wallet that attests as someone other than the Version's attester before it uploads anything. On the multiPublish route it uploaded first and then threw `ArchiveAnchorInterruptedError`.
+- Publishing an edit of an item whose model was renamed no longer requires the new name's model schema, so an automation key can publish it. The Version stays under the Seed's own schema.
+- `findPublishByNonceKey` with `modelName` also finds a Seed attested under an earlier name of the model, as when an item is unpublished and published again after a rename.
 
 ## 0.8.6 (2026-12-27)
 

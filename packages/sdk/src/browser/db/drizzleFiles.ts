@@ -724,6 +724,8 @@ export const migrationSql_0034_publish_error_service = `ALTER TABLE \`publish_pr
 
 export const migrationSql_0035_add_publish_uploaded_bytes = `ALTER TABLE \`publish_processes\` ADD \`uploaded_bytes\` integer;`
 
+export const migrationSql_0036_add_previous_names_to_models = `ALTER TABLE \`models\` ADD \`previous_names\` text;`
+
 // Journal JSON file
 export const journalJson = `{
   "version": "7",
@@ -979,6 +981,13 @@ export const journalJson = `{
       "version": "6",
       "when": 1798381977952,
       "tag": "0035_add_publish_uploaded_bytes",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798463288026,
+      "tag": "0036_add_previous_names_to_models",
       "breakpoints": true
     }
   ]

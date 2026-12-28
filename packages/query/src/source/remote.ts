@@ -8,7 +8,7 @@ import {
   getAttestationsFromEas,
 } from '@seedprotocol/eas'
 import type { AttestationLike } from '../types.js'
-import type { QueryDataSource, SeedListFilter } from './types.js'
+import type { QueryDataSource, SeedListFilter, SeedListNames } from './types.js'
 
 /** Seeds per request of a month listing. */
 const MONTH_PAGE_SIZE = 1000
@@ -35,11 +35,12 @@ export function createRemoteQueryDataSource(): QueryDataSource {
 
     async listSeedsBySchemaName(
       schemaName: string,
-      opts: { limit: number; skip: number } & SeedListFilter,
+      opts: { limit: number; skip: number } & SeedListFilter & SeedListNames,
     ): Promise<AttestationLike[]> {
       return (await getSeedsBySchemaName(schemaName, opts.limit, opts.skip, {
         uidPrefix: opts.uidPrefix,
         attesters: opts.attesters,
+        earlierNames: opts.earlierNames,
       })) as AttestationLike[]
     },
 
@@ -47,6 +48,7 @@ export function createRemoteQueryDataSource(): QueryDataSource {
       schemaName: string,
       year: number,
       month: number,
+      opts?: SeedListNames,
     ): Promise<AttestationLike[]> {
       const { startTs, endTs } = monthBoundsUnix(year, month)
       const seeds = new Map<string, AttestationLike>()
@@ -57,6 +59,7 @@ export function createRemoteQueryDataSource(): QueryDataSource {
       for (;;) {
         const page = (await getSeedsBySchemaName(schemaName, MONTH_PAGE_SIZE, skip, {
           timeCreated: { gte: startTs, lt: before },
+          earlierNames: opts?.earlierNames,
         })) as AttestationLike[]
         for (const seed of page) seeds.set(seed.id, seed)
         if (page.length < MONTH_PAGE_SIZE) return [...seeds.values()]

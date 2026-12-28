@@ -143,3 +143,31 @@ describe('nameMatch levels', () => {
     expect(easNamesToFetch('HTMLPage')).toEqual(easNamesToFetch('HTMLPage', 'fuzzy'))
   })
 })
+
+describe('earlier names (ADR 0043)', () => {
+  const writer = [
+    { value: 'Writer', name: 'Writer' },
+    { value: 'Writer', name: 'Author', earlier: true },
+  ]
+
+  it('match when no current name does', () => {
+    expect(matchEasName('author', writer)).toEqual({ kind: 'match', value: 'Writer', tier: 'exact' })
+    expect(matchEasName('writer', writer)).toEqual({ kind: 'match', value: 'Writer', tier: 'exact' })
+  })
+
+  it('lose to a current name in the same tier, and win in a tighter one', () => {
+    const current = (name: string) => [...writer, { value: name, name }]
+    expect(matchEasName('author', current('Author'))).toMatchObject({ kind: 'match', value: 'Author' })
+    expect(matchEasName('author', current('Authors'))).toMatchObject({ kind: 'match', value: 'Writer', tier: 'exact' })
+  })
+
+  it('are ambiguous when two models had the name', () => {
+    expect(matchEasName('author', [...writer, { value: 'Editor', name: 'Author', earlier: true }]).kind).toBe('ambiguous')
+  })
+
+  it('count once per model, at its level', () => {
+    const options = { previousNames: (name: string) => (name === 'Writer' ? ['Author', 'Authors'] : []) }
+    expect([...localNamesInBestMatchTier('author_s', ['Writer', 'Book'], options)]).toEqual(['Writer'])
+    expect(localNamesInBestMatchTier('author_s', ['Writer', 'Book'], { ...options, level: 'exact' }).size).toBe(0)
+  })
+})

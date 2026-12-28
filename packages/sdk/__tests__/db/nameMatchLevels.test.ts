@@ -50,6 +50,19 @@ describe('nameMatchLevelsFromRows', () => {
   })
 })
 
+describe('a renamed model (ADR 0043)', () => {
+  const schemaData = JSON.stringify({ models: { Author: { id: 'm1', nameMatch: 'exact', properties: {} } } })
+
+  it('keeps its level while the file still has the old name', () => {
+    const renamed = nameMatchLevelsFromRows([
+      { modelName: 'Writer', modelFileId: 'm1', schemaData, previousNames: ['Author'] },
+    ])
+    expect(renamed.model('Writer')).toBe('exact')
+    expect(renamed.previousNames('Writer')).toEqual(['Author'])
+    expect(renamed.previousNames('Author')).toEqual([])
+  })
+})
+
 describe('invalidNameMatchValues', () => {
   it('lists every nameMatch that is not a level', () => {
     expect(

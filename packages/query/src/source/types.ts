@@ -10,6 +10,15 @@ export type SeedListFilter = {
   attesters?: readonly string[]
 }
 
+/** Which names a schema listing reads besides `schemaName`. */
+export type SeedListNames = {
+  /**
+   * Names the model had before (ADR 0043), as EAS names. Their seeds are listed with the model's, in
+   * one order, each with the name it is attested under.
+   */
+  earlierNames?: readonly string[]
+}
+
 /**
  * Pluggable backend for Seed / Version / property attestation reads.
  * Remote uses EAS GraphQL; local (SDK) maps SQLite rows into the same shape.
@@ -29,13 +38,14 @@ export type QueryDataSource = {
    */
   listSeedsBySchemaName(
     schemaName: string,
-    opts: { limit: number; skip: number } & SeedListFilter,
+    opts: { limit: number; skip: number } & SeedListFilter & SeedListNames,
   ): Promise<AttestationLike[]>
 
   listSeedsBySchemaNameForMonth(
     schemaName: string,
     year: number,
     month: number,
+    opts?: SeedListNames,
   ): Promise<AttestationLike[]>
 
   getVersionsForSeed(seedUid: string): Promise<AttestationLike[]>

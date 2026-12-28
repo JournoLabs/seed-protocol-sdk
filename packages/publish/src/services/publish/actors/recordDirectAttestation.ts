@@ -58,7 +58,7 @@ export async function recordDirectAttestation(params: {
   await recordPublishRequests(
     [
       step === 'seed'
-        ? { seed: { seedLocalId, seedUid: first!, publisher, attestationCreatedAt: attestationMs } }
+        ? { seed: { seedLocalId, seedUid: first!, schemaUid: all[0]!.schemaUid, publisher, attestationCreatedAt: attestationMs } }
         : step === 'version'
           ? {
               version: {

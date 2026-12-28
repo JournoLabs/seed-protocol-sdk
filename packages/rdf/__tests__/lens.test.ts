@@ -14,6 +14,8 @@ import {
   type RdfSidecar,
   type StateGraph,
 } from '../src/index'
+import { stateGraph } from '../src/graph'
+import { compileLens } from '../src/lens'
 import { CHAIN_ID, HTML, POST, PUBLISHED_AT, TITLE, chain, localSource } from './fixtures'
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#'
@@ -241,5 +243,50 @@ describe('lens output, checked by independent parsers', () => {
     )
     expect(report.results.map((r) => r.message.map((m) => m.value))).toEqual([])
     expect(report.conforms).toBe(true)
+  })
+})
+
+describe('a renamed model (ADR 0043)', () => {
+  const renamed: LensSchema = {
+    id: 'schema-1',
+    models: {
+      Story: {
+        id: 'model-post',
+        previousNames: ['Post'],
+        properties: { creators: { id: 'prop-authors', type: 'List', ref: 'Writer' }, title: { id: 'prop-title', type: 'Text' } },
+      },
+      Writer: { id: 'model-writer', previousNames: ['Author', 'Identity'], properties: {} },
+      Piece: { id: 'model-page', previousNames: ['Post2'], properties: {} },
+    },
+  }
+  const compiled = compileLens({ schema: renamed, sidecar: { ...sidecar, terms: { 'model-post': 'schema:BlogPosting', 'prop-authors': 'dcterms:creator' } } })
+
+  it("reads Seeds and Lists under earlier names as the model's", () => {
+    expect(compiled.classOf('post')).toBe(`${SCHEMA}BlogPosting`)
+    expect(compiled.classOf('story')).toBe(`${SCHEMA}BlogPosting`)
+    for (const name of ['creator_writer_ids', 'creator_author_ids', 'creator_identity_ids']) {
+      expect(compiled.propertyOf('post', name)).toMatchObject({ key: 'creators', term: 'http://purl.org/dc/terms/creator' })
+    }
+    expect(compiled.warnings).toEqual([])
+  })
+
+  it('states the newest of a List attested under two names', () => {
+    const a = '0x' + '1'.repeat(64)
+    const b = '0x' + '2'.repeat(64)
+    const list = (attestationUid: string, easName: string, value: string[], timeCreated: number) => ({
+      attestationUid, schemaUid: a, easName, easType: 'bytes32[]', value, isRelation: true, timeCreated,
+    })
+    const graph = stateGraph(
+      [
+        {
+          record: { seedUid: POST, schemaName: 'post', versionUid: '', timeCreated: 1, attester: undefined, data: {} },
+          properties: [list(a, 'creator_author_ids', [a], 5), list(b, 'creator_writer_ids', [b], 9)],
+          versions: [],
+        } as never,
+      ],
+      { chainId: CHAIN_ID, lens: { schema: renamed, sidecar: { ...sidecar, terms: { 'prop-authors': 'dcterms:creator' } } } },
+    )
+    const values = graph.nodes.find((n) => n.id === at(POST))!.properties.get('http://purl.org/dc/terms/creator')
+    expect(values).toEqual([{ kind: 'list', items: [{ kind: 'iri', iri: at(b) }] }])
   })
 })

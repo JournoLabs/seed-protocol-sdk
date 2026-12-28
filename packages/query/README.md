@@ -109,6 +109,10 @@ await initializeQueryPlatform({ models: schema.models })
 
 Query reads each List property's `ref` (or the older `items.model`) and works out the EAS name the SDK publishes it under. `models` and `properties` can be objects keyed by name or arrays with a `name` on each entry. The models stay set until `initializeQueryPlatform({ models })` sets others, `{ models: null }` clears them, or `teardownQueryPlatform()`; `setQueryModels(models)` does the same. Lists of models it wasn't given keep the first-word rule. The models are part of the cache key, so records cached without them aren't read with them.
 
+### Renamed models
+
+A Seed published before its model was renamed stays under the old name on EAS. With models that have `previousNames`, as schema files do, `queryBySchema` and `queryBySchemaForMonth` list the model's seeds under all its names, whichever of them you ask for, in one page order. A record's `schemaName` is the name its Seed is attested under, so one listing can hold both `author` and `writer`. Lists are read under any name their related model had; when a Version has two, the newest is used.
+
 ## Many seeds (`getSeeds`)
 
 ```ts

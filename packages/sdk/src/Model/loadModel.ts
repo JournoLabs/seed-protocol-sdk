@@ -59,6 +59,17 @@ const createPropertyInstances = async (propertyFileIds: string[], since: number)
   }
 }
 
+async function assertNewModelNameNotRetired(modelName: string, schemaName: string): Promise<void> {
+  const { schemas: schemasTable } = await import('@/seedSchema/SchemaSchema')
+  const { assertModelNameNotRetired } = await import('@/db/write/definitions')
+  const db = BaseDb.getAppDb()
+  const rows: { id: number }[] = await db
+    .select({ id: schemasTable.id })
+    .from(schemasTable)
+    .where(eq(schemasTable.name, schemaName))
+  for (const { id } of rows) await assertModelNameNotRetired(db, modelName, { schemaId: id })
+}
+
 /**
  * Load a model from its row, else from its schema's definition, else as a new model (with a
  * numbered name when a runtime create's name is taken). `isStopped` says the model was unloaded or
@@ -246,6 +257,10 @@ export async function loadModel(context: ModelMachineContext, isStopped: () => b
       // Fall through to create new model
     }
   }
+
+  // A new model can't take a name another of the schema's models had (ADR 0043). Out of the try blocks
+  // around it: the create fails.
+  if (db && !modelRecord) await assertNewModelNameNotRetired(modelName, schemaName)
 
   // Step 2: Fallback to Schema context (only if database doesn't have the model)
   // This handles the case where model exists in schema file but not yet in database

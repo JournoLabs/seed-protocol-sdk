@@ -105,8 +105,11 @@ testDescribe('definition upserts (T9)', () => {
     await importJsonSchema({ contents: JSON.stringify(file) }, file.version)
     const model = (await Model.find({ modelName: 'Note', schemaName }))!
     expect(model).toBeDefined()
-    // Another writer renamed the row: the rename by the old name finds nothing in the schema.
-    await db().update(models).set({ name: 'Elsewhere' }).where(eq(models.schemaFileId, file.models.Note.id!))
+    // The model's row is another's now, by id and by name: the rename finds nothing in the schema.
+    await db()
+      .update(models)
+      .set({ name: 'Elsewhere', schemaFileId: generateId() })
+      .where(eq(models.schemaFileId, file.models.Note.id!))
 
     model.modelName = 'Memo'
 

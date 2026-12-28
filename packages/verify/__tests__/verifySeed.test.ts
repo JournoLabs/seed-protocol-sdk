@@ -512,6 +512,34 @@ describe('verifySeed', () => {
     })
   })
 
+  describe('a List whose related model was renamed (ADR 0043)', () => {
+    const BEFORE = `0x${'ab'.repeat(32)}`
+    const AFTER = `0x${'cd'.repeat(32)}`
+    const lists = [
+      propertyRow(version, { definition: 'bytes32[] author_author_ids', values: [[BEFORE]], time: 120 }),
+      propertyRow(version, { definition: 'bytes32[] author_writer_ids', values: [[AFTER]], time: 130 }),
+    ]
+    const models = {
+      Post: { properties: { authors: { type: 'List', ref: 'Writer' } } },
+      Writer: { previousNames: ['Author'], properties: {} },
+    }
+    const check = (value: string, asOf = 1000) =>
+      run(record({ authors: [value] }), { rows: [...ROWS, ...lists] }, { asOf, models })
+
+    it('holds the newest, and nothing is reported left out', async () => {
+      const result = await check(AFTER)
+      expect(item(result, 'values', 'authors')?.status).toBe('passed')
+      expect(result.values.items!.filter(({ status }) => status === 'omitted')).toEqual([])
+      expect((await check(BEFORE)).values.status).toBe('failed')
+    })
+
+    it('reports a value replaced under the new name as changed since', async () => {
+      const result = await check(BEFORE, 125)
+      expect(item(result, 'values', 'authors')?.status).toBe('passed')
+      expect(result.currency.changed).toEqual(['authors'])
+    })
+  })
+
   describe('related seeds', () => {
     const author = seedRow({ definition: 'bytes32 identity', time: 100, attester: OTHER })
     const authorVersion = versionRow(author, { time: 110, attester: OTHER })

@@ -52,7 +52,7 @@ import { getItemProperties } from '@/db/read/getItemProperties'
 import { createNewItem } from '@/db/write/createNewItem'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { watchEntityRows } from '@/browser/db/changeFeed'
-import { properties as propertiesTable } from '@/seedSchema'
+import { properties as propertiesTable, seeds } from '@/seedSchema'
 import { modelPropertiesToObject } from '@/helpers/model'
 import { ModelPropertyDataTypes, isDataType, normalizeDataType } from '@/helpers/property'
 import { isStorageSeedRef } from '@/helpers/relationSeedRef'
@@ -78,6 +78,7 @@ import { loadItem } from './loadItem'
 import { deleteItem } from '@/db/write/deleteItem'
 import { updateSeedUid } from '@/db/write/updateSeedUid'
 import { eq, getTableColumns } from 'drizzle-orm'
+import { addModelRenameFollower, renamedCachedItems, type ModelRename } from '@/helpers/entity/modelRenames'
 import debug from 'debug'
 
 const itemLogger = debug('seedSdk:Item')
@@ -1210,12 +1211,13 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     }
   }
 
-  /** Set `modelName` on a model's loaded Items, after a rename moved their rows. */
-  static setModelNameForCachedItems(modelFileId: string, modelName: string): void {
-    const items = Item.cache.instances((item) => item.getService().getSnapshot().context.modelFileId === modelFileId)
-    for (const item of items) {
-      if (item.getService().getSnapshot().status !== 'active') continue
-      item.getService().send({ type: 'updateContext', modelName })
+  /** Sets `modelName` on the loaded Items whose rows a model rename moved. */
+  static async followModelRenames(renames: ModelRename[]): Promise<void> {
+    const items = Item.cache.instances((item) => item.getService().getSnapshot().status === 'active')
+    const followed = await renamedCachedItems(renames, items, (item) => item.getService().getSnapshot().context)
+    for (const { instance, modelName } of followed) {
+      if (instance.getService().getSnapshot().status !== 'active') continue
+      instance.getService().send({ type: 'updateContext', modelName })
     }
   }
 
@@ -1275,7 +1277,14 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     if (!seedUid) {
       throw new Error('Item is not published. Cannot unpublish.')
     }
-    const seedSchemaUid = this.schemaUid
+    // The row first: publish records the schema it attested under there, and this instance can hold
+    // the one of a name its model had before.
+    const [seedRow] = await BaseDb.getAppDb()
+      .select({ schemaUid: seeds.schemaUid })
+      .from(seeds)
+      .where(eq(seeds.localId, this.seedLocalId))
+      .limit(1)
+    const seedSchemaUid = seedRow?.schemaUid || this.schemaUid
     if (!seedSchemaUid) {
       throw new Error('Item has no schema UID. Cannot unpublish.')
     }
@@ -2091,3 +2100,5 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     })
   }
 }
+
+addModelRenameFollower((renames) => Item.followModelRenames(renames))

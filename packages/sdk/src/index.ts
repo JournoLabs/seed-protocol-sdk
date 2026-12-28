@@ -81,7 +81,7 @@ export type { ModelValues } from './types/model'
 
 export { Item } from './Item/Item'
 export { ItemProperty, ItemPropertySaveValidationError, ClearNotSupportedError } from './ItemProperty/ItemProperty'
-export { AmbiguousModelError, ModelRenameError } from './Model/errors'
+export { AmbiguousModelError, ModelNameRetiredError } from './Model/errors'
 export {
   ItemCreateError,
   ItemCreateValidationError,
@@ -402,7 +402,7 @@ export { getMetadata } from './db/read/getMetadata'
 export { nameMatchLevels } from './db/read/nameMatchLevels'
 export { resolveModelRecordByNameOrType, type ResolvedModelRecord } from './db/read/resolveModelRecord'
 export { findRelatedSeedRow, isLivePublishedSeed, isUnpublishedSeed } from './db/read/resolveRelatedSeedRef'
-export { resolveSyncedPropertyName, type SyncedPropertyName } from './events/item/syncDbWithEas'
+export { resolveSyncedPropertyName, withEasMatching, type SyncedPropertyName } from './events/item/syncDbWithEas'
 export { decodeCompositeUpload, isCompositeUpload } from './helpers/compositeUpload'
 export { syncedPropertyValue } from './helpers/easValueTypes'
 export { getExtensionForMimeType, resolveUploadMimeType } from './helpers/mimeTypes'

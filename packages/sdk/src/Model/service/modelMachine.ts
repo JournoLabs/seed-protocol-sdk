@@ -35,6 +35,7 @@ export const modelMachine = setup({
     events: {} as
       | { type: 'updateContext'; [key: string]: any }
       | { type: 'loaded'; model: LoadedModel }
+      | { type: 'renamed'; modelName: string }
       | { type: 'initializeOriginalValues'; originalValues: Partial<ModelMachineContext>; isEdited?: boolean }
       | { type: 'markAsDraft'; propertyKey: string }
       | { type: 'clearDraft' }
@@ -117,6 +118,10 @@ export const modelMachine = setup({
         // Properties are computed from ModelProperty instances, not compared here
         _originalValues: {},
       })),
+    },
+    // The model's row has this name already (a schema file renamed it), so it isn't an edit
+    renamed: {
+      actions: assign(({ event }) => ({ modelName: event.modelName })),
     },
     validateModel: {
       target: '.validating',

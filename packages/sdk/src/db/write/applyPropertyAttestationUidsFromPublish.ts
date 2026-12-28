@@ -45,7 +45,9 @@ export type ApplyPropertyAttestationUidsParams = {
  * publishes stay aligned with on-chain state. No row is searched for by name: a newer row holds a
  * value the chain doesn't have (audit 1.1, G18-4).
  *
- * - A placeholder row (no uid yet) takes the uid, the version, and the schema uid when it has none.
+ * - A placeholder row (no uid yet) takes the uid, the version, and the schema uid attested under. A
+ *   List's differs from the row's once its related model was renamed (ADR 0043), and a revocation
+ *   has to name the attestation's own.
  * - An attested row (a full-snapshot publish: `new_version`, or a republish after unpublish,
  *   attests properties attested before) stays as it is, and the attestation is recorded as a new
  *   row for the published version: a copy with the new uid, so readers show the published version
@@ -130,7 +132,7 @@ export async function applyPropertyAttestationUidsFromPublish(
       const update = {
         uid: att!,
         ...(recordedValue !== target.propertyValue && { propertyValue: recordedValue }),
-        ...(!normalizeBytes32Hex(target.schemaUid) && { schemaUid: wantSchema }),
+        schemaUid: wantSchema,
         ...(attestationCreatedAtMs != null && { attestationCreatedAt: attestationCreatedAtMs }),
         ...(validVersion && { versionUid: validVersion }),
         ...(versionLocalId && { versionLocalId }),
@@ -166,7 +168,7 @@ export async function applyPropertyAttestationUidsFromPublish(
       localId: generateId(),
       propertyId: target?.propertyId ?? property?.id ?? null,
       uid: att!,
-      schemaUid: normalizeBytes32Hex(target?.schemaUid) ? target!.schemaUid : wantSchema,
+      schemaUid: wantSchema,
       seedUid: liveSeedUid,
       versionUid: validVersion,
       versionLocalId: versionLocalId ?? target?.versionLocalId ?? null,
