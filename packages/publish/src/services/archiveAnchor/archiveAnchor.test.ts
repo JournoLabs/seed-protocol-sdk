@@ -231,9 +231,12 @@ describe('anchorArchive', () => {
     expect(uploads).toEqual([])
   })
 
-  test('refuses a wallet that attests as someone else', async () => {
+  test('refuses a wallet that attests as someone else before any upload', async () => {
     state.attester = `0x${'b'.repeat(40)}`
-    await expect(anchorArchive(REF, options)).rejects.toThrow("the Version's attester")
+    const error = await anchorArchive(REF, options).catch((e) => e)
+    expect(error).not.toBeInstanceOf(ArchiveAnchorInterruptedError)
+    expect(error.message).toContain("the Version's attester")
+    expect(uploads).toEqual([])
     expect(sent).toEqual([])
   })
 

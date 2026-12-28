@@ -174,16 +174,25 @@ export function encodeArchiveAnchorData(anchor: {
   ]) as `0x${string}`
 }
 
-type AnchorRoute = { strategy: 'multiPublish' } | { strategy: 'directEas'; wallet: PublishWallet }
+type AnchorRoute =
+  | { strategy: 'multiPublish'; sendMultiPublish: Awaited<ReturnType<typeof resolveMultiPublishSender>>['sendMultiPublish'] }
+  | { strategy: 'directEas'; wallet: PublishWallet }
 
 /**
  * The route a publish from `attester` takes. Straight to EAS, the sender is recorded as the attester,
  * so a wallet that sends as anyone else is refused, with `useDirectEas` too. On the multiPublish
- * route the sender can be a session key acting for the attester; {@link attestAnchor} checks that one.
+ * route the sender can be a session key acting for the attester, so the account it attests as is
+ * compared instead.
  */
 async function anchorRoute(attester: `0x${string}`, wallet: PublishWallet | undefined): Promise<AnchorRoute> {
   const strategy = await resolveAttestationStrategy(attester, (wallet ?? getPublishWallet())?.txSender)
-  if (strategy !== 'directEas') return { strategy }
+  if (strategy !== 'directEas') {
+    const { sendMultiPublish, attesterAddress } = await resolveMultiPublishSender({ address: attester, wallet })
+    if (attesterAddress.toLowerCase() !== attester.toLowerCase()) {
+      throw new Error(`This wallet attests as ${attesterAddress}; the Version's attester is ${attester}, and readers ignore anyone else's anchor`)
+    }
+    return { strategy, sendMultiPublish }
+  }
   const active = resolvePublishWallet({ wallet })
   const refusal = getPublishConfig().useDirectEas ? null : directEasRefusal(directEasProblem(attester, active), attester, active)
   if (refusal) throw refusal
@@ -194,7 +203,6 @@ async function anchorRoute(attester: `0x${string}`, wallet: PublishWallet | unde
 async function attestAnchor(
   anchor: { seedUid: string; versionUid: string; attester: `0x${string}`; data: `0x${string}` },
   route: AnchorRoute,
-  wallet: PublishWallet | undefined,
 ): Promise<string> {
   const { seedUid, versionUid, attester, data } = anchor
   const refUID = versionUid as `0x${string}`
@@ -209,12 +217,8 @@ async function attestAnchor(
     data,
     value: 0n,
   }
-  const { sendMultiPublish, attesterAddress } = await resolveMultiPublishSender({ address: attester, wallet })
-  if (attesterAddress.toLowerCase() !== attester.toLowerCase()) {
-    throw new Error(`This wallet attests as ${attesterAddress}; the Version's attester is ${attester}, and readers ignore anyone else's anchor`)
-  }
   // Supplying the seed and Version adds neither; only this attestation is made.
-  const { transactionHash } = await sendMultiPublish([
+  const { transactionHash } = await route.sendMultiPublish([
     {
       localId: versionUid,
       seedUid,
@@ -261,7 +265,7 @@ async function existingAnchor(bag: Bag) {
  *
  * Throws `ArchiveExportError`, whose `not_synced` means retry once the indexer has the Version, and
  * {@link ArchiveAnchorSchemaNotRegisteredError} before uploading anything when the schema is missing.
- * A wallet that can't attest straight to EAS as the Version's attester is refused before uploading too.
+ * A wallet that can't attest as the Version's attester is refused before uploading too.
  *
  * The attestation isn't journaled as a publish's is: no attempt row and no pinned nonce. A receipt
  * lost after the send throws, and a retry before the indexer shows that anchor sends a second one.
@@ -305,7 +309,7 @@ export async function anchorArchive(
     }
     const manifestTx = progress.manifestTx!
     const data = encodeArchiveAnchorData({ coveredUntil, manifestTx, tagmanifestSha256 })
-    const uid = await attestAnchor({ seedUid, versionUid, attester, data }, route, options.wallet)
+    const uid = await attestAnchor({ seedUid, versionUid, attester, data }, route)
     return { uid, coveredUntil, manifestTx, tagmanifestSha256, alreadyAnchored: false }
   } catch (error) {
     if (Object.keys(progress.transactions).length === 0 && !progress.manifestTx) throw error
