@@ -13,8 +13,7 @@ import { drainOutbox, outboxIdleForTests, pauseOutboxDrainForTests } from '@/out
 import { beforePendingReadForTests } from '@/outbox/pendingValues'
 import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { waitForIdle } from '../test-utils/waitForIdle'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 
 /**
  * The read overlay (ADR 0019): readers that build item values show a value whose outbox op hasn't

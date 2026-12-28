@@ -6,8 +6,7 @@ import { generateId } from '@/helpers'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { openAllEncryptedDownloads, setEnvelopeDecryptor } from '@/helpers/envelopeContent'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { waitForIdle } from '../test-utils/waitForIdle'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 
 /**
  * A private Html value synced to another device arrives as an envelope (ADR 0033): the download

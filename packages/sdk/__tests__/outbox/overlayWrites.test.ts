@@ -13,8 +13,7 @@ import { startItemOutbox, waitForOutboxOp, type SetPropertyValueOp } from '@/out
 import { appendOutboxOp, outboxIdleForTests, pauseOutboxDrainForTests } from '@/outbox/outbox'
 import type { SchemaFileFormat } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { waitForIdle } from '../test-utils/waitForIdle'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
 /**

@@ -20,9 +20,9 @@ import {
 } from '../../../../../sdk/__tests__/test-utils/client-init'
 import {
   randomUid,
-  waitForPropertyInstances,
   UNPUBLISH_TEST_PUBLISHER,
 } from '../../../../../sdk/__tests__/test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../../../../sdk/__tests__/test-utils/waitForIdle'
 import { brandTxSender } from '~/helpers/seedSigner'
 import { setConfigRef, type PublishConfig } from '~/config'
 

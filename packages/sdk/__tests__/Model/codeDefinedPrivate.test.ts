@@ -6,8 +6,10 @@ import { Property } from '@/helpers/property'
 import { generateId } from '@/helpers'
 import { getPublishUploadData } from '@/db/read/getPublishUploads'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { ensureModelUidsForGetPublishPayloadTest, waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../test-utils/waitForIdle'
+import {
+  ensureModelUidsForGetPublishPayloadTest,
+} from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
 /**

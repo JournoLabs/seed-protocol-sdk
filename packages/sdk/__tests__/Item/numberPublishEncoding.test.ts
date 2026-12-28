@@ -15,8 +15,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   ensureModelUidsForGetPublishPayloadTest,
   ensurePropertySchemaUidsForGetPublishPayloadTest,
-  waitForPropertyInstances,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
 // ADR 0010: Number publishes as `string <name>`, so values a uint8 couldn't hold publish.

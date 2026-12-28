@@ -8,8 +8,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   createGetPublishPayloadTestSchema,
   createItemWithDanglingRelation,
-  waitForPropertyInstances,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * A server publishing on someone's behalf only holds the uids of their other seeds (no local rows).

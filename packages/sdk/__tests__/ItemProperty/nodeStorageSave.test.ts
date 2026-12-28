@@ -6,8 +6,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   createGetPublishPayloadTestSchema,
   createPublishedTestAuthor,
-  waitForPropertyInstances,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { waitForEntityReady } from '@/helpers/entity/entityLifecycle'
 import { createMetadata } from '@/db/write/createMetadata'
 import { createNewItem } from '@/db/write/createNewItem'

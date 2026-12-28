@@ -13,9 +13,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   ensureModelUidsForGetPublishPayloadTest,
   ensurePropertySchemaUidsForGetPublishPayloadTest,
-  waitForPropertyInstances,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { decodeCompositeUpload } from '@/helpers/compositeUpload'
 

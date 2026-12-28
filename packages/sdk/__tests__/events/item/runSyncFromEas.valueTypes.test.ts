@@ -5,6 +5,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * ADR 0010 and ADR 0008's type rule: sync decodes numeric values as the indexer returns them
@@ -106,10 +107,9 @@ testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
     const { Item } = await import('@/Item/Item')
     const { waitForEntityReady } = await import('@/helpers/entity/entityLifecycle')
     const { WAIT_TIMEOUT_MS } = await import('../../test-utils/timeouts')
-    const helpers = await import('../../test-utils/getPublishPayloadIntegrationHelpers')
     const created = await Item.create({ modelName: 'ValueReport', publishedAt: PUBLISHED_AT } as any)
     await waitForEntityReady(created, { timeout: WAIT_TIMEOUT_MS })
-    await helpers.waitForPropertyInstances(created)
+    await waitForPropertyInstances(created)
     const payload: any[] = await created.getPublishPayload([])
     const att = payload.flatMap((p) => p.listOfAttestations ?? []).find((a: any) => a._propertyName === 'publishedAt')
     const [field] = decodeEasData('uint256 published_at', att.data[0].data)

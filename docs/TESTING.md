@@ -220,7 +220,9 @@ SEED_LIVE_NETWORK_TESTS=1 bunx vitest run --project NodeJS packages/sdk/__tests_
   (xstate `waitFor`, or `waitUntil(() => svc.getSnapshot().value === 'idle')`).
 - **Wait for an entity's idle state with `test-utils/waitForIdle.ts`** (`waitForSchemaIdle`,
   `waitForModelIdle`, `waitForItemIdle`, `waitForItemPropertyIdle`, `waitForModelPropertyIdle`;
-  React tests import it from `../../sdk/__tests__/test-utils/waitForIdle`). Don't throw inside an
+  React tests import it from `../../sdk/__tests__/test-utils/waitForIdle`). `Item.create`
+  resolves before the item's properties are attached: `waitForPropertyInstances(item, minCount)` from
+  the same file waits for them and rejects if they don't arrive. Don't throw inside an
   xstate `waitFor` predicate: `waitFor` doesn't catch it, so the throw escapes as an uncaught
   exception on every later snapshot and the wait only fails on its timeout. Wait for `idle` or
   `error`, then reject after the wait, as the helper does.

@@ -11,8 +11,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   createGetPublishPayloadTestSchema,
   createPublishedTestAuthor,
-  waitForPropertyInstances,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 
 // EAS has no schema for the test properties' definitions; a fixed uid stands in for the lookup

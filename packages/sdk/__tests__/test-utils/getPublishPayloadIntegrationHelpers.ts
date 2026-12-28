@@ -6,7 +6,6 @@
 
 import { Model } from '@/Model/Model'
 import { Item } from '@/Item/Item'
-import type { IItemProperty } from '@/interfaces'
 import { importJsonSchema } from '@/imports/json'
 import { generateId } from '@/helpers'
 import type { SchemaFileFormat } from '@/types/import'
@@ -18,40 +17,12 @@ import { INTERNAL_DATA_TYPES, SEED_PROTOCOL_SCHEMA_NAME } from '@/helpers/consta
 import { normalizeDataType } from '@/helpers/property'
 import { listRelationEasPropertyName } from '@/helpers/metadataPropertyNames'
 import { easName, seedSchemaUid, setSchemaUidForSchemaDefinition } from '@seedprotocol/eas'
-import { waitForIdle, type HasService, waitForModelIdle } from './waitForIdle'
+import { waitForItemIdle, waitForModelIdle, waitForPropertyInstances } from './waitForIdle'
 import seedProtocolSchema from '@/seedSchema/SEEDPROTOCOL_Seed_Protocol_v1.json'
 
 const SCHEMA_NAME = 'Test Schema getPublishPayload'
 const SCHEMA_NAME_OPTIONAL_AUTHOR = 'Test Schema getPublishPayload Optional Author'
 const SCHEMA_NAME_ENUM_VALIDATION = 'Test Schema getPublishPayload Enum'
-
-const waitForItemIdle = (item: HasService, timeout = 10000) =>
-  waitForIdle(item, 'Item', timeout)
-
-export async function waitForPropertyInstances(item: ItemClass<any>, timeout = 10000): Promise<void> {
-  return new Promise<void>((resolve) => {
-    let done = false
-    let t: ReturnType<typeof setTimeout> | undefined
-    const finish = () => {
-      if (done) return
-      done = true
-      subscription.unsubscribe()
-      if (t !== undefined) clearTimeout(t)
-      resolve()
-    }
-    const subscription = item.getService().subscribe((snapshot) => {
-      const propertyInstances = snapshot.context.propertyInstances as Map<string, IItemProperty> | undefined
-      if (propertyInstances && propertyInstances.size > 0) finish()
-    })
-    const currentSnapshot = item.getService().getSnapshot()
-    const currentPropertyInstances = currentSnapshot.context.propertyInstances as Map<string, IItemProperty> | undefined
-    if (currentPropertyInstances && currentPropertyInstances.size > 0) {
-      finish()
-      return
-    }
-    t = setTimeout(finish, timeout)
-  })
-}
 
 /**
  * Comprehensive schema with Author, Tag, Post.

@@ -6,8 +6,7 @@ import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { eventEmitter } from '@/eventBus'
 import { FILES_CHANGED_EVENT } from '@/helpers/tabEvents'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { waitForIdle } from '../test-utils/waitForIdle'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 
 /**
  * An Html property whose file isn't there read as its storage seed's id, which callers couldn't

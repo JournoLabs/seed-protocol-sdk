@@ -24,8 +24,7 @@ import type { SchemaFileFormat, SchemaFileInput } from '@/types/import'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { cleanupTestSchemaData } from '../test-utils/cleanupTestDb'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
-import { waitForItemIdle, waitForModelPropertyIdle } from '../test-utils/waitForIdle'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForItemIdle, waitForModelPropertyIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 
 /**
  * applySchemaFile, resolveSchemaRow and writeNextSchemaVersion (helpers/schemaApply.ts): the one

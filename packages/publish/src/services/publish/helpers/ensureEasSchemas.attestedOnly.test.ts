@@ -6,7 +6,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../../../../sdk/__tests__/test-utils/client-init'
-import { waitForPropertyInstances } from '../../../../../sdk/__tests__/test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../../../../sdk/__tests__/test-utils/waitForIdle'
 import { brandSigner, brandTxSender, type PublishWallet } from '~/helpers/seedSigner'
 import { setConfigRef, type PublishConfig } from '~/config'
 

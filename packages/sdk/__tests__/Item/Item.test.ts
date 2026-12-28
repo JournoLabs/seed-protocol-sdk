@@ -18,23 +18,8 @@ import { importJsonSchema } from '@/imports/json'
 import { generateId } from '@/helpers'
 import { setupTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
 import { cleanupTestSchemaData } from '../test-utils/cleanupTestDb'
-import { waitForItemIdle, type HasService } from '../test-utils/waitForIdle'
+import { waitForItemIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
-
-// Item.create resolves before the item's ItemProperty instances are attached. Fails if they never are.
-async function waitForPropertyInstances(item: HasService, minCount = 1): Promise<void> {
-  const service = item.getService()
-  try {
-    await waitFor(
-      service,
-      (snapshot) => ((snapshot.context.propertyInstances as Map<string, unknown> | undefined)?.size ?? 0) >= minCount,
-      { timeout: WAIT_TIMEOUT_MS },
-    )
-  } catch (error) {
-    const size = (service.getSnapshot().context.propertyInstances as Map<string, unknown> | undefined)?.size ?? 0
-    throw new Error(`Item had ${size} property instances, expected at least ${minCount}: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
 
 // Helper to create a test schema
 function createTestSchema(name: string, models: Record<string, any> = {}): SchemaFileFormat {

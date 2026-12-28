@@ -20,9 +20,9 @@ import {
   createPublishedTestAuthor,
   createImageItemWithMissingStorageTxMetadata,
   createItemWithDanglingRelation,
-  waitForPropertyInstances,
   OPTIONAL_AUTHOR_POST_MODEL_NAME,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 const testDescribe = describe
 
