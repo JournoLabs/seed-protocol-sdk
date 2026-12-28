@@ -1,10 +1,7 @@
 import { seedAccountNonce } from './thirdwebNonceSlot'
 import { deploySmartAccount, getContract, } from 'thirdweb'
 import { getClient } from './publishThirdwebClient'
-import { createWallet, Account, inAppWallet, type Wallet, } from 'thirdweb/wallets'
-import { useActiveAccount } from 'thirdweb/react'
-import { ThirdwebContract, } from 'thirdweb/contract'
-import { useEffect, useState, } from 'react'
+import { inAppWallet, type Account, type Wallet } from 'thirdweb/wallets'
 import type { Chain } from 'thirdweb/chains'
 import { type Address, type Hex } from 'viem'
 import debug from 'debug'
@@ -220,40 +217,6 @@ export async function connectInApp(
 
 export { getClient } from './publishThirdwebClient'
 
-export const wallets = [
-  // embeddedWallet(),
-  createWallet('io.metamask',),
-  // createWallet("com.coinbase.wallet"),
-  // createWallet("me.rainbow"),
-]
-
-/**
- * @deprecated Always returns null: its implementation was never finished. Use thirdweb's
- * `useActiveAccount()`, or `useSeedWallet()` from @seedprotocol/publish. Will be removed.
- */
-export const useLocalWalletAccount = (): Account | null => null
-
-export const useActiveSmartWalletContract = () => {
-  const account = useActiveAccount()
-
-  const [ contract, setContract, ] = useState<ThirdwebContract | null>(null,)
-
-  useEffect(() => {
-    if ( !account || !account.address ) {
-      return
-    }
-
-    setContract(getContract({
-      client: getClient(),
-      chain   : getPublishThirdwebChain(),
-      address : account.address,
-    },),)
-
-  }, [ account, ],)
-
-  return contract
-}
-
 /**
  * Returns the deterministic smart wallet address for an admin signer and optional data.
  */
@@ -308,12 +271,6 @@ export async function resolveSmartWalletForPublish (
   return { needsDeploy: true }
 }
 
-/** External wallets (MetaMask, Rainbow) for the deploy flow only; no account abstraction. */
-export const ExternalWalletsForDeploy = [
-  createWallet('io.metamask',),
-  createWallet('me.rainbow',),
-]
-
 export const deploySmartWalletContract = async ( localAccount: Account, ) => {
   const accountContract = getContract({
     client: getClient(),
@@ -349,12 +306,6 @@ export async function deployManagedAccountViaFactory(params: {
   await wallet.txSender.sendTransaction(tx)
 }
 
-export const appMetadata = {
-  name: "Seed Protocol",
-  description: "Seed Protocol",
-  url: "https://seedprotocol.io",
-}
-
 /**
  * Connects the managed account wallet (EIP4337 in-app wallet) and returns its address.
  * Use this when you need the connected managed account address for publish flows.
@@ -387,14 +338,6 @@ export async function getConnectedAccount(): Promise<Account | null> {
   } catch {
     return null
   }
-}
-
-/**
- * Same as {@link getConnectedAccount}: the in-app modular wallet (EIP-7702) on the publish chain.
- * Prefer this name at modular publish entry points for clarity.
- */
-export async function getConnectedModularAccount(): Promise<Account | null> {
-  return getConnectedAccount()
 }
 
 function managedAccountFactoryFor(config: PublishConfig): string {

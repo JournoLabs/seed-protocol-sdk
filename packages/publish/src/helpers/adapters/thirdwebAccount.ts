@@ -136,12 +136,3 @@ export function asThirdwebPublishWallet(
   }
   return fromThirdwebAccount(accountOrWallet, options)
 }
-
-/** @deprecated Prefer {@link asThirdwebPublishWallet}; kept for call-site migration. */
-export function asSeedSignerFromThirdweb(
-  accountOrWallet: Account | SeedSigner | PublishWallet,
-): SeedSigner {
-  if (isPublishWallet(accountOrWallet)) return accountOrWallet.signer
-  if (isSeedSigner(accountOrWallet)) return accountOrWallet
-  return fromThirdwebAccount(accountOrWallet).signer
-}

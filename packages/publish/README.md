@@ -384,7 +384,7 @@ Both wallets offer the sign-in options in `thirdweb.authOptions` (thirdweb's `In
 
 **Routing:** `multiPublish` calldata uses the ABI generated from the reference deployment `MULTI_PUBLISH_ABI_REFERENCE_ADDRESS_OP_SEPOLIA` (`0xcd8c…`). The transaction `to` is the managed account for interactive publish, or the executor module for automation keys. Non-modular publish targets the deployed publisher contract. **EOAs** (no contract at `address`) never use `multiPublish`; they attest on EAS directly (`createAttestationsDirectToEas`). Set **`useDirectEas: true`** to force that path.
 
-**`ensureSmartWalletThenPublish`:** with `useModularExecutor`, the account from `getConnectedModularAccount()` publishes and the `activeAccount` argument is ignored. On both paths data items are signed by the caller's `dataItemSigner`, else the config's, else the registered session's, else the wallet's EOA.
+**`ensureSmartWalletThenPublish`:** with `useModularExecutor`, the account from `getConnectedAccount()` publishes and the `activeAccount` argument is ignored. On both paths data items are signed by the caller's `dataItemSigner`, else the config's, else the registered session's, else the wallet's EOA.
 
 **Resolved config:** use **`getPublishConfig()`** after `initPublish` / `PublishProvider` for resolved defaults, not only `usePublishConfig()`, which returns the raw `PublishConfig`.
 

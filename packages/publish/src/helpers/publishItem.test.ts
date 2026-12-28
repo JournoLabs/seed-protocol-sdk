@@ -195,7 +195,7 @@ describe('waitForPublishActor', () => {
 describe('publishItem', () => {
   test('starts the manager, passes options through, and waits for the publish', async () => {
     const actor = fakePublishActor('success')
-    ensureResult = { outcome: 'started', publish: actor, started: Promise.resolve(actor) }
+    ensureResult = { outcome: 'started', publish: actor }
     const done = publishItem(item, { publishMode: 'new_version' })
     await Bun.sleep(0)
     actor.send({ type: 'finish' })
@@ -222,7 +222,7 @@ describe('publishItem', () => {
     Item.cache.add(cached, ['seed-held'], { hold: true })
     try {
       const actor = fakePublishActor('success')
-      ensureResult = { outcome: 'started', publish: actor, started: Promise.resolve(actor) }
+      ensureResult = { outcome: 'started', publish: actor }
       const done = publishItem(cached)
       await Bun.sleep(0)
       expect(Item.cache.entryOf(cached)?.refCount).toBe(2)
