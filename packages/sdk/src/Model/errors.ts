@@ -17,3 +17,25 @@ export class AmbiguousModelError extends Error {
     this.schemaNames = names
   }
 }
+
+/**
+ * Recorded as `lastSaveError` when a model with published items is renamed in code. A Seed's EAS
+ * schema can't change, so its published items can't take the new name. The model keeps its name.
+ */
+export class ModelRenameError extends Error {
+  readonly modelName: string
+  readonly newName: string
+  /** Items on chain (synced ones too) or being published. */
+  readonly publishedItems: number
+
+  constructor(modelName: string, newName: string, publishedItems: number) {
+    super(
+      `Model "${modelName}" can't be renamed to "${newName}": it has ${publishedItems} published ` +
+        `item${publishedItems === 1 ? '' : 's'}, which stay under "${modelName}" on EAS. Add "${newName}" as a new model instead.`,
+    )
+    this.name = 'ModelRenameError'
+    this.modelName = modelName
+    this.newName = newName
+    this.publishedItems = publishedItems
+  }
+}

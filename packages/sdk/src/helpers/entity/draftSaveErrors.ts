@@ -10,9 +10,16 @@ export function getDraftSaveError(service: object): Error | undefined {
   return draftSaveErrors.get(service)
 }
 
+const pendingDraftSaves = new WeakMap<object, Promise<void>>()
+
+/** Resolves once the instance's last background draft save has settled, whether or not it failed. */
+export function draftSaveSettled(service: object): Promise<void> {
+  return pendingDraftSaves.get(service) ?? Promise.resolve()
+}
+
 /** Run a background draft save, recording its failure (or clearing an earlier one on success). */
 export function trackDraftSave(service: object, save: Promise<void>, label: string): void {
-  save.then(
+  const settled = save.then(
     () => {
       draftSaveErrors.delete(service)
     },
@@ -22,6 +29,7 @@ export function trackDraftSave(service: object, save: Promise<void>, label: stri
       console.warn(`[seed] ${label}: draft save failed (see lastSaveError):`, recorded.message)
     },
   )
+  pendingDraftSaves.set(service, settled)
 }
 
 const draftSaveQueues = new Map<string, Promise<unknown>>()

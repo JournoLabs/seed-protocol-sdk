@@ -16,7 +16,7 @@ import {
 export const options: UploadedPropertyOptions = { private: true }
 export const resolved: ResolvedBlob | undefined = resolveBlobSource('ipfs://x')
 
-const allOptions: SchemaAllOptions = { includeAllVersions: true }
+const allOptions: SchemaAllOptions = { includeInternal: true }
 export const schemas = () => Schema.all(allOptions)
 
 const propertyUpdates: SchemaPropertyUpdate[] = [{ modelName: 'Post', propertyName: 'title', updates: { required: true } }]
