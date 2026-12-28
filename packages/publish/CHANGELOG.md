@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** `ensureEip7702ModularAccountReady` and `PublishConfig.autoDeployEip7702ModularAccount` are removed. Publishing no longer called the function, and nothing else read the option. Delete the option from the config. `Eip7702ModularAccountPublishError` and its codes stay.
+- **Breaking:** `@seedprotocol/publish/thirdweb` no longer exports `getConnectedModularAccount`; call `getConnectedAccount`, which it was a second name for. `asSeedSignerFromThirdweb` is gone too: use `asThirdwebPublishWallet(account).signer`.
+- **Breaking:** `@seedprotocol/publish/thirdweb` no longer exports `useLocalWalletAccount`, which always returned null, or `useActiveSmartWalletContract`, `ExternalWalletsForDeploy`, `wallets` and `appMetadata`, which nothing in the package used.
+- **Breaking:** A `started` result of `ensureWalletThenPublish` and `ensureSmartWalletThenPublish` has no `started` promise, and the `PublishStarted` type is removed. Use the result's `publish`. The outcome is still `'started'`.
+
+#### Features
+
+- `publishSessionFromThirdwebWallet(wallet, config)` from `@seedprotocol/publish/thirdweb` returns the session `ConnectButton` registers for a Thirdweb wallet, so an app with its own connect button can pass the same one to `setPublishWallet`.
+- `@seedprotocol/publish/thirdweb` exports `syncPublishInAppAuthToken`, which copies the in-app auth token between thirdweb's default localStorage key and the one publish wallets read, and `userChosePublishWalletDisconnect`, which says whether the user disconnected in this tab session.
+
+#### Fixes
+
+- `getConnectedAccount`, the automation helpers on `/thirdweb` and `ConnectButton`'s retry after a reload find an in-app session whose token is only under thirdweb's default localStorage key. Called before anything had copied the token, they found no wallet.
+- With EIP-7702 in-app wallets on a local chain, `ensureSmartWalletThenPublish` and a revoke with no registered wallet say to set `thirdweb.modularWalletMode` to `'EOA'`. They asked the user to connect a wallet. `getConnectedAccount` throws that error instead of returning null.
+
 ## 0.8.6 (2026-12-27)
 
 #### Breaking

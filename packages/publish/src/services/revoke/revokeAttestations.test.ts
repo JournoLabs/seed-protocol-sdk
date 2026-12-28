@@ -22,6 +22,10 @@ const state = {
   readFailuresLeft: 0,
   /** Thirdweb account the connected in-app wallet resolves to for revoking (null: none connected). */
   thirdwebRevokeAccount: null as string | null,
+  /** Set: connecting the Thirdweb account throws this. */
+  thirdwebError: null as Error | null,
+  /** False: no publish wallet is registered. */
+  registered: true,
   /** The registered wallet's sender when it isn't its signer (a ManagedAccount sender); null: the signer. */
   sender: null as string | null,
   /** Whether the revoke looked for a connected Thirdweb account. */
@@ -102,6 +106,7 @@ function sendAs(from: string) {
 mock.module('~/helpers/thirdweb', () => ({
   getConnectedAccount: async () => {
     state.thirdwebAsked = true
+    if (state.thirdwebError) throw state.thirdwebError
     return state.thirdwebRevokeAccount ? { address: state.signer } : null
   },
 }))
@@ -122,10 +127,13 @@ mock.module('~/helpers/ensureAutomationSessionKey', () => ({
 }))
 
 mock.module('~/helpers/publishWalletRegistry', () => ({
-  getPublishWallet: () => ({
-    signer: { address: state.signer },
-    txSender: { address: state.sender ?? state.signer, sendTransaction: sendAs(state.sender ?? state.signer) },
-  }),
+  getPublishWallet: () =>
+    state.registered
+      ? {
+          signer: { address: state.signer },
+          txSender: { address: state.sender ?? state.signer, sendTransaction: sendAs(state.sender ?? state.signer) },
+        }
+      : null,
 }))
 
 const { setConfigRef } = await import('~/config')
@@ -146,6 +154,8 @@ afterEach(() => {
   state.readsFail = false
   state.readFailuresLeft = 0
   state.thirdwebRevokeAccount = null
+  state.thirdwebError = null
+  state.registered = true
   state.sender = null
   state.thirdwebAsked = false
   state.revokedAt = null
@@ -235,6 +245,24 @@ describe('revokeAttestations', () => {
     state.signer = ADMIN_EOA
     await expect(revokeAttestations(params)).rejects.toThrow('Only the original attester can revoke')
     expect(state.revokedAt).toBeNull()
+  })
+
+  test('with no wallet registered or connected, says to connect one', async () => {
+    state.registered = false
+    await expect(revokeAttestations(params)).rejects.toThrow('No wallet connected')
+  })
+
+  test('with no wallet registered, the connected ManagedAccount revokes', async () => {
+    state.registered = false
+    state.thirdwebRevokeAccount = MANAGED
+    await revokeAttestations(params)
+    expect(state.sent[0]?.from).toBe(MANAGED)
+  })
+
+  test('a config that cannot connect the in-app wallet is reported with its own message', async () => {
+    state.registered = false
+    state.thirdwebError = new Error("Set PublishConfig.thirdweb.modularWalletMode to 'EOA'")
+    await expect(revokeAttestations(params)).rejects.toThrow("modularWalletMode to 'EOA'")
   })
 
   const schemaA = `0x${'41'.repeat(32)}`

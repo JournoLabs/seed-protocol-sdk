@@ -4,7 +4,6 @@ const MANAGED = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const ADMIN = '0xadadadadadadadadadadadadadadadadadadadad'
 
 let managedAccount: { address: string } | undefined = { address: MANAGED }
-const autoConnectMock = mock(() => Promise.resolve())
 const ensureManagedAccountEasConfiguredMock = mock(
   async (_managed: string, _sender: unknown): Promise<void> => {},
 )
@@ -16,12 +15,7 @@ mock.module('../config', () => ({
 }))
 
 mock.module('./thirdweb', () => ({
-  getClient: () => ({}),
-  syncPublishInAppAuthToken: () => ({}),
-  getManagedAccountWallet: () => ({
-    autoConnect: autoConnectMock,
-    getAccount: () => managedAccount,
-  }),
+  connectInApp: async (role: string) => (role === 'managed' ? (managedAccount ?? null) : null),
 }))
 
 mock.module('./managedAccountAdmin', () => ({
@@ -45,7 +39,6 @@ const { ensureModularPublishBootstrap } = await import('./ensureModularPublishBo
 
 afterEach(() => {
   managedAccount = { address: MANAGED }
-  autoConnectMock.mockClear()
   ensureManagedAccountEasConfiguredMock.mockClear()
   ensureManagedAccountEasConfiguredMock.mockImplementation(async () => {})
   getManagedAccountAdminMock.mockClear()

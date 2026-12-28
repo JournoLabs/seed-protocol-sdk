@@ -40,8 +40,7 @@ let lookups: Array<(address: string) => void> = []
 mock.module('../helpers/thirdweb', () => ({
   getClient: () => ({}),
   getConnectedManagedAccountAddress: () => new Promise<string>((resolve) => lookups.push(resolve)),
-  getManagedAccountWallet: () => ({ autoConnect: async () => {} }),
-  getModularAccountWallet: () => ({ autoConnect: async () => {} }),
+  connectInApp: async () => null,
   getSmartWalletAddressForAdmin: async () => MANAGED,
   getWalletsForConnectButton: () => [],
   deploySmartWalletContract: async () => {},

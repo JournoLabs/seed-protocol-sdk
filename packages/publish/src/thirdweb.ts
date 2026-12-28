@@ -2,7 +2,8 @@
  * Optional Thirdweb adapter entry for `@seedprotocol/publish/thirdweb`.
  * Import from here when using ConnectButton / in-app wallets / ModularCore bootstrap.
  */
-export { fromThirdwebAccount, asThirdwebPublishWallet, asSeedSignerFromThirdweb } from './helpers/adapters/thirdwebAccount'
+export { fromThirdwebAccount, asThirdwebPublishWallet } from './helpers/adapters/thirdwebAccount'
+export { publishSessionFromThirdwebWallet } from './helpers/publishSessionFromThirdwebWallet'
 export { seedAccountNonce } from './helpers/thirdwebNonceSlot'
 
 export {
@@ -10,7 +11,6 @@ export {
   getManagedAccountWallet,
   getModularAccountWallet,
   getWalletsForConnectButton,
-  getConnectedModularAccount,
   getConnectedAccount,
   getConnectedManagedAccountAddress,
   resolveSmartWalletForPublish,
@@ -19,15 +19,12 @@ export {
   deploySmartWalletContract,
   deployManagedAccountViaFactory,
   getSmartWalletAddressForAdmin,
-  appMetadata,
-  wallets,
-  ExternalWalletsForDeploy,
   getSharedPublishInAppWalletStorage,
   disconnectPublishWallet,
   markPublishWalletConnected,
+  userChosePublishWalletDisconnect,
+  syncPublishInAppAuthToken,
   clearInAppPublishSession,
-  useActiveSmartWalletContract,
-  useLocalWalletAccount,
 } from './helpers/thirdweb'
 
 export { getPublishThirdwebChain } from './helpers/thirdwebChain'
@@ -51,7 +48,6 @@ export {
   type EnsureManagedAccountReadyResult,
   type ModularExecutorPublishPrepResult,
 } from './helpers/ensureManagedAccountReady'
-export { ensureEip7702ModularAccountReady } from './helpers/ensureEip7702ModularAccountReady'
 export { ensureModularPublishBootstrap } from './helpers/ensureModularPublishBootstrap'
 export { approvedTargetsForAutomationPublish } from './helpers/approvedTargetsForAutomationPublish'
 export {

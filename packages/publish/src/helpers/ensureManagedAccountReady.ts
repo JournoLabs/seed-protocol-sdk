@@ -1,14 +1,11 @@
 import {
+  connectInApp,
   deploySmartWalletContract,
-  getClient,
-  getConnectedModularAccount,
   getConnectedManagedAccountAddress,
-  getManagedAccountWallet,
   getModularAccountWallet,
   deployManagedAccountViaFactory,
   isSmartWalletDeployed,
   pollSmartWalletDeployed,
-  syncPublishInAppAuthToken,
 } from './thirdweb'
 import { getPublishConfig } from '../config'
 import { isManagedAccountPublishError, ManagedAccountPublishError, stringifyUnderlyingCause } from '../errors'
@@ -59,10 +56,7 @@ export async function ensureManagedAccountReady(): Promise<EnsureManagedAccountR
 }
 
 async function getManagedAccountSigningAccount() {
-  syncPublishInAppAuthToken()
-  const managedWallet = getManagedAccountWallet()
-  await managedWallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
-  const acc = managedWallet.getAccount()
+  const acc = await connectInApp('managed')
   if (!acc) {
     throw new ManagedAccountPublishError(MSG_UNAVAILABLE(), 'MANAGED_ACCOUNT_UNAVAILABLE')
   }
@@ -105,12 +99,11 @@ export async function tryDeployManagedAccount(managedAddress: string): Promise<v
     if (config.deployManagedAccount) {
       await config.deployManagedAccount(deployParams)
     } else {
-      const modularAccount = await getConnectedModularAccount()
+      // Whatever stops the admin wallet, the managed wallet can still deploy itself.
+      const modularAccount = await connectInApp('admin').catch(() => null)
       if (modularAccount) {
-        const modularWallet = getModularAccountWallet()
-        await modularWallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
         const adminAddress =
-          modularWallet.getAdminAccount?.()?.address ?? modularAccount.address
+          getModularAccountWallet().getAdminAccount?.()?.address ?? modularAccount.address
         await deployManagedAccountViaFactory({
           adminAddress,
           signingAccount: modularAccount,
@@ -143,8 +136,7 @@ export type ModularExecutorPublishPrepResult =
 
 /**
  * Full gate for modular executor publish: managed-account deployment check, optional factory deploy,
- * optional executor module on the managed contract. EIP-7702 modular wallet readiness is handled separately
- * in {@link ensureEip7702ModularAccountReady}.
+ * optional executor module on the managed contract.
  * Call only when `useModularExecutor` is true.
  */
 export async function runModularExecutorPublishPrep(): Promise<ModularExecutorPublishPrepResult> {
