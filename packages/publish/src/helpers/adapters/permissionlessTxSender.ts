@@ -19,7 +19,7 @@ import {
   PublishServiceUnreachableError,
 } from '../../errors'
 import { delegationTarget, publishRpcTransportOptions } from '../chainClient'
-import { SIMPLE_7702_ACCOUNT_ADDRESS } from '../constants'
+import { SEED_DELEGATE_ADDRESSES, SIMPLE_7702_ACCOUNT_ADDRESS } from '../constants'
 import type { SelfPayRequest } from '../../payment'
 import { pinnedNonce } from '../pinnedNonce'
 import { classifySponsorFailure, isInsufficientPrefund } from './sponsorDecline'
@@ -162,6 +162,14 @@ export async function createPermissionlessTxSender(
     ...(options.delegate && { accountLogicAddress: options.delegate }),
   })
 
+  // Without a delegate, an EOA an earlier config moved to this chain's Seed delegate moves back.
+  const knownSeedDelegate = SEED_DELEGATE_ADDRESSES[chain.id]
+  const movableFrom: Address[] = options.delegate
+    ? [SIMPLE_7702_ACCOUNT_ADDRESS]
+    : knownSeedDelegate
+      ? [knownSeedDelegate]
+      : []
+
   const clientFor = (withPaymaster: boolean) =>
     createSmartAccountClient({
       account: simpleAccount,
@@ -234,7 +242,7 @@ export async function createPermissionlessTxSender(
         chainId: chain.id,
         // viem's isDeployed() treats any code as this account's, which a wallet-delegated EOA isn't.
         currentDelegate: async () => delegationTarget(await publicClient.getCode({ address })),
-        movableFrom: options.delegate ? [SIMPLE_7702_ACCOUNT_ADDRESS] : [],
+        movableFrom,
         getNonce: () => publicClient.getTransactionCount({ address }),
       }).catch(coded('beforeSend'))
       // Read once: viem draws a new nonce key on each send that has none, and a self-paid resend

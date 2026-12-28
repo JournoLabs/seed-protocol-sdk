@@ -22,7 +22,8 @@ keeps no storage, with EAS as an immutable. On OP Sepolia it is deployed at
 ## Decision
 
 - `PublishConfig.seedDelegateAddress` names the delegate. It defaults to `SEED_DELEGATE_ADDRESSES[chain.id]`,
-  which lists OP Sepolia. Without a delegate, everything works as before.
+  which lists OP Sepolia. Without a delegate, everything works as before, except that an EOA already on
+  the address `SEED_DELEGATE_ADDRESSES` lists for the chain moves back to `Simple7702Account`.
 - With a delegate, the EIP-7702 sender passes it to permissionless as `accountLogicAddress`, so UserOps
   are built and signed exactly as for `Simple7702Account`. An EOA with no code, or delegated to
   `Simple7702Account`, signs an authorization to the Seed delegate on its next send. An EOA delegated
