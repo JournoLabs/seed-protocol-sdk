@@ -9,7 +9,7 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findStaticImports } from './check-publish-core-no-thirdweb.js'
+import { findStaticImports } from './lib/import-graph.js'
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 

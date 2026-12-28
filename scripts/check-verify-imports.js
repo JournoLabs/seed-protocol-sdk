@@ -10,7 +10,7 @@
  */
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findStaticImports } from './check-publish-core-no-thirdweb.js'
+import { findStaticImports } from './lib/import-graph.js'
 
 const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -28,7 +28,7 @@ export function forbiddenVerifyImport(srcDir) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const srcDir = path.join(rootDir, 'packages/verify/src')
   const { reached, imports } = findStaticImports(srcDir, path.join(srcDir, 'index.ts'), forbiddenVerifyImport(srcDir), {
-    dynamic: true,
+    dynamic: 'follow',
     types: true,
   })
   if (imports.length > 0) {

@@ -1,4 +1,4 @@
-import { ArweaveTransaction } from "@/node"
+import type { ArweaveTransaction } from "@/node"
 import type { TransactionTag } from '@seedprotocol/arweave'
 
 export type PublishUpload = {

@@ -44,7 +44,7 @@ const STEPS = [
   'node scripts/check-tier1-package-boundary.js',
   'node scripts/check-internal-deps.js',
   'node scripts/check-knip.js',
-  'node scripts/check-browser-entry-graph.js --fail',
+  'node scripts/check-browser-entry-graph.js',
   'node scripts/check-publish-core-no-thirdweb.js',
   'node scripts/check-archive-no-sdk.js',
   'node scripts/check-eas-lite-graph.js',

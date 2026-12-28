@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { findStaticImports } from '../check-publish-core-no-thirdweb.js'
+import { findStaticImports } from '../lib/import-graph.js'
 import { forbiddenVerifyImport } from '../check-verify-imports.js'
 
 const FIXTURE = {
@@ -39,7 +39,7 @@ describe('findStaticImports', () => {
   })
 
   it('with dynamic, also reads and follows import()', () => {
-    assert.deepEqual(found({ dynamic: true }), ['behind-dynamic-import', 'dynamic-value', 'static-value'])
+    assert.deepEqual(found({ dynamic: 'follow' }), ['behind-dynamic-import', 'dynamic-value', 'static-value'])
   })
 
   it('with types, also reads and follows type imports and re-exports', () => {
