@@ -203,6 +203,30 @@ describe('stopPublish before restore has ended', () => {
     expect(await next.status('stopped')).toBe('interrupted')
   }, 60_000)
 
+  it('sent before the database, outlives a client.stop() that comes before it too', async () => {
+    await savedByAnEarlierProcess(['stopped'])
+    const p = await startProcess()
+    p.PublishManager.stopPublish('stopped')
+    await p.sdk.client.stop()
+    await p.openDb()
+    await vi.waitFor(async () => expect(await p.status('stopped')).toBe('interrupted'), WAIT)
+  }, 60_000)
+
+  it('sent before the database, leaves the lock with a Publish sent after it', async () => {
+    await savedByAnEarlierProcess(['seed'])
+    const p = await startProcess()
+    p.PublishManager.stopPublish('seed')
+    const published = p.PublishManager.createPublish(stubItem('seed'), PUBLISHER)
+    await vi.waitFor(async () => expect(await p.publishLockHolder('seed')).toBe('here'), WAIT)
+    await p.openDb()
+    await vi.waitFor(async () => expect(await p.status('seed')).toBe('interrupted'), WAIT)
+    // The release, when there was one, came right after the row was written.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(await p.publishLockHolder('seed')).toBe('here')
+    await p.PublishManager.ready()
+    expect(await published).toBeDefined()
+  }, 60_000)
+
   it('sent once the manager is active and still waits for the database, is applied by the late restore', async () => {
     await savedByAnEarlierProcess(['stopped'], ['other'])
     vi.stubEnv('SEED_PUBLISH_RESTORE_WAIT_MS', '0')

@@ -4,6 +4,7 @@ import type { CreatePublishOptions } from '../config'
 import { PublishManager } from '../services/publishManager'
 import { PublishMachineStates } from './constants'
 import { ensureWalletThenPublish } from './ensureWalletThenPublish'
+import { stopsSoFar } from '../services/publishManager/stopsBeforeRun'
 import { describePublishRun } from './publishDisplayHelpers'
 import { PublishRetractionError, PublishWalletMissingError, UploadNeedsConfirmError, UploadTooLargeError } from '../errors'
 
@@ -149,9 +150,13 @@ export async function publishItem(item: IItem<any>, options?: ItemPublishOptions
   }
 }
 
+const stoppedBeforeStart = (seedLocalId: string) => new Error(`Publish of ${seedLocalId} was stopped before it started.`)
+
 async function runPublishItem(item: IItem<any>, options?: ItemPublishOptions): Promise<void> {
+  const stopsBefore = stopsSoFar(item.seedLocalId)
   // Node does not auto-start the manager; createPublish waits for it to be active.
   await PublishManager.ready()
+  if (stopsSoFar(item.seedLocalId) !== stopsBefore) throw stoppedBeforeStart(item.seedLocalId)
   const result = await ensureWalletThenPublish(item as any, options as CreatePublishOptions | undefined)
   switch (result.outcome) {
     case 'started':
@@ -159,7 +164,7 @@ async function runPublishItem(item: IItem<any>, options?: ItemPublishOptions): P
     case 'already_publishing':
       throw new Error(`Publish of ${item.seedLocalId} did not start: it is already publishing in this tab or another.`)
     case 'stopped':
-      throw new Error(`Publish of ${item.seedLocalId} was stopped before it started.`)
+      throw stoppedBeforeStart(item.seedLocalId)
     case 'parked_in_other_tab':
       throw new Error(
         `Publish of ${item.seedLocalId} did not start: it is parked after a failed attestation in another tab of this app. Retry it there.`,

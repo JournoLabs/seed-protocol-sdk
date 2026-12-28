@@ -1,6 +1,6 @@
-import { beforeDbClose } from '@seedprotocol/sdk'
+import { BaseDb, beforeDbClose } from '@seedprotocol/sdk'
 import { interruptPublish } from './interruptPublish'
-import { isStoppedBeforeRestore } from './stopsBeforeRun'
+import { isPublishStarting, isStoppedBeforeRestore } from './stopsBeforeRun'
 import { restorePollMs, waitForDb } from './waitForDb'
 
 /** Seeds stopped before the database was there, in a process whose manager hasn't started. */
@@ -14,18 +14,25 @@ let watching = false
  */
 export function interruptOnceDbReady(seedLocalId: string): void {
   waiting.add(seedLocalId)
-  if (watching) return
+  if (!watching) void watch()
+}
+
+async function watch(): Promise<void> {
   watching = true
-  void waitForDb(Infinity, restorePollMs(), () => waiting.size === 0).then(() => {
-    watching = false
-    return interruptWaiting()
-  })
+  while (waiting.size > 0) {
+    await waitForDb(Infinity, restorePollMs(), () => waiting.size === 0)
+    await interruptWaiting()
+  }
+  watching = false
 }
 
 async function interruptWaiting(): Promise<void> {
+  // A client stopped before its database opened keeps them for the next client.init.
+  if (!BaseDb.isAppDbReady()) return
   const seeds = [...waiting].filter(isStoppedBeforeRestore)
   waiting.clear()
-  await Promise.all(seeds.map(interruptPublish))
+  // A Publish sent since the stop may hold the lock already, for a run that starts with the manager.
+  await Promise.all(seeds.map((seed) => interruptPublish(seed, { keepLock: isPublishStarting(seed) })))
 }
 
 // A process can open the database and stop the client between two polls.

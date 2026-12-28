@@ -8,6 +8,7 @@ import {
 import { fromThirdwebAccount } from './adapters/thirdwebAccount'
 import { coerceDataItemSigner } from './coerceDataItemSigner'
 import { startPublish } from './ensureWalletThenPublish'
+import { stopsSoFar } from '../services/publishManager/stopsBeforeRun'
 import type { CreatePublishOptions } from '../config'
 import { getPublishConfig } from '../config'
 import { ManagedAccountPublishError } from '../errors'
@@ -45,6 +46,7 @@ export async function ensureSmartWalletThenPublish(
   getAddress: () => Promise<string | null>,
   options?: CreatePublishOptions,
 ): Promise<EnsureSmartWalletResult> {
+  const stopsBefore = stopsSoFar(item.seedLocalId)
   const config = getPublishConfig()
   const address = await getAddress()
   if (!address || !address.trim()) {
@@ -89,7 +91,7 @@ export async function ensureSmartWalletThenPublish(
     return startPublish(item, managedAddress, wallet, {
       ...options,
       dataItemSigner: callerDataItemSigner(options?.dataItemSigner),
-    })
+    }, stopsBefore)
   }
 
   const resolved = await resolveSmartWalletForPublish(activeAccount ?? null)
@@ -105,7 +107,7 @@ export async function ensureSmartWalletThenPublish(
     return startPublish(item, resolved.address, publishWallet, {
       ...options,
       dataItemSigner: callerDataItemSigner(options?.dataItemSigner),
-    })
+    }, stopsBefore)
   }
   return { outcome: 'needs_deploy' }
 }

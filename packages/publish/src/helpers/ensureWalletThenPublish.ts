@@ -1,10 +1,11 @@
 import type { Item } from '@seedprotocol/sdk'
 import { PublishManager, spawnPublish } from '../services/publishManager'
+import { stopsSoFar } from '../services/publishManager/stopsBeforeRun'
 import type { CreatePublishOptions } from '../config'
 import { getPublishConfig } from '../config'
 import { getPublishWallet } from './publishWalletRegistry'
 import { coerceDataItemSigner } from './coerceDataItemSigner'
-import { sendsAsManagedAccount } from './seedSigner'
+import { sendsAsManagedAccount, type PublishWallet } from './seedSigner'
 import { createPermissionlessTxSender } from './adapters/permissionlessTxSender'
 import { permissionlessSenderOptions } from './adapters/permissionlessSenderOptions'
 import { resolvePublishPayment } from '../payment'
@@ -38,7 +39,12 @@ export type EnsureWalletThenPublishResult =
 
 /** Spawns the publish and reports whether it started (waits for the spawn, not the publish). */
 export async function startPublish(
-  ...args: Parameters<typeof PublishManager.createPublish>
+  item: Item<any>,
+  address: string,
+  wallet?: PublishWallet,
+  options?: CreatePublishOptions,
+  /** `stopsSoFar` when the caller was asked to publish. */
+  stopsBefore = stopsSoFar(item.seedLocalId),
 ): Promise<
   | { outcome: 'started'; publish: import('xstate').ActorRef<any, any> }
   | { outcome: 'already_publishing' }
@@ -46,10 +52,10 @@ export async function startPublish(
   | { outcome: 'parked_in_other_tab' }
   | { outcome: 'attempt_open' }
 > {
-  const blocker = await PublishManager.publishBlocker(args[0].seedLocalId)
+  const blocker = await PublishManager.publishBlocker(item.seedLocalId)
   if (blocker === 'attempt_open') return { outcome: 'attempt_open' }
   if (blocker === 'parked_in_other_tab') return { outcome: 'parked_in_other_tab' }
-  const { publish, stopped } = await spawnPublish(...args)
+  const { publish, stopped } = await spawnPublish(item, address, wallet, options, stopsBefore)
   if (!publish) return { outcome: stopped ? 'stopped' : 'already_publishing' }
   return { outcome: 'started', publish }
 }
@@ -64,6 +70,7 @@ export async function ensureWalletThenPublish(
   item: Item<any>,
   options?: CreatePublishOptions,
 ): Promise<EnsureWalletThenPublishResult> {
+  const stopsBefore = stopsSoFar(item.seedLocalId)
   const config = getPublishConfig()
   const payment = resolvePublishPayment(config)
   const registered = getPublishWallet()
@@ -74,6 +81,7 @@ export async function ensureWalletThenPublish(
     // The Thirdweb in-app wallets find the ManagedAccount; a registered wallet that sends as it
     // publishes below without them.
     const { ensureSmartWalletThenPublish } = await import('./ensureSmartWalletThenPublish')
+    if (stopsSoFar(item.seedLocalId) !== stopsBefore) return { outcome: 'stopped' }
     return ensureSmartWalletThenPublish(item, null, async () => {
       const w = getPublishWallet()
       return w?.publisherAddress ?? w?.signer.address ?? null
@@ -105,5 +113,5 @@ export async function ensureWalletThenPublish(
   return startPublish(item, address, session, {
     ...options,
     dataItemSigner: coerceDataItemSigner(options?.dataItemSigner),
-  })
+  }, stopsBefore)
 }

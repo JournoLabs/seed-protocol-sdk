@@ -6,8 +6,9 @@ import { decidePublishLock, releasePublishLock } from './publishLocks'
  * Marks the seed's row `interrupted`, then lets its publish lock go: a tab queued for the lock
  * (takeover.ts) reads the row when granted, and would resume a publish it still read as in progress.
  * A Publish meanwhile waits for the release (decidePublishLock) rather than keep this hold.
+ * `keepLock` leaves the lock with a Publish of the seed that is starting.
  */
-export async function interruptPublish(seedLocalId: string): Promise<void> {
+export async function interruptPublish(seedLocalId: string, { keepLock = false } = {}): Promise<void> {
   await decidePublishLock(
     seedLocalId,
     markInProgressPublishInterrupted(seedLocalId)
@@ -19,6 +20,8 @@ export async function interruptPublish(seedLocalId: string): Promise<void> {
           error,
         )
       })
-      .finally(() => releasePublishLock(seedLocalId)),
+      .finally(() => {
+        if (!keepLock) releasePublishLock(seedLocalId)
+      }),
   )
 }

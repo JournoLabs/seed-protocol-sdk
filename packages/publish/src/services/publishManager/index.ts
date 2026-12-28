@@ -372,15 +372,19 @@ if (typeof document !== 'undefined') {
 /** `stopped`: `stopPublish` or `stopAll` was called before the run started, so there is no `publish`. */
 export type SpawnPublishResult = { publish?: import('xstate').ActorRef<any, any>; stopped: boolean }
 
-/** `PublishManager.createPublish`, also telling a publish that was stopped from one that couldn't start. */
+/**
+ * `PublishManager.createPublish`, also telling a publish that was stopped from one that couldn't start.
+ * `stopsBefore` is `stopsSoFar` when the Publish was asked for: a stop since then ends it.
+ */
 export async function spawnPublish(
   item: InstanceType<typeof Item>,
   address: string,
   account?: import('../../helpers/seedSigner').PublishWallet,
-  options?: import('../../config').CreatePublishOptions
+  options?: import('../../config').CreatePublishOptions,
+  stopsBefore?: number
 ): Promise<SpawnPublishResult> {
   const { seedLocalId } = item
-  const start = beginPublishStart(seedLocalId)
+  const start = beginPublishStart(seedLocalId, stopsBefore)
   try {
     // A takeover or a stop deciding on this tab's lock goes first: its outcome is what this
     // Publish finds (a run, or no lock).

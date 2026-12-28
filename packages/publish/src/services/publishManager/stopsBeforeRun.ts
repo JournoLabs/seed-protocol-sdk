@@ -9,12 +9,25 @@ import { getPublishWallet, onPublishAddressChange, publishAddressesOf } from '~/
 const stoppedSeeds = new Set<string>()
 let allStopped = false
 
+/** Stops sent, by seed and for all of them, counted so a caller can tell whether one came since. */
+const stopCounts = new Map<string, number>()
+let stopAllCount = 0
+
+/**
+ * How many stops have reached the seed. A Publish helper reads it on entry, and a different count
+ * when its run would start means the user stopped it while it looked up the wallet.
+ */
+export function stopsSoFar(seedLocalId: string): number {
+  return (stopCounts.get(seedLocalId) ?? 0) + stopAllCount
+}
+
 /** A `createPublish` call that hasn't started its run. */
 export type PublishStart = { seedLocalId: string; stopped: boolean }
 const starting = new Set<PublishStart>()
 
-export function beginPublishStart(seedLocalId: string): PublishStart {
-  const start = { seedLocalId, stopped: false }
+/** `stopsBefore`: {@link stopsSoFar} when the Publish was asked for, if that was earlier than now. */
+export function beginPublishStart(seedLocalId: string, stopsBefore = stopsSoFar(seedLocalId)): PublishStart {
+  const start = { seedLocalId, stopped: stopsSoFar(seedLocalId) !== stopsBefore }
   starting.add(start)
   return start
 }
@@ -30,12 +43,14 @@ export function isPublishStarting(seedLocalId: string): boolean {
 
 /** Notes a `stopPublish`; `forRestore` while restore may still start the seed's saved publish. */
 export function noteStop(seedLocalId: string, forRestore: boolean): void {
+  stopCounts.set(seedLocalId, (stopCounts.get(seedLocalId) ?? 0) + 1)
   for (const start of starting) if (start.seedLocalId === seedLocalId) start.stopped = true
   if (forRestore) stoppedSeeds.add(seedLocalId)
 }
 
 /** Notes a `stopAll`; `forRestore` while restore may still start saved publishes. */
 export function noteStopAll(forRestore: boolean): void {
+  stopAllCount++
   for (const start of starting) start.stopped = true
   if (forRestore) allStopped = true
 }

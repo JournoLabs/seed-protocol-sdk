@@ -35,7 +35,8 @@ const { setConfigRef } = await import('../../config')
 const { fromEthersWallet } = await import('../../helpers/seedSigner')
 const { publishMachine } = await import('../publish')
 const { PublishManager } = await import('./index')
-const { startPublish } = await import('../../helpers/ensureWalletThenPublish')
+const { ensureWalletThenPublish, startPublish } = await import('../../helpers/ensureWalletThenPublish')
+const { clearPublishWallet, setPublishWallet } = await import('../../helpers/publishWalletRegistry')
 const { TEST_TIMEOUT_MS } = await import('../../../test-utils/waitUntil')
 const { partsSentUnderNonceKey, recordedPublishParts } = await import('../../helpers/nonceKeyParts')
 const { publishNonceKey } = await import('../../helpers/pinnedNonce')
@@ -158,8 +159,24 @@ describe('Publish on a parked seed', () => {
   test('a Publish stopped before its run starts gives stopped', async () => {
     const item = makeItem()
     beforeReplacing = () => PublishManager.stopPublish(item.seedLocalId)
-    expect(await startPublish(item, ADDRESS, fromEthersWallet(ethers.Wallet.createRandom()))).toEqual({ outcome: 'stopped' })
+    expect((await startPublish(item, ADDRESS, fromEthersWallet(ethers.Wallet.createRandom()))).outcome).toBe('stopped')
     expect(PublishManager.getPublish(item.seedLocalId)).toBeUndefined()
+  }, TEST_TIMEOUT_MS)
+
+  test('a stop sent as soon as ensureWalletThenPublish is called gives stopped, and a later one starts', async () => {
+    const item = makeItem()
+    setPublishWallet(fromEthersWallet(ethers.Wallet.createRandom()))
+    try {
+      for (const stop of [() => PublishManager.stopPublish(item.seedLocalId), () => PublishManager.stopAll()]) {
+        const result = ensureWalletThenPublish(item)
+        stop()
+        expect((await result).outcome).toBe('stopped')
+        expect(PublishManager.getPublish(item.seedLocalId)).toBeUndefined()
+      }
+      expect((await ensureWalletThenPublish(item)).outcome).toBe('started')
+    } finally {
+      clearPublishWallet()
+    }
   }, TEST_TIMEOUT_MS)
 
   test("a host's own nonceKey wins over the parked run's and starts at part 1", async () => {
