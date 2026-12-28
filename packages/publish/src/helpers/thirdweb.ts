@@ -156,6 +156,8 @@ export async function clearInAppPublishSession(): Promise<void> {
  * overwrite a valid JWT with an old bare token. After {@link disconnectPublishWallet}, and until
  * {@link markPublishWalletConnected}, it doesn't copy bare → prefixed, so a leftover bare token
  * can't sign the user back in.
+ *
+ * @throws when publish isn't configured yet (`initPublish` or `PublishProvider`)
  */
 export function syncPublishInAppAuthToken(): {
   syncedBareToPrefixed: boolean
