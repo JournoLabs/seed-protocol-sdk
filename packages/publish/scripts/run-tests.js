@@ -154,6 +154,7 @@ export const TEST_GROUPS = [
   ['src/helpers/seedPaymaster.test.ts'],
   ['src/helpers/ensureExecutorModule.test.ts'],
   ['src/services/revoke/revokeAttestations.test.ts'],
+  ['src/helpers/resolveRevokeAccount.test.ts'],
   ['src/services/publish/actors/revokeRetractedProperties.test.ts'],
   ['src/helpers/ensureModularPublishBootstrap.test.ts'],
   [
