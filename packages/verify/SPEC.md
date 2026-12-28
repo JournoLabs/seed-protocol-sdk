@@ -149,7 +149,9 @@ either
 **The attestation a key holds** matters when several current ones could: the same field name under
 two schemas, or two fields that aren't lists sharing a key. Among those not revoked (else all),
 among those with a value (else all), it is the one with the least `timeCreated`, then `time`, then
-uid.
+uid. A List has two field names on one Version when its related model was renamed between two
+attestations; the record holds the newest, which with models is the one they are both the same key
+for.
 
 A field's key in an `omitted` item is its name, or for a relation the key above (a list: the plural
 first word).

@@ -7,6 +7,7 @@ import {
 import { recordFieldValue, recordKeysOf } from '@seedprotocol/eas/lite'
 import { getArweaveUrlForTransaction } from '@seedprotocol/arweave'
 import { tryCoerceJsonStringArray } from './listRelationKey.js'
+import { newestOfEachList, withoutRenamedLists } from './newestOfEachList.js'
 import { modelListRelationKey } from './queryModels.js'
 import { enrichImageSeedClone } from './imageRelationEnrichment.js'
 import { hydrateArweaveRichTextInItems } from './hydrateArweaveRichText.js'
@@ -324,7 +325,9 @@ async function processSeeds(
     const asOf = asOfByVersionUid.get(property.refUID)
     return asOf === undefined || property.timeCreated <= asOf
   })
-  const itemProperties = pickLatestPropertyAttestationsByRefAndSchema(rawProperties)
+  const modelNameOf = (property: AttestationLike) =>
+    ctx.seedUidToModelType.get(ctx.versionUidToSeedUid.get(property.refUID) ?? '')
+  const itemProperties = withoutRenamedLists(pickLatestPropertyAttestationsByRefAndSchema(rawProperties), modelNameOf)
 
   for (const property of itemProperties) {
     const seedUid = ctx.versionUidToSeedUid.get(property.refUID)
@@ -334,8 +337,8 @@ async function processSeeds(
     ctx.headPropertiesBySeedUid.set(seedUid, head)
   }
 
-  for (let i = 0; i < itemProperties.length; i++) {
-    await processItemProperty(ctx, itemProperties[i] as AttestationLike)
+  for (const property of newestOfEachList(itemProperties, modelNameOf)) {
+    await processItemProperty(ctx, property)
   }
 }
 

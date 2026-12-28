@@ -16,6 +16,8 @@ type LensProperty = {
 type LensModel = {
   readonly id?: string
   readonly nameMatch?: string
+  /** Names the model had before (ADR 0043). Seeds and Lists published under them read as the model's. */
+  readonly previousNames?: readonly string[]
   readonly properties: { readonly [propertyName: string]: LensProperty }
 }
 
@@ -53,10 +55,10 @@ export type RdfLens = {
   readonly sidecar: RdfSidecar
 }
 
-type PropertyEntry = { readonly term?: string; readonly dataType: string }
+type PropertyEntry = { readonly key: string; readonly term?: string; readonly dataType: string }
 type ModelEntry = {
   readonly term?: string
-  readonly candidates: readonly { value: PropertyEntry; name: string; relation: boolean; level?: NameMatchLevel }[]
+  readonly candidates: readonly { value: PropertyEntry; name: string; relation: boolean; level?: NameMatchLevel; earlier?: boolean }[]
 }
 
 /** How a lens reads one export's seeds and properties. */
@@ -114,19 +116,26 @@ export function compileLens(lens: RdfLens): CompiledLens {
     return expanded
   }
 
-  const models = Object.entries(schema.models).map(([modelName, model]) => {
-    const candidates = Object.entries(model.properties).map(([key, property]) => {
+  const models = Object.entries(schema.models).flatMap(([modelName, model]) => {
+    const candidates = Object.entries(model.properties).flatMap(([key, property]) => {
       const dataType = (property.type ?? property.dataType ?? '').toLowerCase()
       const ref = property.ref ?? property.refModelName
-      return {
-        value: { term: termOf(property.id), dataType },
-        name: dataType === 'list' && ref ? listRelationEasName(key, ref) : easName(key),
-        relation: RELATION_TYPES.has(dataType) || (dataType === 'list' && !!ref),
+      const listRef = dataType === 'list' ? ref : undefined
+      const candidate = {
+        value: { key, term: termOf(property.id), dataType },
+        name: listRef ? listRelationEasName(key, listRef) : easName(key),
+        relation: RELATION_TYPES.has(dataType) || !!listRef,
         level: level(property.nameMatch, model.nameMatch, schema.nameMatch),
       }
+      const earlierRefs = (listRef && schema.models[listRef]?.previousNames) || []
+      return [
+        candidate,
+        ...earlierRefs.map((name) => ({ ...candidate, name: listRelationEasName(key, name), earlier: true })),
+      ]
     })
     const entry: ModelEntry = { term: termOf(model.id), candidates }
-    return { value: entry, name: easName(modelName), level: level(model.nameMatch, schema.nameMatch) }
+    const candidate = { value: entry, name: easName(modelName), level: level(model.nameMatch, schema.nameMatch) }
+    return [candidate, ...(model.previousNames ?? []).map((name) => ({ ...candidate, name: easName(name), earlier: true }))]
   })
   for (const id of unused) warnings.push(`Term "${sidecar.terms[id]}" names ${id}, which is no model or property in the schema`)
 

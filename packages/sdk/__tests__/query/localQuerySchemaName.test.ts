@@ -4,6 +4,7 @@
  * per seed (by model_file_id, else by startCase(type)) and let it override attestation_raw.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { seedSchemaUid } from '@seedprotocol/eas'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { seeds, versions } from '@/seedSchema'
 import { importJsonSchema } from '@/imports/json'
@@ -106,5 +107,34 @@ describe('local query source schema name', () => {
     const listed = await ds.listSeedsBySchemaName('post', { limit: 10, skip: 0 })
     expect(listed).toHaveLength(3)
     expect(listed.map(schemaName)).toEqual(['post', 'post', 'post'])
+  })
+
+  it('names a renamed model\'s seeds as EAS does, and lists both names in one order (ADR 0043)', async () => {
+    const authorUid = seedSchemaUid('bytes32 lqsn_author')
+    const writerUid = seedSchemaUid('bytes32 lqsn_writer')
+    await importJsonSchema({
+      contents: JSON.stringify({
+        name: 'local-query-renamed',
+        models: { LqsnWriter: { previousNames: ['LqsnAuthor'], properties: { name: { type: 'Text' } } } },
+      }),
+    })
+    const db = BaseDb.getAppDb()
+    const created = Date.UTC(2026, 2, 10)
+    const rows = [[uid('e1'), authorUid], [uid('e2'), writerUid], [uid('e3'), authorUid]] as const
+    for (const [i, [seedUid, schemaUid]] of rows.entries()) {
+      const seedLocalId = `lqsn-renamed-${RUN}-${i}`
+      const at = { attestationCreatedAt: created + i * 1000, createdAt: created + i * 1000, publisher: ATTESTER }
+      await db.insert(seeds).values({ localId: seedLocalId, uid: seedUid, schemaUid, type: 'lqsn_writer', ...at })
+      await db.insert(versions).values({ localId: `${seedLocalId}-v`, uid: uid(`f${i}`), seedLocalId, seedUid, seedType: 'lqsn_writer', ...at })
+    }
+    const names = { earlierNames: ['lqsn_author'] }
+    const expected = [[rows[2][0], 'lqsn_author'], [rows[1][0], 'lqsn_writer'], [rows[0][0], 'lqsn_author']]
+    const shown = (atts: any[]) => atts.map((att) => [att.id, schemaName(att)])
+
+    const ds = createLocalQueryDataSource()
+    expect(shown(await ds.listSeedsBySchemaName('lqsn_writer', { limit: 10, skip: 0, ...names }))).toEqual(expected)
+    expect(shown(await ds.listSeedsBySchemaNameForMonth('lqsn_writer', 2026, 3, names))).toEqual(expected)
+    expect(schemaName(await ds.getSeedByUid(rows[0][0]))).toBe('lqsn_author')
+    expect(schemaName(await ds.getSeedByUid(rows[1][0]))).toBe('lqsn_writer')
   })
 })

@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import type { SeedAttestations, SeedPropertyAttestation, SeedVersionAttestation } from '@seedprotocol/query'
 import { isUnfilledReference } from '@seedprotocol/eas'
+import { withoutReplacedLists } from '@seedprotocol/eas/lite'
 import { PROV, RDF_TYPE, XSD, assertIri, iriScheme, type IriScheme } from './iri.js'
 import { canonicalJson, compileLens, type CompiledLens, type RdfLens, type RdfSidecar } from './lens.js'
 
@@ -212,8 +213,16 @@ export function stateGraph(seeds: readonly SeedAttestations[], options: StateGra
     }
 
     // By name, not in the order the source returned them, so the same state gives the same bytes.
-    for (const property of [...properties].sort(byName)) {
-      const local = STORAGE_NAMES.has(property.easName) ? undefined : lens?.propertyOf(record.schemaName, property.easName)
+    // A List whose related model was renamed is attested under two names; the newest is its value.
+    const localOf = (property: SeedPropertyAttestation) =>
+      STORAGE_NAMES.has(property.easName) ? undefined : lens?.propertyOf(record.schemaName, property.easName)
+    const current = withoutReplacedLists(
+      properties,
+      (property) => (property.easType === 'bytes32[]' ? localOf(property)?.key : undefined),
+      ({ attestationUid, timeCreated }) => ({ id: attestationUid, timeCreated }),
+    )
+    for (const property of [...current].sort(byName)) {
+      const local = localOf(property)
       const object = propertyObject(iris, property, local?.dataType, warn)
       if (!object) continue
       seed.add(local?.term ?? iris.property(property.easType, property.easName), object)

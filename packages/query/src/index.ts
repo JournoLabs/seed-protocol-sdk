@@ -33,7 +33,7 @@ export {
   resolveQuerySource,
   normalizeSourceMode,
 } from './source/index.js'
-export type { QueryDataSource, ResolvedQuerySource, SeedListFilter } from './source/index.js'
+export type { QueryDataSource, ResolvedQuerySource, SeedListFilter, SeedListNames } from './source/index.js'
 export type { SeedAttestations, SeedPropertyAttestation, SeedVersionAttestation } from './seedAttestations.js'
 export { seedReceipt, seedReceipts } from './receipt.js'
 export type { LeftOutField, SeedReceiptOptions, SeedReceiptRecord, SeedReceiptResult } from './receipt.js'

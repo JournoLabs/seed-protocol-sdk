@@ -7,6 +7,7 @@ import {
   toCamelCase,
 } from '@seedprotocol/eas/lite'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
+import { newestOfEachList } from './newestOfEachList.js'
 import { modelListRelationKey } from './queryModels.js'
 import type {
   AttestationLike,
@@ -73,7 +74,7 @@ export function flattenPropertyAttestations(
 ): { data: Record<string, unknown>; aliases: string[] } {
   const data: Record<string, unknown> = {}
   const decodedAll: DecodedProperty[] = []
-  for (const property of properties) {
+  for (const property of newestOfEachList(properties, () => modelName)) {
     const decoded = decodePropertyAttestation(property, modelName)
     // A removed property is absent, so it diffs as removed
     if (!decoded || decoded.removed) continue

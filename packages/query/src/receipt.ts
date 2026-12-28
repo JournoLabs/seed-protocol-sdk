@@ -8,7 +8,9 @@ import { getEasReadChainId } from '@seedprotocol/eas'
 import {
   changelogValuesEqual,
   recordKeysOf,
+  relationPropertyKey,
   storageTransactionIdOf,
+  withoutReplacedLists,
   type SeedReceipt,
 } from '@seedprotocol/eas/lite'
 import { getSeedAttestations } from './api.js'
@@ -90,12 +92,21 @@ type HeldField = {
 
 /**
  * The attestation each key of the attested record is held under: among the properties holding it,
- * the least `timeCreated`, then uid (SPEC.md "The attestation a key holds"). Read 1 leaves out
+ * the least `timeCreated`, then uid (SPEC.md "The attestation a key holds"). A List attested under two
+ * of its related model's names is held under the newest (ADR 0043). Read 1 leaves out
  * attestations revoked by `asOf` and removed values.
  */
 function heldFields(attested: SeedAttestations): Map<string, HeldField> {
   const held = new Map<string, HeldField>()
-  const ordered = [...attested.properties].sort(
+  const listKeyOf = (property: SeedPropertyAttestation): string | undefined =>
+    recordFieldOf(property)?.isList
+      ? (modelListRelationKey(property.easName, attested.record.schemaName) ?? relationPropertyKey(property.easName, true))
+      : undefined
+  const current = withoutReplacedLists(attested.properties, listKeyOf, ({ attestationUid, timeCreated }) => ({
+    id: attestationUid,
+    timeCreated,
+  }))
+  const ordered = [...current].sort(
     (a, b) => a.timeCreated - b.timeCreated || a.attestationUid.localeCompare(b.attestationUid),
   )
   for (const property of ordered) {

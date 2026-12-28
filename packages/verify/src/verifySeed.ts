@@ -29,7 +29,7 @@ import {
 import { evaluateRecord, type Nested, type Subject, type View } from './checks/record.js'
 import { revocationCheck } from './checks/revocation.js'
 import { modelOf, type Reads, storageCheck, versionAt } from './checks/storage.js'
-import { fieldsOf, keysOfFields, matchKey, valuesCheck } from './checks/values.js'
+import { fieldsOf, heldLists, keysOfFields, matchKey, valuesCheck } from './checks/values.js'
 import { DEFAULT_GATEWAYS } from './checks/urls.js'
 import { type IndexerRow, readAttestations, ServiceError } from './eas/indexer.js'
 import { coveredTime, currentProperties, readProperties, readSeedAt, type SeedAt } from './eas/seedAt.js'
@@ -192,12 +192,14 @@ async function check(
   ledger.show(version, 'version')
   for (const row of found.versions) ledger.add(row, 'version')
 
+  const keysOf = keysOfFields(context.models, modelOf(seed))
+
   /** A Version's properties, and which of them were current. */
   const viewOf = async (of: IndexerRow): Promise<View> => {
     const rows = await context.properties(of)
     addProperties(ledger, rows)
     const current = currentProperties(rows, context.asOf ?? coveredTime(of, rows))
-    return { version: of, all: fieldsOf(rows), current: fieldsOf(current) }
+    return { version: of, all: fieldsOf(rows), current: heldLists(fieldsOf(current), keysOf) }
   }
   const rows = await context.properties(version)
   const asOf = context.asOf ?? coveredTime(version, rows)
@@ -210,7 +212,6 @@ async function check(
   currency.patched = context.asOf !== undefined && rows.some((row) => !row.revoked && row.timeCreated > asOf)
   const latestRows = await readLatestRows(latest, rows, context.properties, ledger, currency)
 
-  const keysOf = keysOfFields(context.models, modelOf(seed))
   const beforeAsOf = version.timeCreated <= asOf
   const env = { subject, seed, ledger, reads: context, keysOf, hasModels: context.models !== undefined }
   const earlier = found.versions.slice(0, found.versions.findIndex((v) => v.id === version.id)).reverse()
@@ -234,7 +235,7 @@ async function check(
   items.push(...(evaluation?.items ?? []))
 
   for (const { row, key } of evaluation?.shown ?? []) ledger.show(row, key)
-  markChanged(evaluation?.matched ?? [], latestRows, currency)
+  markChanged(evaluation?.matched ?? [], latestRows, currency, keysOf)
   for (const { key, link } of evaluation?.links ?? []) {
     if (link.changed) currency.changed.add(key)
     if (link.unknown) currency.unknown.push(link.unknown)

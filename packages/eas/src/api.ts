@@ -196,7 +196,8 @@ export const getSeedsFromSchemaUids = async ({
  * with `0x`. With `attesters`, only seeds attested by one of them, in any case; values that
  * aren't addresses are ignored, and if none is left there are no seeds. With `timeCreated`, only
  * seeds attested from `gte` up to, not including, `lt` (unix seconds). All apply before `limit`
- * and `skip`.
+ * and `skip`. With `earlierNames` (ADR 0043), the seeds attested under a model's earlier names are
+ * listed among them, in the same order; each carries the name it is attested under.
  */
 export const getSeedsBySchemaName = async (
   schemaName: string,
@@ -206,9 +207,11 @@ export const getSeedsBySchemaName = async (
     uidPrefix?: string
     attesters?: readonly string[]
     timeCreated?: { gte: number; lt: number }
+    earlierNames?: readonly string[]
   },
 ) => {
-  const name = easName(schemaName)
+  const names = [...new Set([schemaName, ...(options?.earlierNames ?? [])].map(easName))]
+  const nameBySchemaUid = new Map(names.map((name) => [seedSchemaUid(modelSchemaDefinition(name)).toLowerCase(), name]))
   const skipVal = skip ?? 0
   const uidPrefix = options?.uidPrefix
   const attesters = options?.attesters ? checksumAddresses(options.attesters).sort() : undefined
@@ -219,7 +222,7 @@ export const getSeedsBySchemaName = async (
       ...(uidPrefix !== undefined ? { id: { startsWith: uidPrefix } } : {}),
       ...(attesters ? { attester: { in: attesters } } : {}),
       ...(timeCreated ? { timeCreated } : {}),
-      schemaId: { equals: seedSchemaUid(modelSchemaDefinition(schemaName)) },
+      schemaId: names.length === 1 ? { equals: [...nameBySchemaUid.keys()][0]! } : { in: [...nameBySchemaUid.keys()] },
       ...SEED_REF_FILTER,
     }),
     take: limit,
@@ -232,7 +235,7 @@ export const getSeedsBySchemaName = async (
   const { itemSeeds } = (await timedFetchQuery(queryClient, {
     queryKey: [
       `getSeedsBySchemaName`,
-      name,
+      names.join(','),
       limit,
       skipVal,
       uidPrefix ?? null,
@@ -242,9 +245,11 @@ export const getSeedsBySchemaName = async (
     queryFn: async () => easClient.request(GET_SEEDS_LEAN, variables),
   })) as { itemSeeds: Attestation[] }
 
-  // Every seed is of `schemaName`, so it is attached here instead of selected (see GET_SEEDS_LEAN).
-  // The EAS name, as a read by uid gives it, whatever form `schemaName` came in.
-  return itemSeeds.map((seed) => withSchemaNames(seed, [name]))
+  // Every seed is under one of `names`, so it is attached here instead of selected (see
+  // GET_SEEDS_LEAN). The EAS name, as a read by uid gives it, whatever form `schemaName` came in.
+  return itemSeeds.map((seed) =>
+    withSchemaNames(seed, [(names.length > 1 && nameBySchemaUid.get(seed.schemaId?.toLowerCase())) || names[0]!]),
+  )
 }
 
 const withSchemaNames = (seed: Attestation, names: string[]): Attestation =>
