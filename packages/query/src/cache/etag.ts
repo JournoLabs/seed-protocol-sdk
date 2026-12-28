@@ -24,10 +24,12 @@ export function generateCollectionETag(
 
 /**
  * Generate an ETag for a single record from its content (a patch publish changes properties
- * without a new versionUid, so ids alone don't identify the content).
+ * without a new versionUid, so ids alone don't identify the content). `readAt` isn't content:
+ * a refetch that reads the same attestations keeps the ETag.
  */
 export function generateItemETag(record: GetSeedResult, optionsKey: string): string {
-  return generateETag(`${optionsKey}-${stableStringify(record)}`)
+  const { readAt: _, ...content } = record
+  return generateETag(`${optionsKey}-${stableStringify(content)}`)
 }
 
 /**

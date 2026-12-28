@@ -2,6 +2,8 @@
  * The walk from a relation to stored content: the storage seed's Version, its
  * `storage_transaction_id`, and the data item that id commits to.
  */
+import { storageTransactionIdOf } from '@seedprotocol/eas/lite'
+
 import { checkDataItem, type DataItemHeader } from '../arweave/dataItem.js'
 import { type IndexerRow, type Io, ServiceError } from '../eas/indexer.js'
 import { currentProperties, type SeedAt } from '../eas/seedAt.js'
@@ -24,21 +26,14 @@ export type Reads = {
   properties: (version: IndexerRow) => Promise<IndexerRow[]>
 }
 
-const TX_ID = '[A-Za-z0-9_-]{43}'
 const BYTES32 = /^0x[0-9a-fA-F]{64}$/
-const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 export const STORAGE_MODELS = new Set(['html', 'image', 'file'])
 export const STORAGE_PROPERTY = 'storage_transaction_id'
 
 /** The transaction id a `storage_transaction_id` attestation holds; undefined when none can be read. */
 export function transactionIdOf(field: Field): string | undefined {
   const value = field.record?.value
-  if (typeof value !== 'string') return undefined
-  if (field.type !== 'bytes32') return new RegExp(`^${TX_ID}$`).test(value) ? value : undefined
-  // The legacy schema holds the id's 32 bytes. Some items hold a small number there instead.
-  if (!BYTES32.test(value) || BigInt(value) < 2n ** 32n) return undefined
-  const bits = `${BigInt(value).toString(2).padStart(256, '0')}00`
-  return bits.match(/.{6}/g)!.map((six) => BASE64URL[Number.parseInt(six, 2)]).join('')
+  return typeof value === 'string' ? storageTransactionIdOf(field.type, value) : undefined
 }
 
 type Stored = { header: DataItemHeader; bytes: Uint8Array }

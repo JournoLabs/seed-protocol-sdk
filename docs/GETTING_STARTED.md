@@ -605,3 +605,4 @@ root.render(
 - ADRs [0014](adr/0014-entities-proxy-actor-context-id-caches.md), [0019](adr/0019-item-writes-through-an-outbox.md) and [0020](adr/0020-entity-reactivity-through-a-change-log.md) – how entities hold state, how item edits are saved and how loaded entities follow row changes
 - [ADR 0016](adr/0016-schema-changes-write-version-files.md) – how schema versions, renames and deletes are stored
 - [PUBLISHING.md](PUBLISHING.md) – publish flow and schema setup requirements
+- [VERIFICATION.md](VERIFICATION.md) – receipts that let a reader check what a page shows

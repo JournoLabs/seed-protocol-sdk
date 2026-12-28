@@ -15,6 +15,7 @@ import {
   setFieldStorageModel,
   setListElementStorageModels,
 } from './fieldStorageModel.js'
+import { nowSeconds } from './cache/changes.js'
 import { getRemoteQueryDataSource } from './source/remote.js'
 import type { QueryDataSource } from './source/types.js'
 import {
@@ -47,6 +48,8 @@ type AssembleContext = {
   headPropertiesBySeedUid: Map<string, AttestationLike[]>
   /** The keys (snake and camel) each seed's relation properties were stored under; only these expand. */
   relationKeysBySeedUid: Map<string, Set<string>>
+  /** `SeedRecord.readAt` of each requested seed; empty when the source isn't EAS. */
+  readAtBySeedUid: Map<string, number>
 }
 
 function createAssembleContext(): AssembleContext {
@@ -62,7 +65,13 @@ function createAssembleContext(): AssembleContext {
     requestedSeedUids: new Set(),
     headPropertiesBySeedUid: new Map(),
     relationKeysBySeedUid: new Map(),
+    readAtBySeedUid: new Map(),
   }
+}
+
+/** `SeedRecord.readAt` for a seed read from EAS at `readAt`: no later than the `asOf` it was pinned to. */
+export function readAtOf(readAt: number, pin: VersionPin | undefined): number {
+  return pin?.asOf === undefined ? readAt : Math.min(pin.asOf, readAt)
 }
 
 /** Requested seeds still assembled (not dropped), in request order, with their items. */
@@ -495,6 +504,7 @@ function toSeedRecords(ctx: AssembleContext, schemaName?: string): AssembledReco
         : typeof item.Attester === 'string'
           ? item.Attester
           : undefined
+    const readAt = ctx.readAtBySeedUid.get(seedUid)
     return {
       seedUid,
       schemaName: schemaName ?? ctx.seedUidToModelType.get(seedUid) ?? 'unknown',
@@ -502,6 +512,7 @@ function toSeedRecords(ctx: AssembleContext, schemaName?: string): AssembledReco
       timeCreated,
       versionUid,
       data: item,
+      ...(readAt !== undefined && { readAt }),
     }
   })
 }
@@ -589,6 +600,11 @@ export type AssembleRequest = {
    * they aren't read again. Applies to `seeds` only, like `pins`.
    */
   properties?: readonly AttestationLike[]
+  /**
+   * The local time, in unix seconds, before the caller's first EAS request for these records
+   * (see `SeedRecord.readAt`). Default: now. Ignored unless the data source is remote.
+   */
+  readAt?: number
 }
 
 /**
@@ -599,12 +615,16 @@ export async function assembleSeedsWithDependencies(
   seeds: AttestationLike[],
   options?: AssembleOptions,
   dataSource: QueryDataSource = getRemoteQueryDataSource(),
-  /** Versions of `seeds` already fetched with `includeRevoked: true` (see getSeed). */
-  prefetched?: { versions?: AttestationLike[] },
+  /**
+   * Versions of `seeds` already fetched with `includeRevoked: true` (see getSeed), and when the
+   * caller started reading (see AssembleRequest.readAt).
+   */
+  prefetched?: { versions?: AttestationLike[]; readAt?: number },
 ): Promise<{ records: SeedRecord[]; dependencies: Map<string, SeedDependencies> }> {
   return assembleSeedRecords(seeds, options, dataSource, {
     schemaName,
     versions: prefetched?.versions,
+    readAt: prefetched?.readAt,
   })
 }
 
@@ -630,12 +650,19 @@ export async function assembleSeedRecords(
   const hydrateStorage = options?.hydrateStorage !== false
 
   const ctx = createAssembleContext()
-  for (const seed of seeds) if (seed) ctx.requestedSeedUids.add(seed.id)
+  const pins = request.pins && activePins(request.pins)
+  // Before any request below. A local database doesn't say when its rows left the indexer.
+  const readAt = dataSource.kind === 'remote' ? (request.readAt ?? nowSeconds()) : undefined
+  for (const seed of seeds) {
+    if (!seed) continue
+    ctx.requestedSeedUids.add(seed.id)
+    if (readAt !== undefined) ctx.readAtBySeedUid.set(seed.id, readAtOf(readAt, pins?.get(seed.id.toLowerCase())))
+  }
 
   await processSeeds(ctx, seeds, dataSource, {
     dropUnpublishedSeeds: true,
     versions: request.versions,
-    pins: request.pins && activePins(request.pins),
+    pins,
     properties: request.properties,
   })
 

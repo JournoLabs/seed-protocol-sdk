@@ -2,6 +2,13 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `@seedprotocol/eas/lite` reads and writes seed receipts: `SeedReceipt`, `parseReceipt`, `ReceiptError`, `SEED_RECEIPT_TYPE`, `seedReceiptJson` and `seedReceiptScript`. The writers lowercase uids and hashes and escape `<`, `>`, `&`, U+2028 and U+2029, so the JSON can go inside a script element. The format is `SPEC.md` in `@seedprotocol/verify`.
+- `@seedprotocol/eas/lite` exports `storageTransactionIdOf`, which reads the Arweave transaction id from a `storage_transaction_id` value of either schema.
+
 ## 0.8.6 (2026-12-27)
 
 #### Breaking

@@ -88,6 +88,7 @@ const { items: owned } = await queryBySchema('publication', {
   timeCreated: number
   versionUid: string
   data: Record<string, unknown>  // canonical property map + relations
+  readAt?: number  // when it was read from EAS; absent for local-source records
 }
 ```
 
@@ -132,6 +133,16 @@ const posts = await getSeeds(postUids, {
 ```
 
 `versionUid` names one of the seed's live versions by its attester; it returns null (or no map entry) when the seed has no such version. A `patch` publish adds property attestations to the seed's current version instead of making a new one, so a version uid alone shows later patches to that version. `asOf` (unix seconds) leaves out attestations made after it, so the read shows the version as it was then; with `asOf` alone, the seed's newest version created by then is read. Relations, storage and attester filtering work as for the latest version, and related seeds are assembled at their latest version. With `include: 'data+changelog'`, `data` is the pinned version and the changelog still covers every version. See [ADR 0011](../../docs/adr/0011-reading-a-seed-at-a-version.md).
+
+## Receipts (`seedReceipt`, `seedReceipts`)
+
+```ts
+const record = await getSeed('0x...')
+const result = await seedReceipt(record!)
+// { receipt, leftOut } or { receipt: null, reason }
+```
+
+A receipt names the attestations and stored bodies behind what a page shows, for a reader to check with `@seedprotocol/verify`. It is read from EAS at `options.asOf`, else the record's `readAt`. See [Verification receipts](../../docs/VERIFICATION.md).
 
 ## Publications (`getInclusions`, `getStaff`, `pendingFor`)
 
@@ -277,7 +288,7 @@ Behavior:
 - **Change checks** — every cache hit asks EAS, in one request, for attestations created or revoked since the entry was last checked that touch what it was built from: the seed, its head Version, and the seeds it relates to (and their head Versions). New Versions, property edits on the same Version (the default `patch` publish), and revocations are all seen. Only changed seeds are assembled again; a cached seed that was revoked drops out. The TTL is a backstop for anything a check can't see (e.g. relations of related seeds).
 - **Collection cache** — only for **remote** `queryBySchema` with `skip === 0`, per schema and options fingerprint. Each hit fetches the seed list (shows new and revoked seeds) and, in the same round, checks every cached seed for changes; then it assembles only new or changed ones.
 - **`maxAge`** — off by default. With `maxAge: 60` (or `CACHE_MAX_AGE=60`), a collection checked less than 60 seconds ago in this process is returned with no request, so new, changed and revoked seeds show up to 60 seconds late. The time is kept in memory per schema, options and `limit`.
-- **Item cache** — keyed by `seedUid` + options fingerprint (`relations` / `hydrateStorage` / `include` / changelog filters / `versionUid` / `asOf`). Default latest-only key is `e6-h1`; `relations` maps to `e6` (`'expand'`) and `e7` (`'uids'`). Filled by remote `getSeed` and `getSeeds` and write-through from collection/month queries; a `getSeed` or `getSeeds` hit is checked for changes first.
+- **Item cache** — keyed by `seedUid` + options fingerprint (`relations` / `hydrateStorage` / `include` / changelog filters / `versionUid` / `asOf`). Default latest-only key is `e8-h1`; `relations` maps to `e8` (`'expand'`) and `e9` (`'uids'`). Filled by remote `getSeed` and `getSeeds` and write-through from collection/month queries; a `getSeed` or `getSeeds` hit is checked for changes first.
 - **ETags** — from content, so they change with any edit (not only a new `versionUid`).
 - **Arweave bodies** — cached in memory by transaction id (their content never changes), whether or not the query cache is enabled. A body no read gateway returned isn't cached: the field keeps its transaction URL and the record lists it in `unreadStorage`. Every later cache hit, item or collection, fetches those bodies again, and the entry is updated once one is read. Within `maxAge`, a collection comes back without that retry.
 - **Read-only results** — records from a cached read are the cache's own objects, shared with every later caller, so `SeedRecord` is typed read-only (`data: SeedData`, `changelog: readonly ChangelogEntry[]`). Outside `NODE_ENV=production`, records are also deep-frozen as they enter the memory cache (stored, or loaded from disk), so a write throws a `TypeError` instead of silently changing what later callers see and leaving the ETag stale. Production skips the freeze. Copy before changing anything, nested values included (copy-on-write, as feed's `applyFeedDefaultsDeep` does). `queryBySchema`'s `items` array is the caller's own. Set `freezeRecords` on the cache config to override.

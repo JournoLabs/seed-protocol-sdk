@@ -184,10 +184,11 @@ async function resolveHydratedBody(
   return fetchTransactionBody(value)
 }
 
-/** Bodies resolved at once, across all items. */
-const HYDRATE_CONCURRENCY = 8
+/** Bodies read from gateways at once: by hydration across all items, and by receipts. */
+export const BODY_READ_CONCURRENCY = 8
 
-async function runWithConcurrency(
+/** Runs `tasks`, at most `limit` at a time, in order. */
+export async function runWithConcurrency(
   tasks: Array<() => Promise<void>>,
   limit: number,
 ): Promise<void> {
@@ -204,7 +205,7 @@ async function runWithConcurrency(
  * After relation URL resolution, Html/File fields may be gateway URLs (or local paths).
  * Replace those with the UTF-8 body when `hydrateStorage` is enabled, its Arweave links moved onto
  * this reader's gateways (ADR 0025).
- * Up to HYDRATE_CONCURRENCY bodies are resolved at a time, across all items.
+ * Up to BODY_READ_CONCURRENCY bodies are resolved at a time, across all items.
  *
  * Returns, for each item, the names of the fields (a List's name for one of its elements) that still
  * hold a transaction URL because no read gateway returned the body, sorted. Empty when every body
@@ -256,6 +257,6 @@ export async function hydrateArweaveRichTextInItems(
     }
   })
 
-  await runWithConcurrency(tasks, HYDRATE_CONCURRENCY)
+  await runWithConcurrency(tasks, BODY_READ_CONCURRENCY)
   return unread.map((names) => [...names].sort())
 }

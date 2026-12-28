@@ -3,6 +3,7 @@ import { initializeQueryPlatform } from './bootstrap.js'
 import {
   assembleSeedRecords,
   assembleSeedsWithDependencies,
+  readAtOf,
   rehydrateUnreadStorage,
   type SeedDependencies,
 } from './assembleSeeds.js'
@@ -79,11 +80,12 @@ async function fetchAndAssemble(
   filter: SeedListFilter,
   options: AssembleOptions | undefined,
   dataSource: QueryDataSource,
+  readAt: number,
 ): Promise<ListedAssembled> {
   // One Seed past the page says whether more follow; it isn't assembled.
   const read = await dataSource.listSeedsBySchemaName(schemaName, { limit: limit + 1, skip, ...filter })
   const seeds = read.slice(0, limit)
-  const assembled = await assembleSeedsWithDependencies(schemaName, seeds, options, dataSource)
+  const assembled = await assembleSeedsWithDependencies(schemaName, seeds, options, dataSource, { readAt })
   return { ...assembled, listed: seeds.length, hasMore: read.length > limit }
 }
 
@@ -187,7 +189,7 @@ async function refreshCollection(
   const toAssemble = listed.filter((seed) => !cachedBySeedUid.has(seed.id) || changed.has(seed.id))
   const fresh =
     toAssemble.length > 0
-      ? await assembleSeedsWithDependencies(schemaName, toAssemble, options, dataSource)
+      ? await assembleSeedsWithDependencies(schemaName, toAssemble, options, dataSource, { readAt: startedAt })
       : { records: [], dependencies: new Map<string, SeedDependencies>() } satisfies Assembled
   const freshBySeedUid = new Map(fresh.records.map((record) => [record.seedUid, record]))
 
@@ -309,7 +311,7 @@ export async function queryBySchema(
   const filtered = filter.uidPrefix !== undefined || filter.attesters !== undefined
 
   const runAssemble = (ds: QueryDataSource): Promise<ListedAssembled> =>
-    fetchAndAssemble(schemaName, limit, skip, filter, options, ds)
+    fetchAndAssemble(schemaName, limit, skip, filter, options, ds, startedAt)
 
   // Collection cache only for the remote, skip=0 working set (a filtered listing isn't one)
   if (
@@ -524,6 +526,8 @@ async function readSeeds(
   const resolved = resolveQuerySource(mode)
   const found = new Map<string, GetSeedResult>()
   const include = options?.include ?? 'data'
+  // One value for every record this call assembles; cached records keep their own.
+  const readAt = nowSeconds()
 
   /** Reads `uids` from `dataSource` into `found`; returns the ones whose seed it doesn't have. */
   const readFrom = async (
@@ -552,8 +556,13 @@ async function readSeeds(
     const changelogs = read?.changelogs
     // With a changelog, the data comes from the properties it read.
     const assembled = wantsData(include)
-      ? await assembleSeedRecords(toAssemble, options, dataSource, { versions, pins, properties: read?.properties })
-      : changelogOnlyRecords(toAssemble, changelogs!)
+      ? await assembleSeedRecords(toAssemble, options, dataSource, {
+          versions,
+          pins,
+          properties: read?.properties,
+          readAt,
+        })
+      : changelogOnlyRecords(toAssemble, changelogs!, dataSource.kind === 'remote' ? { readAt, pins } : undefined)
     for (const assembledRecord of assembled.records) {
       const key = assembledRecord.seedUid.toLowerCase()
       const changes = changelogs?.get(key)
@@ -600,6 +609,8 @@ async function readSeeds(
 function changelogOnlyRecords(
   seeds: readonly AttestationLike[],
   changelogs: ReadonlyMap<string, { latestVersionUid: string }>,
+  /** Set when the seeds were read from EAS. */
+  remote: { readAt: number; pins: ReadonlyMap<string, VersionPin> } | undefined,
 ): { records: SeedRecord[]; dependencies: Map<string, SeedDependencies> } {
   const records: SeedRecord[] = []
   const dependencies = new Map<string, SeedDependencies>()
@@ -613,6 +624,7 @@ function changelogOnlyRecords(
       timeCreated: seed.timeCreated,
       versionUid: latestVersionUid,
       data: {},
+      ...(remote && { readAt: readAtOf(remote.readAt, remote.pins.get(seed.id.toLowerCase())) }),
     } as SeedRecord)
     dependencies.set(seed.id, { refUIDs: [seed.id, latestVersionUid], ids: [seed.id] })
   }
@@ -667,6 +679,7 @@ export async function getSeedAttestations(
   const resolved =
     asOf === undefined ? resolveQuerySource(mode) : { dataSource: createAsOfQueryDataSource(asOf) }
   const found = new Map<string, SeedAttestations>()
+  const readAt = nowSeconds()
 
   /** Reads `uids` from `dataSource` into `found`; returns the ones whose seed it doesn't have. */
   const readFrom = async (dataSource: QueryDataSource, uids: string[]): Promise<string[]> => {
@@ -675,7 +688,7 @@ export async function getSeedAttestations(
       toAssemble,
       { relations: 'uids', hydrateStorage: false },
       dataSource,
-      { versions, pins },
+      { versions, pins, readAt },
     )
     for (const record of assembled.records) {
       const properties = (assembled.properties.get(record.seedUid) ?? [])
@@ -714,16 +727,16 @@ export async function queryBySchemaForMonth(
   const mode = normalizeSourceMode(options?.source)
   const resolved = resolveQuerySource(mode)
 
+  const startedAt = nowSeconds()
   const run = async (ds: QueryDataSource) => {
     const seeds = await ds.listSeedsBySchemaNameForMonth(
       schemaName,
       year,
       month,
     )
-    return assembleSeedsWithDependencies(schemaName, seeds, options, ds)
+    return assembleSeedsWithDependencies(schemaName, seeds, options, ds, { readAt: startedAt })
   }
 
-  const startedAt = nowSeconds()
   const { assembled, dataSource: used, useQueryCache } =
     await withAutoFallbackForCollection(mode, resolved.dataSource, run)
 

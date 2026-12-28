@@ -14,6 +14,15 @@ export type SeedRecord = {
   readonly versionUid: string
   readonly data: SeedData
   /**
+   * The time, in unix seconds, as of which the record was read from EAS: the `asOf` a receipt for
+   * it takes. It is the local clock just before the call's first EAS request, or `asOf` when the
+   * read was pinned to an earlier time. It covers the related seeds nested in `data`, which carry
+   * none of their own. A cached record keeps the value from the read
+   * that assembled it. Absent on a record read from the local database. A new value alone doesn't
+   * change the collection ETag.
+   */
+  readonly readAt?: number
+  /**
    * Fields of `data` (a List's name for one of its elements) that still hold an Arweave transaction
    * URL because no read gateway returned the body. A later read tries them again, cached or not.
    * Absent when every body was read or `hydrateStorage` is false.

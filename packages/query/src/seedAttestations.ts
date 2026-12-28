@@ -1,4 +1,4 @@
-import { attestedFieldValue } from '@seedprotocol/eas/lite'
+import { attestedFieldValue, recordFieldValue, type RecordField } from '@seedprotocol/eas/lite'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
 import type { AttestationLike, SeedRecord } from './types.js'
 
@@ -75,7 +75,7 @@ export function toSeedPropertyAttestation(property: AttestationLike): SeedProper
   if (!name || !type) return null
   const field = attestedFieldValue(name, type, raw)
   if (!field) return null
-  return {
+  const attestation: SeedPropertyAttestation = {
     attestationUid: property.id,
     schemaUid: property.schemaId,
     easName: name,
@@ -85,4 +85,20 @@ export function toSeedPropertyAttestation(property: AttestationLike): SeedProper
     attester: property.attester,
     timeCreated: property.timeCreated,
   }
+  recordFields.set(attestation, recordFieldValue(name, type, raw))
+  return attestation
+}
+
+/**
+ * The value a record holds for each attestation made by {@link toSeedPropertyAttestation}, read from
+ * the raw attested value as assembly reads it. `value` alone can't give it back: a `bool[]` is
+ * `['true', 'false']` there and `[true,false]` in a record.
+ */
+const recordFields = new WeakMap<SeedPropertyAttestation, RecordField | null>()
+
+/** The record field of `property`, as assembly makes it from the attested value. */
+export function recordFieldOf(property: SeedPropertyAttestation): RecordField | null {
+  return recordFields.has(property)
+    ? recordFields.get(property)!
+    : recordFieldValue(property.easName, property.easType, property.value)
 }

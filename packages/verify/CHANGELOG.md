@@ -2,6 +2,11 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- `ReceiptError`, `parseReceipt` and `SeedReceipt` are defined in `@seedprotocol/eas/lite` and exported here under the same names.
+- `SPEC.md` describes how a receipt is written: lowercase uids and hashes, field order, and the characters escaped so the JSON can go inside a script element.
+
 ## 0.8.6 (2026-12-27)
 
 - New package. It exports the option and result types for checking a Seed record: `SeedVerification`, `VerifyOptions`, `VerifySeedOptions`, `VerifyCheck`, `CurrencyCheck`, `VerifyItem`, `CheckStatus` and `ItemStatus`.

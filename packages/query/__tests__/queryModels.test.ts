@@ -107,7 +107,7 @@ describe('List relation keys from the schema models', () => {
     const plain = buildAssembleOptionsKey({ relations: 'uids' })
     setQueryModels(models)
     const withModels = buildAssembleOptionsKey({ relations: 'uids' })
-    expect(withModels).toMatch(/^e7-h1-m[0-9a-f]{8}$/)
+    expect(withModels).toMatch(/^e9-h1-m[0-9a-f]{8}$/)
     setQueryModels({ BlogPost: { properties: { coAuthors: { type: 'List', ref: 'Person' } } } })
     expect(buildAssembleOptionsKey({ relations: 'uids' })).not.toBe(withModels)
     setQueryModels(null)

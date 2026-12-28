@@ -190,10 +190,10 @@ describe('relations modes', () => {
   })
 
   it('gives each mode its own cache key', () => {
-    expect(buildAssembleOptionsKey()).toBe('e6-h1')
-    expect(buildAssembleOptionsKey({ relations: 'expand' })).toBe('e6-h1')
-    expect(buildAssembleOptionsKey({ relations: 'uids' })).toBe('e7-h1')
-    expect(buildAssembleOptionsKey({ relations: 'uids', hydrateStorage: false })).toBe('e7-h0')
+    expect(buildAssembleOptionsKey()).toBe('e8-h1')
+    expect(buildAssembleOptionsKey({ relations: 'expand' })).toBe('e8-h1')
+    expect(buildAssembleOptionsKey({ relations: 'uids' })).toBe('e9-h1')
+    expect(buildAssembleOptionsKey({ relations: 'uids', hydrateStorage: false })).toBe('e9-h0')
   })
 })
 

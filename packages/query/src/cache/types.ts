@@ -106,13 +106,14 @@ function includeCode(include?: ChangelogInclude): string {
   return 'i2' // changelog
 }
 
-const RELATIONS_CODES: Record<RelationsMode, string> = { expand: 'e6', uids: 'e7' }
+const RELATIONS_CODES: Record<RelationsMode, string> = { expand: 'e8', uids: 'e9' }
 
 /**
  * Build a stable key for assemble options that affect cached payloads.
- * Relations modes map to `e6` (expand) and `e7` (uids). The codes change whenever a record's shape
+ * Relations modes map to `e8` (expand) and `e9` (uids). The codes change whenever a record's shape
  * does, so no stored payload of an old shape is read: e1, e0 and e2 until relation keys became the
- * same in every mode, then e3 and e5 until only `bytes32` properties counted as relations.
+ * same in every mode, then e3 and e5 until only `bytes32` properties counted as relations, then e6
+ * and e7 until records carried `readAt`.
  */
 export function buildAssembleOptionsKey(options?: {
   relations?: RelationsMode
