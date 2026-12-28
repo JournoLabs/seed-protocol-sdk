@@ -184,6 +184,21 @@ describe('readAt on a remote read', () => {
     expect(record.data.author).toMatchObject({ seedUid: AUTHOR, name: 'Ada' })
     expect(record.data.author).not.toHaveProperty('readAt')
   })
+
+  it('is set on a changelog-only read, and is asOf when that is earlier', async () => {
+    const changelogOnly = { ...plain, include: 'changelog' as const }
+    const record = (await getSeed(POST, changelogOnly))!
+    expect(record.data).toEqual({})
+    expect(record.readAt).toBe(NOW)
+
+    at(NOW)
+    const pinned = (await getSeed(POST, { ...changelogOnly, asOf: 500 }))!
+    expect(pinned.data).toEqual({})
+    expect(pinned.readAt).toBe(500)
+
+    at(NOW)
+    expect((await getSeed(POST, { ...changelogOnly, asOf: NOW + 3600 }))!.readAt).toBe(NOW)
+  })
 })
 
 describe('readAt and the local source', () => {
@@ -196,6 +211,18 @@ describe('readAt and the local source', () => {
     expect(listed.items[0]).not.toHaveProperty('readAt')
     expect((await getSeedAttestations([POST], { source })).get(POST)!.record).not.toHaveProperty('readAt')
     expect((await getSeed(POST, { ...plain, source, asOf: 500 }))).not.toHaveProperty('readAt')
+  })
+
+  it('is absent from a changelog-only record the database answered', async () => {
+    const record = (await getSeed(POST, { ...plain, source: 'local', include: 'changelog' }))!
+    expect(record.data).toEqual({})
+    expect(record).not.toHaveProperty('readAt')
+  })
+
+  it('is set when queryBySchema with auto falls back to EAS', async () => {
+    registerLocalQuerySource({ ...localSource(), listSeedsBySchemaName: async () => [] })
+    const listed = await queryBySchema('post', { ...plain, source: 'auto' })
+    expect(listed.items.map((r) => r.readAt)).toEqual([NOW])
   })
 
   it('is set on the seeds auto reads remotely', async () => {

@@ -1210,6 +1210,15 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     }
   }
 
+  /** Set `modelName` on a model's loaded Items, after a rename moved their rows. */
+  static setModelNameForCachedItems(modelFileId: string, modelName: string): void {
+    const items = Item.cache.instances((item) => item.getService().getSnapshot().context.modelFileId === modelFileId)
+    for (const item of items) {
+      if (item.getService().getSnapshot().status !== 'active') continue
+      item.getService().send({ type: 'updateContext', modelName })
+    }
+  }
+
   /**
    * Set `publisher` on loaded Items for these seeds (after claimUnpublishedDrafts stamped
    * their rows). Items that aren't loaded read it from the DB when they load.

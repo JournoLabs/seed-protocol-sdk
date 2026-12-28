@@ -554,30 +554,6 @@ testDescribe('Schema Integration Tests', () => {
       expect(allSchemas).toBeDefined()
     })
 
-    it('should return all versions when includeAllVersions is true', async () => {
-      const schemaName = 'Test Schema All Versions'
-      const schema1 = createTestSchema(schemaName)
-      schema1.version = 1
-      const schema2 = createTestSchema(schemaName)
-      schema2.version = 2
-
-      await importJsonSchema({ contents: JSON.stringify(schema1) }, schema1.version)
-      await importJsonSchema({ contents: JSON.stringify(schema2) }, schema2.version)
-      
-      // When includeAllVersions is true, we still get one instance per schema name
-      // (since Schema instances are keyed by name, not version)
-      const allSchemas = await Schema.all({ includeAllVersions: true })
-      const testSchema = allSchemas.find(s => s.schemaName === schemaName)
-      
-      expect(testSchema).toBeDefined()
-      // The instance will load the latest version from the database
-      if (testSchema) {
-        await waitForSchemaIdle(testSchema)
-        const context = testSchema.getService().getSnapshot().context
-        expect(context.version).toBe(2) // Latest version
-      }
-    })
-
     it('should return all schemas in idle state when waitForReady is true', async () => {
       const schema1 = createTestSchema('Test Schema WaitForReady 1')
       const schema2 = createTestSchema('Test Schema WaitForReady 2')

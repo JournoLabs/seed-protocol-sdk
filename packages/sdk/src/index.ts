@@ -81,7 +81,7 @@ export type { ModelValues } from './types/model'
 
 export { Item } from './Item/Item'
 export { ItemProperty, ItemPropertySaveValidationError, ClearNotSupportedError } from './ItemProperty/ItemProperty'
-export { AmbiguousModelError } from './Model/errors'
+export { AmbiguousModelError, ModelRenameError } from './Model/errors'
 export {
   ItemCreateError,
   ItemCreateValidationError,

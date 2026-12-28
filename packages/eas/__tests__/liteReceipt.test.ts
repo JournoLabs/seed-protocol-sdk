@@ -64,12 +64,19 @@ describe('seedReceiptJson', () => {
     expect(() => seedReceiptJson({ ...receipt, properties: undefined } as never)).toThrow(ReceiptError)
   })
 
+  it.each([null, undefined, 'receipt', 1])('throws a ReceiptError, not a TypeError, for %s', (value) => {
+    expect(() => seedReceiptJson(value as never)).toThrow(ReceiptError)
+  })
+
   it('writes fields in the order of the spec and drops the others', () => {
     const reversed = (value: object) => Object.fromEntries(Object.entries(value).reverse())
+    const shuffled = (entries: object[]) => entries.map((entry) => ({ extra: 1, ...reversed(entry) }))
     const json = written({
       extra: 1,
       ...reversed(receipt),
-      storage: receipt.storage.map((entry) => ({ extra: 1, ...reversed(entry) })),
+      properties: shuffled(receipt.properties),
+      storage: shuffled(receipt.storage),
+      related: shuffled(receipt.related),
     })
 
     expect(Object.keys(json)).toEqual([
@@ -82,7 +89,10 @@ describe('seedReceiptJson', () => {
       'storage',
       'related',
     ])
+    // Each list has an entry in the vector, so none of these is checked against nothing.
+    expect(Object.keys(json.properties[0])).toEqual(['key', 'easName', 'uid'])
     expect(Object.keys(json.storage[0])).toEqual(['key', 'uid', 'storageSeedUid', 'txId', 'sha256'])
+    expect(Object.keys(json.related[0])).toEqual(['key', 'seedUid', 'versionUid', 'asOf'])
   })
 })
 

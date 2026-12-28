@@ -191,6 +191,8 @@ export type AttestationLike = {
   refUID: string
   schemaId: string
   timeCreated: number
+  /** EAS `time`, the attestation's own time field; the tie-break after `timeCreated` (SPEC.md). */
+  time?: number
   attester?: string
   schema?: { schemaNames?: Array<{ name: string }> }
   /** Whether the attestation is revoked (EAS `revoked`; the local source sets it from `revoked_at`). */

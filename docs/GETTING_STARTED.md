@@ -132,6 +132,29 @@ const Post = await Model.create('Post', 'Blog', {
 })
 ```
 
+### Get a schema you already have
+
+```typescript
+import { Schema } from '@seedprotocol/sdk'
+
+const blog = await Schema.find({ schemaName: 'Blog' }) // undefined when there is no such schema
+const byId = await Schema.find({ schemaFileId: blog!.id! })
+const all = await Schema.all({ waitForReady: true })
+```
+
+These return live `Schema` objects: `schema.models` holds its `Model` instances, and assigning to a property saves it. `Schema.all()` leaves out the SDK's internal schema unless you pass `includeInternal: true`, and without `waitForReady: true` some of the schemas may still be loading. `Schema.create('Blog')` also returns an existing schema, but makes a draft when there is none. In React, use `useSchema('Blog')` and `useSchemas()`.
+
+There is one `Schema` per schema, always at its current version. The SDK keeps each earlier version as a file. `listSchemas()` lists every stored version, the current one included:
+
+```typescript
+import { listSchemas } from '@seedprotocol/sdk'
+
+const versions = (await listSchemas()).filter((file) => file.schemaFileId === blog!.id)
+// [{ name: 'Blog', version: 1, filePath: '…', schemaFileId: '…' }, …]
+```
+
+Reading an earlier version as an object isn't supported yet ([#99](https://github.com/JournoLabs/seed-protocol-sdk/issues/99)).
+
 ### Matching names from other publishers (`nameMatch`)
 
 Models and properties are shared on EAS: any app's `Post` publishes under `bytes32 post`, and a
@@ -190,6 +213,16 @@ try {
 `reload()` reads the schema from the database. Model and property edits already saved there stay pending; a change to the schema itself whose save failed, such as a new name, is gone, so make it again.
 
 `error.conflict` has the `localVersion`, `dbVersion` and `dbUpdatedAt`. A `Model` has `reload()` too. On a `ModelProperty` it does nothing; reload its model or schema.
+
+### Renaming a model
+
+`model.modelName = 'Writer'` renames a model and moves its local drafts to the new name. A model with published items can't be renamed this way, because a published Seed's EAS schema is fixed: the model keeps its name and `lastSaveError` is a `ModelRenameError`, with the number of items in `publishedItems`. Items synced from other publishers count, and so do items being published.
+
+A schema file that gives a model's `id` a new name renames the model too. Drafts move, but with published items the SDK only logs a warning, so that `client.init` doesn't fail. Those items stay under the old name on EAS, and lists of the renamed model leave them out. To keep them listed, keep the old model and add the new name as a model with its own `id`.
+
+Renaming a model together with its published items is planned ([#98](https://github.com/JournoLabs/seed-protocol-sdk/issues/98)).
+
+### Validating a schema
 
 `validate()` on a `Schema`, `Model` or `ModelProperty` resolves to `{ isValid, errors }`. `saveNewVersion()` validates first and throws when the schema is invalid.
 

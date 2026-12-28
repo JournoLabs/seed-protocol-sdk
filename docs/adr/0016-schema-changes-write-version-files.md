@@ -38,7 +38,8 @@ a new one, so a schema file that will be renamed in should pin its ids.
 
 **Rows change in place.**
 - A model rename updates its `models` row. Foreign keys use ids, so properties and items keep
-  pointing at it.
+  pointing at it. Lists filter items by type, so the rename also moves the model's drafts to the
+  new one (see the amendment of 2026-12-28 for published items).
 - A property type change updates the property's row (`dataType`, and `refModelId`, which is
   cleared for types that aren't relations).
 - A property rename updates the property's row and moves its metadata rows to the new name (ADR
@@ -79,3 +80,15 @@ behaves; what changed:
   adding a property no longer changes every id in the file.
 - The refusal to delete a schema's only model is dropped: nothing implemented it and nothing relied
   on it. Creation writes a draft row, not a file, as the code did since draft mode was added.
+
+## Amendment (2026-12-28): a rename moves drafts, not published items
+
+Lists filter items by `seeds.type`, the model's EAS name, so a rename that wrote only the `models`
+row hid the model's items under both names. A rename now moves the drafts' types with it, pending
+creates included, in the same transaction (`db/write/renameModelItems.ts`).
+
+A published Seed can't follow, because its EAS schema is fixed. In code the rename is refused with
+`ModelRenameError`. A schema file applies during init, which must not fail, so there the rename goes
+through with a warning and the published items stay under the old name. Keeping them listed needs
+the model to remember its earlier names:
+[#98](https://github.com/JournoLabs/seed-protocol-sdk/issues/98).
