@@ -52,6 +52,7 @@ Public docs in `docs/` describe how things work for users and contributors.
 | [0040](0040-eoas-publish-through-a-seed-eip7702-delegate.md) | EOAs publish with multiPublish through a Seed EIP-7702 delegate | Accepted |
 | [0041](0041-attestation-data-is-encoded-by-seedprotocol-eas.md) | Attestation data is encoded by @seedprotocol/eas | Accepted |
 | [0042](0042-anyone-verifies-seed-content.md) | Anyone verifies Seed content with a standalone package | Accepted |
+| [0043](0043-a-renamed-model-keeps-its-earlier-names.md) | A renamed model keeps its earlier names, and its items follow it locally | Proposed |
 
 ## Writing one
 
