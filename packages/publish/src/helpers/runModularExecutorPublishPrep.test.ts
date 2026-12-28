@@ -12,16 +12,10 @@ mock.module('../config', () => ({
 }))
 
 mock.module('./thirdweb', () => ({
-  getClient: () => ({}),
-  syncPublishInAppAuthToken: () => {},
   getConnectedManagedAccountAddress: async () => MANAGED,
   isSmartWalletDeployed: async () => true,
-  getManagedAccountWallet: () => ({
-    autoConnect: async () => {},
-    getAccount: () => ({ address: MANAGED }),
-  }),
+  connectInApp: async (role: string) => (role === 'managed' ? { address: MANAGED } : null),
   getModularAccountWallet: () => ({}),
-  getConnectedModularAccount: async () => undefined,
   deploySmartWalletContract: async () => {},
   deployManagedAccountViaFactory: async () => {},
   pollSmartWalletDeployed: async () => true,

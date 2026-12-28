@@ -1,8 +1,8 @@
 import type { Item } from '@seedprotocol/sdk'
 import type { Account } from 'thirdweb/wallets'
 import {
+  getConnectedAccount,
   getConnectedManagedAccountAddress,
-  getConnectedModularAccount,
   resolveSmartWalletForPublish,
 } from './thirdweb'
 import { fromThirdwebAccount } from './adapters/thirdwebAccount'
@@ -22,6 +22,9 @@ export type EnsureSmartWalletResult =
 
 const MSG_NO_ACCOUNT_MODULAR =
   'A connected wallet is required for publishing with the modular executor. Connect your wallet and try again.'
+
+/** The cause, which the error's message includes, says what to change. */
+const MSG_CONFIG_MODULAR = 'The publish config cannot connect the in-app wallet.'
 
 const MSG_MANAGED_UNAVAILABLE = () =>
   `Could not connect the managed publishing account on ${getPublishChainName()}. Reconnect with the same sign-in method and try again.`
@@ -49,7 +52,15 @@ export async function ensureSmartWalletThenPublish(
   }
 
   if (config.useModularExecutor) {
-    const modularAccount = await getConnectedModularAccount()
+    let modularAccount: Account | null
+    try {
+      modularAccount = await getConnectedAccount()
+    } catch (cause) {
+      return {
+        outcome: 'managed_not_ready',
+        error: new ManagedAccountPublishError(MSG_CONFIG_MODULAR, 'MANAGED_ACCOUNT_UNAVAILABLE', undefined, cause),
+      }
+    }
     if (!modularAccount) {
       return {
         outcome: 'managed_not_ready',

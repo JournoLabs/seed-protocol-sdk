@@ -8,11 +8,10 @@ import {
   useIsAutoConnecting,
 } from "thirdweb/react"
 import {
+  connectInApp,
   deploySmartWalletContract,
   getClient,
   getConnectedManagedAccountAddress,
-  getManagedAccountWallet,
-  getModularAccountWallet,
   getSmartWalletAddressForAdmin,
   getWalletsForConnectButton,
   syncPublishInAppAuthToken,
@@ -56,11 +55,7 @@ async function ensureExecutorModulesForConnect(
       return
     }
     try {
-      syncPublishInAppAuthToken()
-      const mw = getManagedAccountWallet()
-      await mw.autoConnect({ client: getClient(), chain: getPublishThirdwebChain(config) })
-      const ma = mw.getAccount()
-      if (!ma) {
+      if (!(await connectInApp('managed', getPublishThirdwebChain(config)))) {
         return
       }
       await ensureExecutorModuleInstalled(managedAddress, () => getManagedAccountAdminWallet(managedAddress), config)
@@ -123,11 +118,9 @@ const ConnectButton: FC = () => {
     if (reloadAutoConnectRetried.current) return
     reloadAutoConnectRetried.current = true
 
-    void (config.useModularExecutor ? getModularAccountWallet() : getManagedAccountWallet())
-      .autoConnect({ client: getClient(), chain: thirdwebChain })
-      .catch(() => {
-        /* no session or iframe not ready; Connect UI can still sign in */
-      })
+    connectInApp(config.useModularExecutor ? 'admin' : 'managed', thirdwebChain).catch(() => {
+      /* no session or iframe not ready; Connect UI can still sign in */
+    })
   }, [connectionStatus, isAutoConnecting, config.useModularExecutor, thirdwebChain])
 
   const syncActiveWalletToSeed = useCallback(

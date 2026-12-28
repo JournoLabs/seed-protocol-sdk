@@ -200,11 +200,22 @@ export function syncPublishInAppAuthToken(): {
   }
 }
 
-async function connectManagedAccountWallet(chain: Chain = getPublishThirdwebChain()) {
+/**
+ * Restores the session of an in-app wallet and returns its account, or null when it has none:
+ * `'managed'` is {@link getManagedAccountWallet}, `'admin'` is {@link getModularAccountWallet}.
+ * Syncs the auth token first, since the wallets read only the prefixed key.
+ *
+ * @throws thirdweb's error when there is no session, and the wallet getters' errors for a local
+ * chain they can't work on. Callers wrap them in their own error type.
+ */
+export async function connectInApp(
+  role: 'managed' | 'admin',
+  chain: Chain = getPublishThirdwebChain(),
+): Promise<Account | null> {
   syncPublishInAppAuthToken()
-  const managedAccountWallet = getManagedAccountWallet()
-  await managedAccountWallet.autoConnect({ client: getClient(), chain })
-  return managedAccountWallet
+  const wallet = role === 'managed' ? getManagedAccountWallet() : getModularAccountWallet()
+  await wallet.autoConnect({ client: getClient(), chain })
+  return wallet.getAccount() ?? null
 }
 
 export { getClient } from './publishThirdwebClient'
@@ -355,8 +366,7 @@ export const appMetadata = {
 export async function getConnectedManagedAccountAddress(
   chain: Chain = getPublishThirdwebChain()
 ): Promise<string> {
-  const managedAccountWallet = await connectManagedAccountWallet(chain)
-  const managedAccount = managedAccountWallet.getAccount()
+  const managedAccount = await connectInApp('managed', chain)
   if (!managedAccount) {
     throw new Error('Failed to get managed account')
   }
@@ -364,15 +374,16 @@ export async function getConnectedManagedAccountAddress(
 }
 
 /**
- * Returns the connected account for transaction signing (e.g. revoke).
- * Uses the modular account wallet. Returns null if not connected.
+ * The user's in-app EOA ({@link getModularAccountWallet}), connected on the publish chain, or null
+ * when it can't be connected.
+ *
+ * @throws for EIP-7702 on a local chain, as {@link getModularAccountWallet} does: signing in again
+ * wouldn't help.
  */
 export async function getConnectedAccount(): Promise<Account | null> {
+  getModularAccountWallet() // outside the try, for its error
   try {
-    const wallet = getModularAccountWallet()
-    await wallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
-    const account = wallet.getAccount()
-    return account ?? null
+    return await connectInApp('admin')
   } catch {
     return null
   }

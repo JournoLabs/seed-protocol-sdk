@@ -2,12 +2,10 @@ import type { Account } from 'thirdweb/wallets'
 import { getGetAdditionalSyncAddresses } from '@seedprotocol/sdk'
 import { getPublishConfig } from '~/config'
 import {
-  getClient,
+  connectInApp,
   getSmartWalletAddressForAdmin,
   isSmartWalletDeployed,
-  getManagedAccountWallet,
   getConnectedManagedAccountAddress,
-  syncPublishInAppAuthToken,
 } from '~/helpers/thirdweb'
 import { getPublishThirdwebChain } from './thirdwebChain'
 
@@ -52,14 +50,7 @@ export async function resolveRevokeAccount(params: {
         : derivedManagedAccount
       const deployed = await isSmartWalletDeployed(managedAddress)
       if (deployed) {
-        // Same as ensureModularPublishBootstrap: the managed wallet reads the in-app session token.
-        syncPublishInAppAuthToken()
-        const managedAccountWallet = getManagedAccountWallet()
-        await managedAccountWallet.autoConnect({
-          client: getClient(),
-          chain: getPublishThirdwebChain(),
-        })
-        const managedAccount = managedAccountWallet.getAccount()
+        const managedAccount = await connectInApp('managed')
         if (managedAccount) {
           return managedAccount
         }
