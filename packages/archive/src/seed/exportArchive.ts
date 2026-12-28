@@ -50,6 +50,7 @@ import {
   resolveModelRecordByNameOrType,
   resolveStorageDisplay,
   resolveSyncedPropertyName,
+  withEasMatching,
   resolveUploadMimeType,
   SEED_PROPERTY_REF_PREFIX,
   storageSeedTransactionId,
@@ -442,9 +443,11 @@ async function chainSource(
   if (localItem && asOf === undefined) await assertChainHasLocalState(localItem, state)
 
   const definitions = await getPropertyDefinitions(model.id)
-  const levels = await nameMatchLevels()
-  const schema = Object.fromEntries(
-    [...definitions].map(([key, def]) => [key, { ...def, nameMatch: levels.property(model.name, key, model.schemaFileId ?? undefined) }]),
+  const schema = withEasMatching(
+    Object.fromEntries(definitions),
+    await nameMatchLevels(),
+    model.name,
+    model.schemaFileId ?? undefined,
   )
   const readAttested = (properties: Attestation[]) => {
     const values = new Map<string, { attestation: Attestation; value: string | null }>()

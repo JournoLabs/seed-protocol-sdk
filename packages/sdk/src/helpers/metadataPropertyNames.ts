@@ -43,6 +43,8 @@ export type PropertySchemaEntry = {
   dataType?: string
   ref?: string
   refModelName?: string
+  /** Names the ref model had before (ADR 0043). A List of relations has rows and attestations under them. */
+  refPreviousNames?: readonly string[] | null
 }
 
 /** Ref model name when propDef is a List of Relation, else undefined. */
@@ -66,6 +68,12 @@ export function listRelationEasPropertyName(
   if (!ref || !propertyName) return undefined
   if (propertyName.endsWith(`${ref}Ids`)) return propertyName
   return `${pluralize(propertyName, 1)}${ref}Ids`
+}
+
+/** A List of relations as it was named under each of its ref model's earlier names; else none. */
+export function listRelationDefsUnderEarlierRefs<D extends PropertySchemaEntry>(propDef: D | undefined): D[] {
+  if (!propDef || !listRelationRef(propDef)) return []
+  return (propDef.refPreviousNames ?? []).map((ref) => ({ ...propDef, ref, refModelName: ref, refPreviousNames: undefined }))
 }
 
 /** refSeedType values of rows whose value names a storage or related seed. */
@@ -154,10 +162,12 @@ export function metadataStorageName(key: string, def: MetadataPropertyDef | unde
 
 /**
  * Every name a row of this property may be stored under: its storage name, its key, and for an
- * Image, File, Html or Relation (single or List) `<key>Id`, which older writers and sync used.
+ * Image, File, Html or Relation (single or List) `<key>Id`, which older writers and sync used. A
+ * List of relations also has the names from before its ref model was renamed.
  */
 export function metadataStoredNameForms(key: string, def: MetadataPropertyDef | undefined): string[] {
   const forms = [metadataStorageName(key, def), key]
+  for (const earlier of listRelationDefsUnderEarlierRefs(def)) forms.push(metadataStorageName(key, earlier))
   if (!ID_SUFFIX_EXCLUDE.has(key) && needsMetadataIdSuffix(def?.dataType, def?.refValueType)) forms.push(`${key}Id`)
   return [...new Set(forms)]
 }

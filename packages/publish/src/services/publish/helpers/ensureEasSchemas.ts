@@ -182,6 +182,14 @@ function requireStorageTransaction(required: RequiredSchemas): void {
 }
 
 /**
+ * Whether `node`'s seed stays under a model schema other than its model's current name: published
+ * before the model was renamed (ADR 0043), or by an SDK that named it differently. A new Version is
+ * attested to that seed, so the current name's schema isn't needed.
+ */
+const keepsOwnModelSchema = (node: PublishGraphNode): boolean =>
+  node.kind === 'root' && !!node.seedSchemaUid && node.seedSchemaUid !== seedSchemaUid(`bytes32 ${easName(node.modelName)}`)
+
+/**
  * The schemas a publish of this graph attests under: each node's own model (a draft it refers to
  * is a node of its own, and a published one is attested by uid under the referring property's
  * schema), the properties it can attest, and the storage transaction of a node that uploads.
@@ -189,7 +197,7 @@ function requireStorageTransaction(required: RequiredSchemas): void {
 async function requiredForGraph(nodes: PublishGraphNode[]): Promise<RequiredSchemas> {
   const required: RequiredSchemas = new Map()
   for (const node of nodes) {
-    requireModel(required, node.modelName)
+    if (!keepsOwnModelSchema(node)) requireModel(required, node.modelName)
     if (nodeMayUpload(node)) requireStorageTransaction(required)
     for (const property of node.properties) {
       if (hasOwnSchema(property) && (await publishMayAttest(node, property))) requireProperty(required, property)
