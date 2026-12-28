@@ -178,7 +178,9 @@ often not in the export. For shapes over the protocol IRIs, pass a sidecar with 
 
 The sidecar's own `@context` can carry a type-scoped context with your local names, for tools
 that read the file as JSON-LD. It's generated from `terms`, so it goes stale when a model or
-property is renamed; `terms` doesn't, because it's keyed by id.
+property is renamed; `terms` doesn't, because it's keyed by id. Seeds attested before a model was
+renamed keep its class and terms when the schema file lists the old name in the model's
+`previousNames`.
 
 ```bash
 seed-rdf check              # stale and unreadable terms, unmapped properties; exits 1 on the first two

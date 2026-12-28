@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Features
+
+- `previousNames` on a lens model: Seeds and List relations attested under a model's earlier names get the model's class and terms. Of a List attested under two names on one Version, the newest is stated.
+
 ## 0.8.6 (2026-12-27)
 
 ### Commits

@@ -81,14 +81,10 @@ behaves; what changed:
 - The refusal to delete a schema's only model is dropped: nothing implemented it and nothing relied
   on it. Creation writes a draft row, not a file, as the code did since draft mode was added.
 
-## Amendment (2026-12-28): a rename moves drafts, not published items
+## Amendment (2026-12-28): a rename moves the model's items
 
 Lists filter items by `seeds.type`, the model's EAS name, so a rename that wrote only the `models`
-row hid the model's items under both names. A rename now moves the drafts' types with it, pending
-creates included, in the same transaction (`db/write/renameModelItems.ts`).
-
-A published Seed can't follow, because its EAS schema is fixed. In code the rename is refused with
-`ModelRenameError`. A schema file applies during init, which must not fail, so there the rename goes
-through with a warning and the published items stay under the old name. Keeping them listed needs
-the model to remember its earlier names:
-[#98](https://github.com/JournoLabs/seed-protocol-sdk/issues/98).
+row hid the model's items under both names. A rename now moves every item's type with it, pending
+creates included, in the same transaction (`db/write/renameModelItems.ts`), and the model keeps its
+earlier names for the Seeds published under them.
+[ADR 0043](0043-a-renamed-model-keeps-its-earlier-names.md) has the decision.

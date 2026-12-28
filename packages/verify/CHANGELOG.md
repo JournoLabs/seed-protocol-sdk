@@ -6,6 +6,7 @@ All notable changes to this package are documented in this file.
 
 - `ReceiptError`, `parseReceipt` and `SeedReceipt` are defined in `@seedprotocol/eas/lite` and exported here under the same names.
 - `SPEC.md` describes how a receipt is written: lowercase uids and hashes, field order, and the characters escaped so the JSON can go inside a script element.
+- `models` may give a model `previousNames`. A List attested under an earlier and a current name of its related model is checked against the newest, as query reads it; it was `ambiguous list key`.
 
 ## 0.8.6 (2026-12-27)
 

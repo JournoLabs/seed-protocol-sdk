@@ -1,6 +1,6 @@
 # 0043. A renamed model keeps its earlier names, and its items follow it locally
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-28
 - **Scope:** `@seedprotocol/sdk` (`db/write/definitions.ts`, `db/write/renameModelItems.ts`, `db/read/resolveModelRecord.ts`, `db/canonicalizeModelTypes.ts`, `events/item/syncDbWithEas.ts`, publish payload, schema files), `@seedprotocol/publish` (`ensureEasSchemas`), `@seedprotocol/eas`, `@seedprotocol/query`, `@seedprotocol/rdf`
 

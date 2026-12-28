@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `exportArchive` matches List relations attested under an earlier name of their related model.
+
 ## 0.8.6 (2026-12-27)
 
 No user-facing changes; released at the same version as the other packages.
