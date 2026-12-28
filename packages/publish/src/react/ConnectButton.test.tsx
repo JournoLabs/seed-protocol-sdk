@@ -69,7 +69,7 @@ mock.module('../helpers/publishWalletRegistry', () => ({
   },
   waitUntilSeedInitialized: async () => {},
 }))
-mock.module('../services/publishManager', () => ({ PublishManager: { stopAll: () => {} } }))
+mock.module('../services/publishManager', () => ({ PublishManager: { stopAll: () => {} }, spawnPublish: async () => ({ stopped: false }) }))
 
 const { createRoot } = await import('react-dom/client')
 const { default: ConnectButton } = await import('./ConnectButton')
