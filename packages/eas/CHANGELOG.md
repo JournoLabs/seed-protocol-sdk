@@ -37,6 +37,10 @@ All notable changes to this package are documented in this file.
 
 ### Commits
 
+#### Breaking
+
+- sdk: sync reads seeds without the schema-name join (d0609cb7)
+
 #### Features
 
 - verify: read and recompute EAS attestations (fec2eaf8)
@@ -51,7 +55,6 @@ All notable changes to this package are documented in this file.
 
 #### Other
 
-- sdk: sync reads seeds without the schema-name join (d0609cb7)
 - query: record values come from eas/lite (d85acd2b)
 - query: read field rules from @seedprotocol/eas/lite (0957e5b3)
 

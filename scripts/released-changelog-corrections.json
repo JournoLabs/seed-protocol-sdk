@@ -76,5 +76,23 @@
     "version": "0.8.4",
     "reason": "batch 19: Breaking group added",
     "sha256": "1d41bdebaf31c99eb54e15148f84f80d9fec9220c44216b4c8f13b2420ef10ec"
+  },
+  {
+    "package": "eas",
+    "version": "0.8.6",
+    "reason": "The GET_SEEDS removal commit moved to the Breaking group",
+    "sha256": "c0ccf3a5153ff26ee34502354da06640ff8e3c2cfa096e40b4d84253fc4806bc"
+  },
+  {
+    "package": "sdk",
+    "version": "0.8.6",
+    "reason": "The dbUrl refusal commit moved to the Breaking group",
+    "sha256": "6fb28dd1353a578ebaecdde9ad47179fde7fe1b2a4d8d5f99fd03aaa08224f2b"
+  },
+  {
+    "package": "publish",
+    "version": "0.8.6",
+    "reason": "The sponsorPaymaster refusal commit moved to the Breaking group",
+    "sha256": "69df8dc0dffd13a183004b813efce0d93d05e776e192079188ab79bc0b1ae91f"
   }
 ]

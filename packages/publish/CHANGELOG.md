@@ -42,6 +42,7 @@ All notable changes to this project will be documented in this file.
 
 #### Breaking
 
+- refuse sponsorPaymaster outside the EIP-7702 sender (1bd98cf3)
 - drop the config fields publish never read (fd1b3ee5)
 
 #### Features
@@ -64,7 +65,6 @@ All notable changes to this project will be documented in this file.
 - an unreachable RPC is reported by host only (adcf3526)
 - stops sent before restore ends are honoured (6016cf08)
 - client.stop() finishes pending publish row writes (0fd36af5)
-- refuse sponsorPaymaster outside the EIP-7702 sender (1bd98cf3)
 
 #### Other
 
