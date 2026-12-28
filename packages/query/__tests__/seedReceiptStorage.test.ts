@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attestation } from '@seedprotocol/eas'
+import { getArweaveReadBaseUrls } from '@seedprotocol/arweave'
 import { decodeEasData, parseReceipt } from '@seedprotocol/eas/lite'
 import { seedVerificationState, verifyReceipt } from '@seedprotocol/verify'
 
@@ -35,6 +36,7 @@ vi.mock('@seedprotocol/eas', async (importOriginal) => {
 })
 
 import { getSeed, seedReceipt, seedReceipts, type SeedRecord } from '../src/index'
+import { storedBodySha256s } from '../src/receiptStorage'
 
 /** 2026-12-01T00:00:00Z, in unix seconds. */
 const NOW = 1_796_083_200
@@ -189,6 +191,71 @@ describe('storage entries', () => {
     const { result: checked, state } = await verify(result.receipt!)
     expect(checked.storage.status).toBe('passed')
     expect(state).toBe('verified')
+  })
+
+  it('leaves out an Html seed showing another storage_transaction_id, with no entry for its body', async () => {
+    const item = upload(utf8('<p>Own body</p>'))
+    const html = storageSeed('html', item.txId, T)
+    serve(html.rows, [item])
+
+    const record = await read(html.seed.id)
+    const data = Object.fromEntries(
+      Object.entries(record.data).map(([key, value]) => [key, value === item.txId ? 'z'.repeat(43) : value]),
+    )
+    expect(data).not.toEqual(record.data)
+    const result = await seedReceipt({ ...record, data }, { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([])
+    expect(result.receipt!.properties).toEqual([])
+    expect(leftOutOf(result)).toEqual([
+      { key: 'storage_transaction_id', reason: 'differs from the attestation at asOf' },
+    ])
+  })
+
+  it.each([
+    ['answers 500', async () => new Response('not the body', { status: 500 })],
+    ['answers 206', async () => new Response('part of', { status: 206 })],
+    [
+      'cannot be reached',
+      async (): Promise<Response> => {
+        throw new TypeError('fetch failed')
+      },
+    ],
+  ])('hashes the body from the second read gateway when the first %s', async (label, firstAnswer) => {
+    const body = utf8(`<p>Second gateway, first ${label}</p>`)
+    const item = dataItem(body, { tags: [{ name: 'Content-Type', value: 'text/html' }] })
+    const html = storageSeed('html', item.txId, T)
+    const post = article(html.seed, T + 10)
+    serve([...html.rows, ...post.rows], [item])
+    const [first, second] = getArweaveReadBaseUrls().map((base) => base.replace(/\/$/, ''))
+    const served = network.fetch
+    const bodyReads: string[] = []
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input)
+      if (!url.endsWith(`/raw/${item.txId}`)) return served(input, init)
+      bodyReads.push(url)
+      return url.startsWith(`${first}/`) ? firstAnswer() : served(input, init)
+    })
+
+    const result = await seedReceipt(await read(post.seed.id), { asOf: NOW })
+    expect(result.receipt!.storage).toEqual([expect.objectContaining({ txId: item.txId, sha256: hex(body) })])
+    expect(bodyReads).toEqual([`${first}/raw/${item.txId}`, `${second}/raw/${item.txId}`])
+  })
+
+  it('keeps 10,000 tag hashes, dropping the oldest first', async () => {
+    const ids = Array.from({ length: 10_001 }, (_, i) => `cached${i}`.padEnd(43, '_'))
+    const sha = 'a'.repeat(64)
+    // Only the tags query reads these, so they need no signature or body.
+    serve([], ids.map((txId) => ({ txId, header: { tags: [{ name: 'Content-SHA-256', value: sha }] } }) as unknown as Item))
+    expect((await storedBodySha256s(ids)).size).toBe(ids.length)
+
+    network.tagRequests.length = 0
+    for (const txId of [ids[1]!, ids.at(-1)!]) {
+      expect(await storedBodySha256s([txId])).toEqual(new Map([[txId, sha]]))
+    }
+    expect(network.tagRequests).toEqual([])
+
+    expect(await storedBodySha256s([ids[0]!])).toEqual(new Map([[ids[0]!, sha]]))
+    expect(network.tagRequests).toEqual([[ids[0]]])
   })
 
   it('keys images shown in reverse by their attested position', async () => {
@@ -419,6 +486,38 @@ describe('storage entries', () => {
     expect(most).toBe(8)
   })
 
+  it('reads at most 8 untagged bodies at a time across records read at different times', async () => {
+    const items = Array.from({ length: 12 }, (_, i) =>
+      dataItem(utf8(`<p>Untagged ${i}</p>`), { tags: [{ name: 'Content-Type', value: 'text/html' }] }),
+    )
+    const stored = items.map((item, i) => storageSeed('html', item.txId, T + i * 3))
+    const posts = stored.map((html, i) => article(html.seed, T + 100 + i * 3))
+    serve([...stored.flatMap((h) => h.rows), ...posts.flatMap((p) => p.rows)], items)
+    const served = network.fetch
+    let open = 0
+    let most = 0
+    vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
+      if (!new URL(String(input)).pathname.startsWith('/raw/')) return served(input, init)
+      open++
+      most = Math.max(most, open)
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return await served(input, init)
+      } finally {
+        open--
+      }
+    })
+
+    // Each record read at its own second: twelve asOf groups, one hashing pass.
+    const records = await Promise.all(posts.map(async (p, i) => ({ ...(await read(p.seed.id)), readAt: NOW - i })))
+    const results = await seedReceipts(records)
+    expect(results.map((r) => r.receipt!.asOf)).toEqual(records.map((r) => r.readAt))
+    expect(results.every((r) => r.receipt!.storage.length === 1)).toBe(true)
+    expect(most).toBe(8)
+    expect(network.tagRequests).toHaveLength(1)
+    expect(new Set(network.tagRequests[0])).toEqual(new Set(items.map((item) => item.txId)))
+  })
+
   it('leaves out hydrated text of a record with no readAt, which may not be the attested body', async () => {
     const item = upload(utf8('<p>Read locally</p>'))
     const html = storageSeed('html', item.txId, T)
@@ -466,6 +565,7 @@ describe('what a shown string names', () => {
     ['a relative /raw path to another transaction', `/raw/${otherId}`],
     ['another transaction on a host that is no gateway', `https://cdn.example.com/${otherId}`],
     ['a URL that is no Arweave link', 'https://example.com/other.png'],
+    ['a URL with an unencoded space', 'https://example.com/an image.png'],
   ])('leaves out an Html field showing %s', async (_, shown) => {
     const item = upload(utf8(`<p>Attested ${shown}</p>`))
     const html = storageSeed('html', item.txId, T)

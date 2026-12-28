@@ -1,6 +1,6 @@
 /**
- * SHA-256 of stored bodies, for the `storage` entries of receipts: the `Content-SHA-256` tag when
- * the upload carries one, else the bytes a read gateway serves.
+ * The `storage` entries of receipts: which seeds hold a stored body, and the SHA-256 of each body,
+ * from the `Content-SHA-256` tag when the upload carries one, else the bytes a read gateway serves.
  */
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
@@ -11,7 +11,9 @@ import {
   getTransactionTagsByIds,
   parseArweaveTransactionLink,
 } from '@seedprotocol/arweave'
+import { storageTransactionIdOf, type SeedReceipt } from '@seedprotocol/eas/lite'
 import { BODY_READ_CONCURRENCY, runWithConcurrency } from './hydrateArweaveRichText.js'
+import { byHoldOrder, type SeedAttestations, type SeedPropertyAttestation } from './seedAttestations.js'
 
 const TX_ID = /^[A-Za-z0-9_-]{43}$/
 const RELATIVE_RAW = /^\/(?:raw\/)?([A-Za-z0-9_-]{43})(?:[/?#]|$)/
@@ -35,9 +37,10 @@ export function shownContent(value: string): ShownContent {
   if (relative) return { kind: 'link', txId: relative[1]! }
   const linked = parseArweaveTransactionLink(text)?.transactionId
   if (linked) return { kind: 'link', txId: linked }
-  // A string with no whitespace that has a scheme or starts with a slash is an address; prose such
-  // as "Note: …" is a body.
+  // A string with no whitespace that has a scheme or starts with a slash is an address, and so is
+  // one line starting `scheme://` (a URL with an unencoded space); prose such as "Note: …" is a body.
   if (!/\s/.test(text) && (/^[a-z][a-z0-9+.-]*:/i.test(text) || text.startsWith('/'))) return { kind: 'address' }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text) && !/[\r\n]/.test(text)) return { kind: 'address' }
   return { kind: 'body' }
 }
 
@@ -131,3 +134,64 @@ export async function storedBodySha256s(txIds: readonly string[]): Promise<Map<s
   )
   return out
 }
+
+// Storage seeds (SPEC.md "Stored content"): which seeds hold a body, and the storage entry naming it.
+
+export const STORAGE_TX_ID = 'storage_transaction_id'
+const STORAGE_SCHEMAS = new Set(['html', 'image', 'file'])
+export const NO_TX_ID = 'no recoverable transaction id'
+const otherAttesterReason = (attester: string | undefined) =>
+  `the storage seed is attested by ${attester ?? 'an unknown attester'}, not by the Seed's attester`
+const sameAddress = (a: string | undefined, b: string | undefined) =>
+  (a ?? '').toLowerCase() === (b ?? '').toLowerCase()
+
+/** A storage entry whose body hash is still to be read. */
+export type PendingStorage = Omit<SeedReceipt['storage'][number], 'sha256'> & {
+  /** The key the record shows it under, for `leftOut` when no gateway serves the body. */
+  shownKey: string
+}
+
+/** A storage seed (SPEC.md "Stored content"): an Html, Image or File, or one with a current id. */
+export function isStorageSeed(seed: SeedAttestations): boolean {
+  return STORAGE_SCHEMAS.has(seed.record.schemaName) || seed.properties.some((p) => p.easName === STORAGE_TX_ID)
+}
+
+/**
+ * A storage seed's `storage_transaction_id` and the id it holds. When both schemas are current, the
+ * one with a readable id; among several, the first in {@link byHoldOrder} (SPEC.md "Stored content").
+ */
+export function storageIdOf(seed: SeedAttestations): { property: SeedPropertyAttestation; txId: string } | undefined {
+  const readable = seed.properties
+    .filter((p) => p.easName === STORAGE_TX_ID && typeof p.value === 'string')
+    .map((property) => ({ property, txId: storageTransactionIdOf(property.easType, property.value as string) }))
+    .filter((found): found is { property: SeedPropertyAttestation; txId: string } => found.txId !== undefined)
+    .sort((a, b) => byHoldOrder(a.property, b.property))
+  return readable[0]
+}
+
+/**
+ * The storage entry for `seed`'s body under `key`, or why there is none. A storage seed made by
+ * another attester than the receipt's Seed (`seedAttester`) holds no body for it (SPEC.md "Checks").
+ */
+export function storageEntryOf(
+  seed: SeedAttestations,
+  key: string,
+  shownKey: string,
+  seedAttester: string | undefined,
+): { pending: PendingStorage } | { reason: string } {
+  if (!sameAddress(seed.record.attester, seedAttester)) return { reason: otherAttesterReason(seed.record.attester) }
+  const found = storageIdOf(seed)
+  if (!found) return { reason: NO_TX_ID }
+  return {
+    pending: {
+      key,
+      uid: found.property.attestationUid.toLowerCase(),
+      storageSeedUid: seed.record.seedUid.toLowerCase(),
+      txId: found.txId,
+      shownKey,
+    },
+  }
+}
+
+/** Html is the only stored content query hydrates into text. */
+export const holdsTextBody = (seed: SeedAttestations) => seed.record.schemaName === 'html'

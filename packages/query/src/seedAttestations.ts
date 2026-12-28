@@ -20,6 +20,20 @@ export type SeedPropertyAttestation = {
   readonly isRelation: boolean
   readonly attester?: string
   readonly timeCreated: number
+  /** EAS `time`, when the source gives it. */
+  readonly time?: number
+}
+
+/**
+ * Which of several property attestations a key holds (SPEC.md "The attestation a key holds"): the
+ * least `timeCreated`, then `time`, then uid.
+ */
+export function byHoldOrder(a: SeedPropertyAttestation, b: SeedPropertyAttestation): number {
+  return (
+    a.timeCreated - b.timeCreated ||
+    (a.time ?? 0) - (b.time ?? 0) ||
+    a.attestationUid.localeCompare(b.attestationUid)
+  )
 }
 
 /** One of a seed's Versions. */
@@ -84,6 +98,7 @@ export function toSeedPropertyAttestation(property: AttestationLike): SeedProper
     isRelation: field.isRelation,
     attester: property.attester,
     timeCreated: property.timeCreated,
+    ...(typeof property.time === 'number' && { time: property.time }),
   }
   recordFields.set(attestation, recordFieldValue(name, type, raw))
   return attestation

@@ -8,14 +8,23 @@ import { getEasReadChainId } from '@seedprotocol/eas'
 import {
   changelogValuesEqual,
   recordKeysOf,
-  storageTransactionIdOf,
   type SeedReceipt,
 } from '@seedprotocol/eas/lite'
 import { getSeedAttestations } from './api.js'
 import { tryCoerceJsonStringArray } from './listRelationKey.js'
 import { modelListRelationKey } from './queryModels.js'
-import { shownContent, storedBodySha256s } from './receiptStorage.js'
-import { recordFieldOf, type SeedAttestations, type SeedPropertyAttestation } from './seedAttestations.js'
+import {
+  holdsTextBody,
+  isStorageSeed,
+  NO_TX_ID,
+  STORAGE_TX_ID,
+  shownContent,
+  storageEntryOf,
+  storageIdOf,
+  storedBodySha256s,
+  type PendingStorage,
+} from './receiptStorage.js'
+import { byHoldOrder, recordFieldOf, type SeedAttestations, type SeedPropertyAttestation } from './seedAttestations.js'
 import type { SeedRecord } from './types.js'
 
 export type SeedReceiptRecord = Pick<SeedRecord, 'seedUid' | 'versionUid' | 'data' | 'readAt'>
@@ -39,21 +48,15 @@ export type SeedReceiptResult =
 
 const DIFFERS = 'differs from the attestation at asOf'
 const OTHER_CONTENT = 'shows other content than the attestation at asOf'
-const NO_TX_ID = 'no recoverable transaction id'
 /** A body in a list of Html: nothing says which of the attested bodies it is. */
 const UNPLACED_BODY = 'shows a body without naming which attested entry it is'
-const STORAGE_TX_ID = 'storage_transaction_id'
-const STORAGE_SCHEMAS = new Set(['html', 'image', 'file'])
 
 const UID = /^0x[0-9a-f]{64}$/i
 const isUid = (value: unknown): value is string => typeof value === 'string' && UID.test(value)
 const lower = (uid: string) => uid.toLowerCase()
-const sameAddress = (a: string | undefined, b: string | undefined) => lower(a ?? '') === lower(b ?? '')
 
 const noSeedReason = (uid: string, asOf: number) => `the EAS indexer has no Seed ${uid} at ${asOf}`
 const noGatewayReason = (txId: string) => `no gateway served ${txId}`
-const otherAttesterReason = (attester: string | undefined) =>
-  `the storage seed is attested by ${attester ?? 'an unknown attester'}, not by the Seed's attester`
 const indexerReason = (error: unknown) =>
   `couldn't read the EAS indexer: ${error instanceof Error ? error.message : String(error)}`
 
@@ -90,14 +93,12 @@ type HeldField = {
 
 /**
  * The attestation each key of the attested record is held under: among the properties holding it,
- * the least `timeCreated`, then uid (SPEC.md "The attestation a key holds"). Read 1 leaves out
- * attestations revoked by `asOf` and removed values.
+ * the first in {@link byHoldOrder}. Read 1 leaves out attestations revoked by `asOf` and removed
+ * values.
  */
 function heldFields(attested: SeedAttestations): Map<string, HeldField> {
   const held = new Map<string, HeldField>()
-  const ordered = [...attested.properties].sort(
-    (a, b) => a.timeCreated - b.timeCreated || a.attestationUid.localeCompare(b.attestationUid),
-  )
+  const ordered = [...attested.properties].sort(byHoldOrder)
   for (const property of ordered) {
     const field = recordFieldOf(property)
     if (!field) continue
@@ -133,12 +134,6 @@ type RelationEntry = {
   unmatched?: true
 }
 
-/** A storage entry whose body hash is still to be read. */
-type PendingStorage = Omit<SeedReceipt['storage'][number], 'sha256'> & {
-  /** The key the record shows it under, for `leftOut` when no gateway serves the body. */
-  shownKey: string
-}
-
 /** One record's claims before related seeds are read. */
 type Draft = {
   record: SeedReceiptRecord
@@ -155,55 +150,6 @@ type Draft = {
     | { kind: 'leftOut'; leftOut: LeftOutField }
   >
 }
-
-/** A storage seed (SPEC.md "Stored content"): an Html, Image or File, or one with a current id. */
-function isStorageSeed(seed: SeedAttestations): boolean {
-  return STORAGE_SCHEMAS.has(seed.record.schemaName) || seed.properties.some((p) => p.easName === STORAGE_TX_ID)
-}
-
-/**
- * A storage seed's `storage_transaction_id` and the id it holds. When both schemas are current, the
- * one with a readable id; among several, the least `timeCreated`, then uid (SPEC.md "Stored content").
- */
-function storageIdOf(seed: SeedAttestations): { property: SeedPropertyAttestation; txId: string } | undefined {
-  const readable = seed.properties
-    .filter((p) => p.easName === STORAGE_TX_ID && typeof p.value === 'string')
-    .map((property) => ({ property, txId: storageTransactionIdOf(property.easType, property.value as string) }))
-    .filter((found): found is { property: SeedPropertyAttestation; txId: string } => found.txId !== undefined)
-    .sort(
-      (a, b) =>
-        a.property.timeCreated - b.property.timeCreated ||
-        a.property.attestationUid.localeCompare(b.property.attestationUid),
-    )
-  return readable[0]
-}
-
-/**
- * The storage entry for `seed`'s body under `key`, or why there is none. A storage seed made by
- * another attester than the receipt's Seed (`seedAttester`) holds no body for it (SPEC.md "Checks").
- */
-function storageEntryOf(
-  seed: SeedAttestations,
-  key: string,
-  shownKey: string,
-  seedAttester: string | undefined,
-): { pending: PendingStorage } | { reason: string } {
-  if (!sameAddress(seed.record.attester, seedAttester)) return { reason: otherAttesterReason(seed.record.attester) }
-  const found = storageIdOf(seed)
-  if (!found) return { reason: NO_TX_ID }
-  return {
-    pending: {
-      key,
-      uid: lower(found.property.attestationUid),
-      storageSeedUid: lower(seed.record.seedUid),
-      txId: found.txId,
-      shownKey,
-    },
-  }
-}
-
-/** Html is the only stored content query hydrates into text. */
-const holdsTextBody = (seed: SeedAttestations) => seed.record.schemaName === 'html'
 
 /** Matches a shown relation value to the attested targets, entry by entry. */
 function relationEntries(key: string, shown: unknown, field: HeldField): RelationEntry[] | null {
@@ -488,42 +434,40 @@ function asOfOf(record: SeedReceiptRecord, options: SeedReceiptOptions): number 
   return Math.floor(asOf)
 }
 
-/** Receipts for records read at one `asOf`: one read of their seeds, one of their relation targets. */
-async function receiptsAt(
-  records: readonly SeedReceiptRecord[],
-  asOf: number,
-  chainId: number,
-): Promise<SeedReceiptResult[]> {
-  const results: Array<SeedReceiptResult | Draft> = records.map((record) => {
-    for (const uid of [record.seedUid, record.versionUid]) {
-      if (!isUid(uid)) return { receipt: null, reason: `${String(uid)} isn't an EAS uid` }
-    }
-    return { record, seedUid: lower(record.seedUid), versionUid: lower(record.versionUid), asOf, keys: [] }
-  })
-  const pending = () => results.filter((r): r is Draft => 'keys' in r)
+/** A record ready for its body hashes, or why it gets no receipt. */
+type Described = { draft: Draft; parts: Part[] } | { receipt: null; reason: string }
+
+/** Records read at one `asOf`: one read of their seeds, one of their relation targets. */
+async function describeAt(records: readonly SeedReceiptRecord[], asOf: number): Promise<Described[]> {
+  const failed = new Map<number, string>()
+  for (const [i, record] of records.entries()) {
+    const uids = [record.seedUid, record.versionUid]
+    const bad = uids.findIndex((uid) => !isUid(uid))
+    if (bad >= 0) failed.set(i, `${String(uids[bad])} isn't an EAS uid`)
+  }
+  const toRead = [...records.keys()].filter((i) => !failed.has(i))
 
   let seeds: Map<string, SeedAttestations>
   try {
-    seeds = await getSeedAttestations([...new Set(pending().map((d) => d.seedUid))], { asOf })
+    seeds = await getSeedAttestations([...new Set(toRead.map((i) => lower(records[i]!.seedUid)))], { asOf })
   } catch (error) {
     const reason = indexerReason(error)
-    return results.map((r) => ('keys' in r ? { receipt: null, reason } : r))
+    return records.map((_, i) => ({ receipt: null, reason: failed.get(i) ?? reason }))
   }
 
-  for (const [i, result] of results.entries()) {
-    if (!('keys' in result)) continue
-    const attested = seeds.get(result.seedUid)
-    if (!attested) {
-      results[i] = { receipt: null, reason: noSeedReason(result.seedUid, asOf) }
-    } else if (lower(attested.record.versionUid) !== result.versionUid) {
-      results[i] = { receipt: null, reason: `Version ${result.versionUid} was not the Seed's Version at ${asOf}` }
-    } else {
-      results[i] = draftOf(result.record, asOf, attested)
-    }
+  const drafts = new Map<number, Draft>()
+  for (const i of toRead) {
+    const record = records[i]!
+    const seedUid = lower(record.seedUid)
+    const versionUid = lower(record.versionUid)
+    const attested = seeds.get(seedUid)
+    if (!attested) failed.set(i, noSeedReason(seedUid, asOf))
+    else if (lower(attested.record.versionUid) !== versionUid) {
+      failed.set(i, `Version ${versionUid} was not the Seed's Version at ${asOf}`)
+    } else drafts.set(i, draftOf(record, asOf, attested))
   }
 
-  const drafts = pending()
-  const targetUids = [...new Set(drafts.flatMap(targetsOf))]
+  const targetUids = [...new Set([...drafts.values()].flatMap(targetsOf))]
   let targets: Map<string, SeedAttestations> | null = new Map()
   let failure: string | undefined
   if (targetUids.length > 0) {
@@ -534,10 +478,10 @@ async function receiptsAt(
       failure = indexerReason(error)
     }
   }
-  const parts = results.map((r) => ('keys' in r ? partsOf(r, targets, failure) : null))
-  const txIds = parts.flatMap((p) => (p ?? []).flatMap((part) => (part.kind === 'storage' ? [part.pending.txId] : [])))
-  const hashes = txIds.length > 0 ? await storedBodySha256s(txIds) : new Map<string, string>()
-  return results.map((r, i) => ('keys' in r ? receiptOf(r, chainId, parts[i]!, hashes) : r))
+  return records.map((_, i) => {
+    const draft = drafts.get(i)
+    return draft ? { draft, parts: partsOf(draft, targets, failure) } : { receipt: null, reason: failed.get(i)! }
+  })
 }
 
 /**
@@ -564,14 +508,19 @@ export async function seedReceipts(
   const groups = new Map<number, number[]>()
   for (const [i, asOf] of asOfs.entries()) groups.set(asOf, [...(groups.get(asOf) ?? []), i])
 
-  const results: SeedReceiptResult[] = new Array(records.length)
+  const described: Described[] = new Array(records.length)
   await Promise.all(
     [...groups].map(async ([asOf, indexes]) => {
-      const found = await receiptsAt(indexes.map((i) => records[i]!), asOf, chainId)
-      indexes.forEach((index, j) => (results[index] = found[j]!))
+      const found = await describeAt(indexes.map((i) => records[i]!), asOf)
+      indexes.forEach((index, j) => (described[index] = found[j]!))
     }),
   )
-  return results
+  // One hashing pass for every group: one tag request, and at most 8 bodies read at a time.
+  const txIds = described.flatMap((d) =>
+    'parts' in d ? d.parts.flatMap((part) => (part.kind === 'storage' ? [part.pending.txId] : [])) : [],
+  )
+  const hashes = txIds.length > 0 ? await storedBodySha256s(txIds) : new Map<string, string>()
+  return described.map((d) => ('parts' in d ? receiptOf(d.draft, chainId, d.parts, hashes) : d))
 }
 
 /** {@link seedReceipts} for one record. */

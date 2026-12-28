@@ -111,6 +111,8 @@ const lowerEntries = (value: unknown, fields: string[]) =>
  * @throws ReceiptError naming the first field that is missing or wrongly encoded
  */
 export function seedReceiptJson(receipt: SeedReceipt): string {
+  // Not an object: parseReceipt gives the ReceiptError before the fields are read.
+  if (typeof receipt !== 'object' || receipt === null) parseReceipt(receipt)
   const parsed = parseReceipt({
     ...(lowerFields(receipt, ['seedUid', 'versionUid']) as SeedReceipt),
     properties: lowerEntries(receipt.properties, ['uid']),
