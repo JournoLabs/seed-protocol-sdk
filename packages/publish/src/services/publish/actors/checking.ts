@@ -315,7 +315,8 @@ export const checking = fromCallback<EventObject, FromCallbackInput<PublishMachi
               publishMode: publishMode ?? 'patch',
               backReferences: attestationStrategy === 'multiPublish' ? 'link' : 'defer',
             })
-            // One part's gas (each part is its own send), plus the authorization gas of a first delegate publish.
+            // Every part's work: a deposit that covers only the first would strand the rest. Plus the
+            // authorization gas of a first delegate publish.
             return heuristicPublishGas(work) + (await authorizationGas())
           },
         })

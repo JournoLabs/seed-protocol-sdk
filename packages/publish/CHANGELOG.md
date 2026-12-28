@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - **Breaking:** `@seedprotocol/publish/thirdweb` no longer exports `getConnectedModularAccount`; call `getConnectedAccount`, which it was a second name for. `asSeedSignerFromThirdweb` is gone too: use `asThirdwebPublishWallet(account).signer`.
 - **Breaking:** `@seedprotocol/publish/thirdweb` no longer exports `useLocalWalletAccount`, which always returned null, or `useActiveSmartWalletContract`, `ExternalWalletsForDeploy`, `wallets` and `appMetadata`, which nothing in the package used.
 - **Breaking:** A `started` result of `ensureWalletThenPublish` and `ensureSmartWalletThenPublish` has no `started` promise, and the `PublishStarted` type is removed. Use the result's `publish`. The outcome is still `'started'`.
+- **Breaking:** `ensureWalletThenPublish` and `ensureSmartWalletThenPublish` return a new outcome, `{ outcome: 'stopped' }`, when `stopPublish` or `stopAll` was called before the run started, and `item.publish` rejects with "was stopped before it started". Both used to report `already_publishing`. Add the case to an exhaustive switch.
 
 #### Features
 
@@ -20,6 +21,12 @@ All notable changes to this project will be documented in this file.
 
 - `getConnectedAccount`, the automation helpers on `/thirdweb` and `ConnectButton`'s retry after a reload find an in-app session whose token is only under thirdweb's default localStorage key. Called before anything had copied the token, they found no wallet.
 - With EIP-7702 in-app wallets on a local chain, `ensureSmartWalletThenPublish` and a revoke with no registered wallet say to set `thirdweb.modularWalletMode` to `'EOA'`. They asked the user to connect a wallet. `getConnectedAccount` throws that error instead of returning null.
+- With `seedDelegateAddress: false`, an EOA on the chain's known Seed delegate moves back to `Simple7702Account` on its next send. It was refused with `EIP7702_DELEGATED_ELSEWHERE`, so switching the delegate off locked out every EOA that had published through it. An EOA on any other delegate is still refused.
+- `attestClaimAsk` and `attestClaim` refuse a stand-in or identity that is a live attestation but not a Seed, and `attestClaim` refuses an Ask that its key has already signed a Claim on, revoked or not. Readers ignore such Claims, so they were paid for and never counted. When the EAS indexer can't be read, the second check is skipped with a `console.warn`.
+- `getVerifiedEncryptionKey`, `registerEncryptionKey` and `openEncryptionIdentity` work in a script that ran only `initPublish`. They threw because no EAS client was configured.
+- `partsSent`, `expectedParts`, the "N of M parts are on chain" text and `onPublished` count the parts of a parked publish that a new one replaced. Without a `nonceKey` they counted only the new run's.
+- `stopPublish` called before the database is ready, in a process that never starts the publish manager, marks the row `interrupted` once the database is there. The stop was lost, so the next load resumed the publish.
+- `anchorArchive` refuses a wallet that attests as someone other than the Version's attester before it uploads anything. On the multiPublish route it uploaded first and then threw `ArchiveAnchorInterruptedError`.
 
 ## 0.8.6 (2026-12-27)
 
@@ -115,7 +122,7 @@ All notable changes to this project will be documented in this file.
 - A Publish that replaces a parked run and passes no `licenseOffer` sends the parked run's offer. It used to drop it, so the replacement attested the item with no offer. An offer the new Publish passes still wins.
 - `EIP7702_DELEGATED_ELSEWHERE` (`Eip7702ModularAccountPublishError`) counts as a repeating attestation error, so a host can offer giving up first; a retry fails the same way until the EOA's delegation changes.
 - When the receipt of an earlier part can't be read, `onPublished` still lists a short `attestationUids`, and a `console.warn` now names the part's attempt row id and tx hash and says its uids are missing from `onPublished`.
-- The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) checks one part's gas, including the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate; it left the authorization out.
+- The sponsor deposit preflight (`confirmSelfPay` with reason `'deposit_low'`) prices the whole publish, every part of a split one, including the 25,000 gas of the EIP-7702 authorization on an EOA's first publish through the Seed delegate; it left the authorization out.
 - `estimateArchiveAnchorCost` returns `ArchiveAnchorCostEstimate` with `arweave` required, since an anchor is always priced on Arweave. Callers no longer get TS18048 reading `estimate.arweave.usd`.
 
 #### Other

@@ -80,7 +80,7 @@ When using the publish package with `ConnectButton` and its publish flow:
    restore or a new publish carries on with what is left. `snapshot.context.expectedPublishTransactions`
    says, after `checking`, how many parts the local estimate expects; the RPC estimates can raise
    it. `snapshot.context.partsSent` counts the parts of the publish recorded so far, including those
-   an earlier try recorded, and `expectedParts` the parts it is expected to take in all: `partsSent`
+   an earlier try, or a waiting publish this one replaced, recorded, and `expectedParts` the parts it is expected to take in all: `partsSent`
    at `checking` plus `expectedPublishTransactions`, one more than `partsSent` when the parts outrun
    the estimate, and equal to `partsSent` once the item's part records. `useItemPublishStatus`
    returns both. `ManagedAccountPublishError` with code `PUBLISH_TOO_LARGE` now means one item, or one cycle,
@@ -332,7 +332,9 @@ state, Publishing again starts nothing: `startPublish` and `ensureWalletThenPubl
 `settleAttestationAttempt` or `resolveAttestationAttempt` first. `PublishManager.publishBlocker(seedLocalId)`
 says which applies: `'none'`, `'running'`, `'parked'`, `'attempt_open'`, or, for a publish another tab
 holds, `'parked_in_other_tab'` or `'running_in_other_tab'`. A publish in any other
-state still gives `already_publishing`, as does one another tab runs. A publish another tab holds
+state still gives `already_publishing`, as does one another tab runs. A publish that `stopPublish` or
+`stopAll` reaches before its run starts gives `{ outcome: 'stopped' }`, and `item.publish` rejects
+saying it was stopped. A publish another tab holds
 parked after a failed attestation gives `{ outcome: 'parked_in_other_tab' }` and `item.publish` rejects
 saying so; retry it in that tab.
 
@@ -653,7 +655,7 @@ await attestClaim({ wallet: ownerWallet, identityUid: ownIdentityUid, standInUid
 
 Either side ends a claim by revoking its own attestation: the owner with `revokeClaimAsk({ wallet, uid: askUid })`, which also cancels an unanswered Ask, and the contributor with `revokeClaim({ wallet, uid })`. To claim again, the owner makes a new Ask with a new link.
 
-The helpers read the seeds and the Ask from the chain and refuse before sending when the wallet isn't the attester the table names (an automation session key never is), a seed or the Ask isn't live, the Ask isn't a claim Ask by the stand-in seed's attester, or `askKey` isn't the Ask's key. Only the stand-in's own attester can claim it without an Ask. A missing schema throws `ClaimSchemaNotRegisteredError`.
+The helpers read the seeds and the Ask from the chain and refuse before sending when the wallet isn't the attester the table names (an automation session key never is), a seed isn't a live Seed, the Ask isn't a live claim Ask by the stand-in seed's attester, or `askKey` isn't the Ask's key. `attestClaim` also asks the EAS indexer for the Claims on the Ask and refuses when one is already signed with `askKey`, revoked or not, since a link works once; when the indexer can't be read it logs a warning and sends. Only the stand-in's own attester can claim it without an Ask. A missing schema throws `ClaimSchemaNotRegisteredError`.
 
 To read who holds a stand-in, use `getClaims` and `claimsByIdentity` from `@seedprotocol/query`, which apply the claim rules ([its README](../packages/query/README.md#claims-getclaims-claimsbyidentity)).
 

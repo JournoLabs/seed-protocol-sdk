@@ -94,5 +94,11 @@
     "version": "0.8.6",
     "reason": "The sponsorPaymaster refusal commit moved to the Breaking group",
     "sha256": "69df8dc0dffd13a183004b813efce0d93d05e776e192079188ab79bc0b1ae91f"
+  },
+  {
+    "package": "publish",
+    "version": "0.8.5",
+    "reason": "batch 20 item 14 (D7): the sponsor deposit preflight prices the whole publish, not one part",
+    "sha256": "2cf8e869d53d456772b0d064aa3f68d2a96c6849667a116563acd08114d8d6bd"
   }
 ]
