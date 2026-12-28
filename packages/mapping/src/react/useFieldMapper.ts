@@ -395,7 +395,7 @@ export function useFieldMapper({
       if (!next) return
       commitMappings(next)
     },
-    [commitMappings],
+    [rowKey, commitMappings],
   )
 
   const setLookupSplit = useCallback(

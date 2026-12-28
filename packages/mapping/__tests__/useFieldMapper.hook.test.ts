@@ -146,3 +146,27 @@ describe('useFieldMapper source mode row ids', () => {
     unmount()
   })
 })
+
+describe('useFieldMapper when rowKey changes', () => {
+  it.each([
+    ['property', 'source'],
+    ['source', 'property'],
+  ] as const)('setLookupEntries edits the row after a change from %s to %s', (from, to) => {
+    const onChange = vi.fn()
+    const mappings: FieldMapping[] = [{ sourceId: 'rss-title', propertyName: 'title', resolve: 'lookup' }]
+    const entries = [{ value: 'Hello', refs: ['seed-1'] }]
+    const { result, rerender, unmount } = renderHook(
+      ({ rowKey }: { rowKey: 'property' | 'source' }) =>
+        useFieldMapper({ sources, targets, mappings, onChange, rowKey }),
+      { initialProps: { rowKey: from } },
+    )
+
+    rerender({ rowKey: to })
+    const row = result.current.rows.find((r) => r.mapping?.propertyName === 'title')
+    result.current.setLookupEntries(row!.id, entries)
+
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange.mock.calls[0]?.[0][0]).toMatchObject({ propertyName: 'title', lookup: { entries } })
+    unmount()
+  })
+})

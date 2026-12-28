@@ -2,6 +2,12 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Fixes
+
+- `downloadFiles`, and `getTransactionData` through a path-prefixed proxy, give up on a gateway that sends no response within 10 seconds. They waited for as long as `fetch` did.
+
 ## 0.8.6 (2026-12-27)
 
 #### Features
