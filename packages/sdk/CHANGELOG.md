@@ -53,6 +53,7 @@ All notable changes to this package are documented in this file.
 
 #### Breaking
 
+- refuse a Node dbUrl the SDK can't open (164537c6)
 - remove @seedprotocol/sdk/vite and its CommonJS build (90d2a2fc)
 - remove DbConfig.schemaDir (cb0a2120)
 - an unreadable stored address value doesn't fail init (93fe030b)
@@ -69,7 +70,6 @@ All notable changes to this package are documented in this file.
 
 - a property renamed by its setter keeps its waiting edits (c3a0e3b3)
 - a schema apply that renames properties keeps their edits and values (a7332c48)
-- refuse a Node dbUrl the SDK can't open (164537c6)
 - one Arweave transaction id extractor (0c4fac65)
 - a schema apply writes every model or nothing (0449a7d9)
 - one readiness test and one init deadline (61dc30bd)
