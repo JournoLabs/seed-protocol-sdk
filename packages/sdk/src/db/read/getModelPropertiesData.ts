@@ -1,6 +1,7 @@
 import { models as modelsTable, properties as propertiesTable } from '@/seedSchema/ModelSchema'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { eq } from 'drizzle-orm'
+import { livePropertiesOf } from '@/db/read/liveProperties'
 
 export type ModelPropertyDataRow = {
   id: number
@@ -19,7 +20,7 @@ type GetModelPropertiesData = (
 
 /**
  * Returns property rows for a model identified by modelFileId (model's schemaFileId).
- * Resolves modelFileId -> modelId via models table, then selects all properties where modelId = ?.
+ * Resolves modelFileId -> modelId via models table, then selects its properties, dropped ones left out.
  * Each row includes schemaFileId for use with ModelProperty.createById(schemaFileId).
  */
 export const getModelPropertiesData: GetModelPropertiesData = async (
@@ -45,7 +46,7 @@ export const getModelPropertiesData: GetModelPropertiesData = async (
   const rows = await appDb
     .select()
     .from(propertiesTable)
-    .where(eq(propertiesTable.modelId, modelId))
+    .where(livePropertiesOf(modelId))
 
   return rows as ModelPropertyDataRow[]
 }

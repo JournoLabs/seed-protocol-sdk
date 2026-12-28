@@ -2,7 +2,7 @@ import { BaseFileManager } from '../helpers/FileManager/BaseFileManager'
 import { isNode } from '../helpers/environment'
 import { JsonImportSchema, SchemaFileFormat, SchemaFileInput } from '../types/import'
 import { normalizeSchemaModels, readSchemaFile } from '@/helpers/schema'
-import { applySchemaFile, deriveSchemaFileId, toSchemaFile } from '@/helpers/schemaApply'
+import { applySchemaFile, deriveSchemaFileId, fillPropertyIds, toSchemaFile } from '@/helpers/schemaApply'
 
 /**
  * Transform import JSON format to full schema file format. Missing ids are derived from the
@@ -20,9 +20,7 @@ export const transformImportToSchemaFile = (
   file.id ??= deriveSchemaFileId(schemaName)
   for (const [modelName, model] of Object.entries(file.models)) {
     model.id ??= deriveSchemaFileId(schemaName, modelName)
-    for (const [propName, prop] of Object.entries(model.properties ?? {})) {
-      prop.id ??= deriveSchemaFileId(schemaName, modelName, propName)
-    }
+    fillPropertyIds([schemaName, modelName], model.properties ?? {})
   }
   return file
 }

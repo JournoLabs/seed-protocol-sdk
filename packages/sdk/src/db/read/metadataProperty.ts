@@ -27,6 +27,8 @@ export type MetadataProperty = {
   /** Names the ref model had before a rename (ADR 0043). */
   refPreviousNames: string[] | null
   schemaFileId: string | null
+  /** The schema file no longer has it (`properties.is_dropped`). */
+  isDropped: boolean
   storageName: string
 }
 
@@ -37,6 +39,7 @@ const propertyColumns = {
   dataType: properties.dataType,
   refValueType: properties.refValueType,
   schemaFileId: properties.schemaFileId,
+  isDropped: properties.isDropped,
   ref: models.name,
   refPreviousNames: models.previousNames,
 }
@@ -63,7 +66,7 @@ const selectProperties = (db: Db, where: SQL | undefined): Promise<PropertyRow[]
     .leftJoin(models, eq(properties.refModelId, models.id))
     .where(where)
 
-/** The model's properties with their storage names. */
+/** The model's properties with their storage names, dropped ones included: stored values and waiting edits name them. */
 export async function readModelMetadataProperties(db: Db, modelId: number): Promise<MetadataProperty[]> {
   return (await selectProperties(db, eq(properties.modelId, modelId))).map(toMetadataProperty)
 }
@@ -82,11 +85,21 @@ export async function readMetadataPropertiesById(
   return out
 }
 
-/** The property among `props` a stored metadata name belongs to: a key, else one of its stored forms. */
+/**
+ * The property among `props` a stored metadata name belongs to: a key, else one of its stored forms.
+ * A dropped property only when no other matches.
+ */
 export function findMetadataPropertyByName(
   props: readonly MetadataProperty[],
   storedName: string,
 ): MetadataProperty | undefined {
+  return (
+    findPropertyByStoredName(props.filter((p) => !p.isDropped), storedName) ??
+    findPropertyByStoredName(props.filter((p) => p.isDropped), storedName)
+  )
+}
+
+function findPropertyByStoredName(props: readonly MetadataProperty[], storedName: string): MetadataProperty | undefined {
   const defs = Object.fromEntries(
     props.map((p) => [
       p.name,

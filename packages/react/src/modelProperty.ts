@@ -8,7 +8,7 @@ import { Subscription } from "xstate"
 import { useLiveQuery } from "./liveQuery"
 import { BaseDb, ClientNotInitializedError } from '@seedprotocol/sdk'
 import { properties as propertiesTable, schemas as schemasTable } from '@seedprotocol/sdk'
-import { eq, or } from "drizzle-orm"
+import { and, eq, or } from "drizzle-orm"
 import { Model } from '@seedprotocol/sdk'
 import { useQuery } from "@tanstack/react-query"
 import { useSeedQueryClient } from "./queryClient"
@@ -103,7 +103,7 @@ export const useModelProperties = (
         schemaFileId: propertiesTable.schemaFileId,
       })
       .from(propertiesTable)
-      .where(eq(propertiesTable.modelId, dbModelId))
+      .where(and(eq(propertiesTable.modelId, dbModelId), eq(propertiesTable.isDropped, false)))
   }, [db, isClientReady, dbModelId])
   const propertiesTableData = useLiveQuery<{ id: number; name: string; dataType: string; schemaFileId: string | null }>(propertiesQuery)
 

@@ -64,7 +64,7 @@ const getEditedKeysForSchema = async (db: NonNullable<ReturnType<typeof BaseDb.g
     .from(modelSchemas)
     .innerJoin(modelsTable, eq(modelSchemas.modelId, modelsTable.id))
     .innerJoin(propertiesTable, eq(propertiesTable.modelId, modelsTable.id))
-    .where(and(eq(modelSchemas.schemaId, schemaId), eq(propertiesTable.isEdited, true)))
+    .where(and(eq(modelSchemas.schemaId, schemaId), eq(propertiesTable.isEdited, true), eq(propertiesTable.isDropped, false)))
   return [
     ...(editedModels.length > 0 ? ['schema:models'] : []),
     ...editedProperties.map(({ modelName, propertyName }) => `${modelName}:${propertyName}`),

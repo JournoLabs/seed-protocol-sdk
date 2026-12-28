@@ -1015,7 +1015,8 @@ export class ModelProperty {
    * Give cached instances of these properties the values their rows now have (e.g. after a schema
    * update reloaded them: renamed, dataType or storage changed). Nothing else updates them: createById
    * and the Model's property refresh return a cached instance as is. A renamed instance's
-   * "modelName:oldName" cache entry is re-keyed so creating the property by its new name finds it.
+   * "modelName:oldName" cache entry is re-keyed so creating the property by its new name finds it,
+   * and one its schema file dropped is no longer found by name.
    * Instances with unsaved edits are left alone, as addModelsToDb leaves edited rows alone.
    */
   static async refreshFromDb(propertyFileIds: string[]): Promise<void> {
@@ -1064,7 +1065,15 @@ export class ModelProperty {
       for (const instance of this.cache.instances()) {
         if (isActorStopped(instance._service)) continue
         const context = instance._getSnapshotContext()
-        if (context.id !== propertyFileId || context._isEdited) continue
+        if (context.id !== propertyFileId) continue
+        const keyedByName = this.cache.keysOf(instance).includes(`${context.modelName}:${context.name}`)
+        // Its name can be given to a property again, which mustn't find this one
+        if (row.property.isDropped && keyedByName) this.cache.setKeys(instance, [propertyFileId])
+        if (context._isEdited) continue
+        if (!row.property.isDropped && context.modelName && (!keyedByName || context.name !== definition.name)) {
+          renamed.push({ instance, propertyFileId, nameKey: `${context.modelName}:${definition.name}` })
+          this.cache.setKeys(instance, [propertyFileId])
+        }
 
         const changed = Object.fromEntries(
           Object.entries(rowValues).filter(
@@ -1077,10 +1086,6 @@ export class ModelProperty {
         if (Object.keys(changed).length === 0) continue
 
         instance._service.send({ type: 'syncedFromStorage', values: changed })
-        if (changed.name && context.modelName && this.cache.keysOf(instance).includes(`${context.modelName}:${context.name}`)) {
-          this.cache.setKeys(instance, [propertyFileId])
-          renamed.push({ instance, propertyFileId, nameKey: `${context.modelName}:${changed.name}` })
-        }
       }
     }
     // Renamed: creating the property by its new name finds it. Keyed once every old name is given
@@ -1088,6 +1093,9 @@ export class ModelProperty {
     for (const { instance, propertyFileId, nameKey } of renamed) {
       if (!this.cache.peek(nameKey)) this.cache.setKeys(instance, [propertyFileId, nameKey])
     }
+    // Which properties their models list: in Node (no reactive liveQuery) nothing else drops one or
+    // brings it back
+    for (const modelId of new Set<number>(rows.map((row: (typeof rows)[number]) => row.property.modelId))) await Model.refreshPropertiesForDbId(modelId)
   }
 
   /**

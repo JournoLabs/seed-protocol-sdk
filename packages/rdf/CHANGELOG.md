@@ -8,6 +8,10 @@ All notable changes to this package are documented in this file.
 
 - `previousNames` on a lens model: Seeds and List relations attested under a model's earlier names get the model's class and terms. Of a List attested under two names on one Version, the newest is stated.
 
+#### Fixes
+
+- A property without an `id` whose derived id another property already has gets the id the SDK now gives it. Both used to get the same id, so terms for one applied to the other.
+
 ## 0.8.6 (2026-12-27)
 
 ### Commits

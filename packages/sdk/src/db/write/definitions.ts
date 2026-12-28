@@ -484,6 +484,11 @@ export type PropertyRowInput = {
   /** Left out: an existing row keeps its flag, a new row stores false. */
   isEdited?: boolean
   /**
+   * False brings back a property a schema file dropped. Left out: a row found by its id keeps its
+   * flag, and one found by name comes back, since the name is given to a property again.
+   */
+  isDropped?: false
+  /**
    * The property's definition in any accepted shape, for the `definition` column. Merged over the
    * stored one (fields it lacks are kept: a payload without validation must not drop stored rules)
    * unless `replaceDefinition`. Left out: an existing row keeps its definition.
@@ -519,6 +524,7 @@ const propertyRowFields = [
   'localStorageDir',
   'filenameSuffix',
   'definition',
+  'isDropped',
 ] as const
 
 /**
@@ -540,6 +546,7 @@ export async function upsertPropertyRow(
       return { row: existing, changed: false }
     }
   }
+  const foundById = !!existing
   for (const name of [input.previousName, input.name]) {
     if (existing || !name) continue
     ;[existing] = await db
@@ -551,7 +558,9 @@ export async function upsertPropertyRow(
 
   if (existing && options.keepEditedRow && existing.isEdited === true) {
     logger(`Keeping locally edited property row ${existing.name} (id ${existing.id})`)
-    return { row: existing, changed: false }
+    if (!existing.isDropped || input.isDropped !== false) return { row: existing, changed: false }
+    await db.update(properties).set({ isDropped: false }).where(eq(properties.id, existing.id))
+    return { row: { ...existing, isDropped: false }, changed: true }
   }
 
   let refModelId = input.refModelId ?? null
@@ -575,6 +584,7 @@ export async function upsertPropertyRow(
     definition: input.definition
       ? propertyDefinitionColumn(input.definition, input.replaceDefinition ? null : existing?.definition)
       : (existing?.definition ?? null),
+    isDropped: input.isDropped ?? (foundById && existing!.isDropped),
   }
 
   if (values.name !== existing?.name) {
@@ -589,6 +599,7 @@ export async function upsertPropertyRow(
   if (existing) {
     const unchanged = propertyRowFields.every((field) => (existing![field] ?? null) === (values[field] ?? null))
     if (unchanged) return { row: existing, changed: false }
+    if (values.name !== existing.name) await freeDroppedName(db, input.modelId, values.name)
     await db.update(properties).set(values).where(eq(properties.id, existing.id))
     return { row: { ...existing, ...values } as PropertyType, changed: true }
   }
@@ -606,13 +617,36 @@ export async function upsertPropertyRow(
   return { row, changed: true }
 }
 
+/** `<name>_dropped_<row id>`, or the next free name after it. Added to `taken`. */
+const nameAside = (row: { id: number; name: string }, taken: Set<string>): string => {
+  let aside = `${row.name}_dropped_${row.id}`
+  while (taken.has(aside)) aside += '_'
+  taken.add(aside)
+  return aside
+}
+
+/** Renames the model's dropped property that still has `name`, which `(name, model_id)` keeps unique. */
+async function freeDroppedName(db: DefinitionsDb, modelId: number, name: string): Promise<void> {
+  const rows: Pick<PropertyType, 'id' | 'name' | 'isDropped'>[] = await db
+    .select({ id: properties.id, name: properties.name, isDropped: properties.isDropped })
+    .from(properties)
+    .where(eq(properties.modelId, modelId))
+  const holder = rows.find((row) => row.name === name && row.isDropped)
+  if (!holder) return
+  const aside = nameAside(holder, new Set(rows.map((row) => row.name)))
+  await db.update(properties).set({ name: aside }).where(eq(properties.id, holder.id))
+}
+
 /**
- * Frees the names a schema file gives one model's properties, before {@link upsertPropertyRow}
- * writes them. `(name, model_id)` is unique, so a property found by its id can't take a name
- * another row still has. Such a row is renamed `<name>_dropped_<row id>`:
+ * Marks the properties a schema file drops from one model (`is_dropped`) and frees the names the
+ * file gives the others, before {@link upsertPropertyRow} writes them.
  *
- * - A property the file no longer has keeps that name. Its row stays, since it can hold a published
- *   schema uid and item values can point at it. A file that brings the id back renames it back.
+ * A dropped property's row stays, since it can hold a published schema uid and item values can point
+ * at it. It keeps its name while no other property takes it. `(name, model_id)` is unique, so a row
+ * whose name another one takes is renamed `<name>_dropped_<row id>`:
+ *
+ * - A property the file no longer has is dropped with that name. A file that brings its id back
+ *   renames it back.
  * - A property the file has under another name (a swap, or a new property reusing its old name)
  *   gets that name from its own upsert. A locally edited row, which that upsert leaves alone, gets
  *   it here and keeps its other fields.
@@ -620,24 +654,33 @@ export async function upsertPropertyRow(
  * A new property's name is left on a row whose id the file doesn't have: `upsertPropertyRow` takes
  * that row by name.
  * @param fileIds - The file's properties: name → id
- * @returns The schema_file_ids of the renamed rows
+ * @param droppedIds - Ids of properties earlier versions of the file had and this one doesn't
+ * @returns The schema_file_ids of the changed rows
  */
-export async function freePropertyNames(
+export async function dropAndFreeProperties(
   db: DefinitionsDb,
   modelId: number,
   fileIds: ReadonlyMap<string, string>,
+  droppedIds: ReadonlySet<string> = new Set(),
 ): Promise<string[]> {
-  type NameRow = Pick<PropertyType, 'id' | 'name' | 'schemaFileId' | 'isEdited'>
+  type NameRow = Pick<PropertyType, 'id' | 'name' | 'schemaFileId' | 'isEdited' | 'isDropped'>
   const rows: NameRow[] = await db
-    .select({ id: properties.id, name: properties.name, schemaFileId: properties.schemaFileId, isEdited: properties.isEdited })
+    .select({
+      id: properties.id,
+      name: properties.name,
+      schemaFileId: properties.schemaFileId,
+      isEdited: properties.isEdited,
+      isDropped: properties.isDropped,
+    })
     .from(properties)
     .where(eq(properties.modelId, modelId))
   const rowByName = new Map(rows.map((row) => [row.name, row]))
   const nameInFile = new Map([...fileIds].map(([name, id]) => [id, name]))
   const fileNameOf = (row: NameRow) => (row.schemaFileId ? nameInFile.get(row.schemaFileId) : undefined)
 
-  // Rows that take their file name: every unedited one, and an edited one that loses its name
-  const renaming = rows.filter((row) => row.isEdited !== true)
+  // Rows that take their file name: every unedited one, and an edited one that loses its name or
+  // comes back
+  const renaming = rows.filter((row) => row.isEdited !== true || row.isDropped)
   const displaced = new Set<NameRow>()
   const displace = (holder: NameRow | undefined) => {
     if (!holder || displaced.has(holder)) return
@@ -655,18 +698,27 @@ export async function freePropertyNames(
     if (name !== undefined && name !== row.name) displace(rowByName.get(name))
   }
 
-  const rename = (row: NameRow, name: string) => db.update(properties).set({ name }).where(eq(properties.id, row.id))
+  const update = (row: NameRow, values: { name?: string; isDropped?: boolean }) =>
+    db.update(properties).set(values).where(eq(properties.id, row.id))
   const taken = new Set([...rowByName.keys(), ...fileIds.keys()])
+  const changed = new Set<NameRow>(displaced)
   for (const row of displaced) {
-    let aside = `${row.name}_dropped_${row.id}`
-    while (taken.has(aside)) aside += '_'
-    taken.add(aside)
-    await rename(row, aside)
-    logger(`Property row ${row.id} (${row.schemaFileId}) gives up the name ${row.name}; now ${aside}`)
+    const name = nameAside(row, taken)
+    await update(row, { name, ...(fileNameOf(row) === undefined && { isDropped: true }) })
+    logger(`Property row ${row.id} (${row.schemaFileId}) gives up the name ${row.name}; now ${name}`)
   }
-  for (const row of displaced) {
+  for (const row of rows) {
     const name = fileNameOf(row)
-    if (row.isEdited === true && name !== undefined) await rename(row, name)
+    if (name !== undefined) {
+      if (row.isEdited !== true || !(displaced.has(row) || row.isDropped)) continue
+      await update(row, { name, isDropped: false })
+    } else {
+      const isDrop = !!row.schemaFileId && droppedIds.has(row.schemaFileId) && !fileIds.has(row.name)
+      if (!isDrop || row.isDropped || displaced.has(row)) continue
+      await update(row, { isDropped: true })
+      logger(`Property row ${row.id} (${row.schemaFileId}, ${row.name}) dropped by its schema file`)
+    }
+    changed.add(row)
   }
-  return [...displaced].map((row) => row.schemaFileId).filter((id): id is string => !!id)
+  return [...changed].map((row) => row.schemaFileId).filter((id): id is string => !!id)
 }

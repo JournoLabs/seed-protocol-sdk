@@ -964,12 +964,12 @@ export class ItemProperty<PropertyType> implements IItemProperty<PropertyType> {
               p.ref_model_id as refModelId, p.ref_value_type as refValueType,
               p.schema_file_id as schemaFileId, p.is_edited as isEdited, p.required as required,
               p.storage_type as storageType, p.local_storage_dir as localStorageDir,
-              p.filename_suffix as filenameSuffix, p.definition as definition, ref.name as refModelName
+              p.filename_suffix as filenameSuffix, p.definition as definition, p.is_dropped as isDropped, ref.name as refModelName
             FROM properties p
             INNER JOIN models m ON p.model_id = m.id
             LEFT JOIN models ref ON p.ref_model_id = ref.id
             WHERE (CASE WHEN ${propertyId} IS NOT NULL THEN p.id = ${propertyId}
-              ELSE p.name IN (${propertyName}, ${this.propertyName || propertyName})
+              ELSE p.is_dropped = 0 AND p.name IN (${propertyName}, ${this.propertyName || propertyName})
                 AND (CASE WHEN ${modelFileId ?? null} IS NOT NULL
                   THEN m.schema_file_id = ${modelFileId ?? null}
                   ELSE m.name = ${modelName} END) END)
@@ -988,7 +988,7 @@ export class ItemProperty<PropertyType> implements IItemProperty<PropertyType> {
             const { refModelName, ...row } = rows[0]
             const required = row.required as unknown
             const propertyRecordSchema = propertyDefinitionFromRow(
-              { ...row, required: required == null ? null : !!required },
+              { ...row, required: required == null ? null : !!required, isDropped: !!row.isDropped },
               refModelName,
             )
 

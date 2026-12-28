@@ -3,6 +3,7 @@ import { alias } from 'drizzle-orm/sqlite-core'
 import type { Static } from '@sinclair/typebox'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { models, properties, type PropertyType } from '@/seedSchema'
+import { livePropertiesOf } from '@/db/read/liveProperties'
 import { ModelPropertyDataTypes, normalizeDataType, normalizePropertyRecordSchema, type TProperty } from '@/helpers/property/index'
 
 type Db = NonNullable<ReturnType<typeof BaseDb.getAppDb>>
@@ -21,6 +22,8 @@ export type PropertyDefinition = Omit<Static<typeof TProperty>, 'modelId' | 'nam
   refModelId?: number
   refModelName?: string
   description?: string
+  /** The schema file no longer has the property (`properties.is_dropped`). */
+  isDropped?: boolean
   [key: string]: unknown
 }
 
@@ -40,6 +43,7 @@ const NON_DEFINITION_KEYS = new Set([
   'refModelName',
   'schemaName',
   'isEdited',
+  'isDropped',
   'TObject',
 ])
 
@@ -103,6 +107,7 @@ export function propertyDefinitionFromRow(row: PropertyType, refModelName?: stri
     localStorageDir: row.localStorageDir ?? undefined,
     filenameSuffix: row.filenameSuffix ?? undefined,
     required: row.required ?? stored.required ?? undefined,
+    isDropped: row.isDropped || undefined,
   }
   for (const key of Object.keys(def)) if (def[key] === undefined) delete def[key]
   return def as PropertyDefinition
@@ -118,7 +123,8 @@ const selectDefinitionRows = (db: Db) =>
 
 /**
  * The complete definition of one property, from its row: by row id (`metadata.property_id`), or by
- * model row id and property name. Undefined when there's no such row.
+ * model row id and property name. By name a dropped property isn't found. Undefined when there's no
+ * such row.
  */
 export async function getPropertyDefinition(
   target: number | { modelId: number; name: string },
@@ -128,7 +134,7 @@ export async function getPropertyDefinition(
   const where =
     typeof target === 'number'
       ? eq(properties.id, target)
-      : and(eq(properties.modelId, target.modelId), eq(properties.name, target.name))
+      : and(livePropertiesOf(target.modelId), eq(properties.name, target.name))
   const [row] = await selectDefinitionRows(db).where(where).limit(1)
   return row ? propertyDefinitionFromRow(row.property, row.refModelName) : undefined
 }
@@ -139,7 +145,7 @@ export async function getPropertyDefinitions(
   db: Db | undefined = BaseDb.getAppDb(),
 ): Promise<Map<string, PropertyDefinition>> {
   if (!db) throw new Error('Database not available')
-  const rows = await selectDefinitionRows(db).where(eq(properties.modelId, modelId))
+  const rows = await selectDefinitionRows(db).where(livePropertiesOf(modelId))
   return new Map(
     rows.map((row: { property: PropertyType; refModelName: string | null }) => [
       row.property.name,

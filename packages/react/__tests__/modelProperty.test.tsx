@@ -653,6 +653,34 @@ describe('React ModelProperty Hooks Integration Tests', () => {
     })
   })
 
+  describe('useModelProperties after a schema file drops a property', () => {
+    it('no longer lists it', async () => {
+      const file = (version: number, properties: Record<string, { id: string; type: string }>) =>
+        JSON.stringify({
+          $schema: 'https://seedprotocol.io/schemas/data-model/v1',
+          version,
+          id: 'dropped-prop-schema',
+          metadata: { name: 'Dropped Prop Schema', createdAt: '2026-12-28T00:00:00.000Z', updatedAt: '2026-12-28T00:00:00.000Z' },
+          models: { DroppedPropModel: { id: 'dropped-prop-model', properties } },
+          enums: {},
+          migrations: [],
+        })
+      const kept = { id: 'dropped-prop-kept', type: 'Text' }
+      await importJsonSchema({ contents: file(1, { gone: { id: 'dropped-prop-gone', type: 'Text' }, kept }) }, 1)
+      render(<UseModelPropertiesTest schemaIdOrModelId="Dropped Prop Schema" modelName="DroppedPropModel" />, {
+        container,
+        wrapper: SeedProviderWrapper,
+      })
+      const names = () => screen.queryAllByTestId(/^property-\d+$/).map((el) => el.textContent).sort()
+      await waitFor(() => expect(names()).toEqual(['gone', 'kept']), { timeout: WAIT_TIMEOUT_MS })
+
+      await act(async () => {
+        await importJsonSchema({ contents: file(2, { kept }) }, 2)
+      })
+      await waitFor(() => expect(names()).toEqual(['kept']), { timeout: WAIT_TIMEOUT_MS })
+    })
+  })
+
   describe('useModelProperties when the model gets its _dbId late', () => {
     // Finding 15: the hook memoized the model's _dbId once. A model first seen before its row was
     // resolved never got the live query on the properties table, so with properties already listed

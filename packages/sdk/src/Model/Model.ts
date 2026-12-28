@@ -13,6 +13,7 @@ import { isClientReady } from '@/client/readiness'
 import { renameModelInDb } from '@/helpers/db'
 import { modelPropertiesToObject } from '@/helpers/model'
 import { models as modelsTable, properties as propertiesTable } from '@/seedSchema/ModelSchema'
+import { livePropertiesOf } from '@/db/read/liveProperties'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { schemas as schemasTable } from '@/seedSchema/SchemaSchema'
 import { setupEntityLiveQuery } from '@/helpers/entity/entityLiveQuery'
@@ -1514,7 +1515,7 @@ export class Model {
           (sql: any) => sql`
             SELECT id, name, data_type as dataType, model_id as modelId, ref_model_id as refModelId, ref_value_type as refValueType, schema_file_id as schemaFileId
             FROM properties
-            WHERE model_id = ${modelId}
+            WHERE model_id = ${modelId} AND is_dropped = 0
           `
         )
       },
@@ -1553,7 +1554,7 @@ export class Model {
         const initialProperties = await db
           .select({ schemaFileId: propertiesTable.schemaFileId })
           .from(propertiesTable)
-          .where(eq(propertiesTable.modelId, typeof modelId === 'string' ? parseInt(modelId, 10) : modelId))
+          .where(livePropertiesOf(typeof modelId === 'string' ? parseInt(modelId, 10) : modelId))
 
         return initialProperties.map((row: { schemaFileId: string | null }) => ({
           schemaFileId: row.schemaFileId,
@@ -1584,7 +1585,7 @@ export class Model {
       const propertyRows = await db
         .select({ schemaFileId: propertiesTable.schemaFileId })
         .from(propertiesTable)
-        .where(eq(propertiesTable.modelId, dbId)) // Use _dbId (database integer ID)
+        .where(livePropertiesOf(dbId)) // Use _dbId (database integer ID)
 
       // Stopped while querying: don't re-cache ModelProperty instances for an evicted/unloaded model
       if (isActorStopped(this._service)) return

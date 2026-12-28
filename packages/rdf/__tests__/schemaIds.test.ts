@@ -32,6 +32,20 @@ describe('schema files without ids', () => {
     ])
   })
 
+  // `headline` was `title`: the SDK's droppedProperties test checks the same vector.
+  it.each([
+    ['first', ['title', 'headline']],
+    ['last', ['headline', 'title']],
+  ])('get another id when the one from the name is taken, listed %s', (_order, names) => {
+    const props: Record<string, { id?: string; type: string }> = { title: { type: 'Text' }, headline: { id: 'd594dfebd3', type: 'Text' } }
+    const filled = withSchemaIds({
+      metadata: { name: 'Blog' },
+      models: { Post: { properties: Object.fromEntries(names.map((name) => [name, props[name]!])) } },
+    })
+    expect(filled.models.Post!.properties.title!.id).toBe('f6dbf495e8')
+    expect(filled.models.Post!.properties.headline!.id).toBe('d594dfebd3')
+  })
+
   it('check, sync and suggest against a sidecar written for the derived ids', () => {
     const sidecar = { schemaId: '5945b0f13a', '@context': { schema: 'https://schema.org/' }, terms: { '313a8733b8': 'schema:BlogPosting' } }
     const report = checkSidecar({ schema: handWritten, sidecar: syncSidecar({ schema: handWritten, sidecar }) })

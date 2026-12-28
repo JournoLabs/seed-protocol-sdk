@@ -26,16 +26,29 @@ export function withSchemaIds<T extends LensSchema>(schema: T): T {
       {
         ...model,
         id: model.id ?? deriveSchemaId(name, modelName),
-        properties: Object.fromEntries(
-          Object.entries(model.properties ?? {}).map(([propertyName, property]) => [
-            propertyName,
-            { ...property, id: property?.id ?? deriveSchemaId(name, modelName, propertyName) },
-          ]),
-        ),
+        properties: withPropertyIds([name, modelName], model.properties ?? {}),
       },
     ]),
   )
   return { ...schema, id: schema.id ?? deriveSchemaId(name), models }
+}
+
+/**
+ * A model's properties with their ids. When another property has the id derived for one (it was
+ * renamed and this one has its old name), the id is derived with a `2` after the names, then a `3`,
+ * as the SDK's fillPropertyIds does.
+ */
+function withPropertyIds<P extends { id?: string }>(names: [string, string], properties: Record<string, P>): Record<string, P> {
+  const claimed = new Set(Object.values(properties).flatMap((property) => (property?.id ? [property.id] : [])))
+  return Object.fromEntries(
+    Object.entries(properties).map(([propertyName, property]) => {
+      if (property?.id) return [propertyName, property]
+      let id = deriveSchemaId(...names, propertyName)
+      for (let n = 2; claimed.has(id); n++) id = deriveSchemaId(...names, propertyName, String(n))
+      claimed.add(id)
+      return [propertyName, { ...property, id }]
+    }),
+  )
 }
 
 /** Whether the schema, a model or a property has no id. */

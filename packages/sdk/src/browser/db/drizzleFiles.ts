@@ -726,6 +726,8 @@ export const migrationSql_0035_add_publish_uploaded_bytes = `ALTER TABLE \`publi
 
 export const migrationSql_0036_add_previous_names_to_models = `ALTER TABLE \`models\` ADD \`previous_names\` text;`
 
+export const migrationSql_0037_add_is_dropped_to_properties = `ALTER TABLE \`properties\` ADD \`is_dropped\` integer DEFAULT false NOT NULL;`
+
 // Journal JSON file
 export const journalJson = `{
   "version": "7",
@@ -988,6 +990,13 @@ export const journalJson = `{
       "version": "6",
       "when": 1798463288026,
       "tag": "0036_add_previous_names_to_models",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798477205749,
+      "tag": "0037_add_is_dropped_to_properties",
       "breakpoints": true
     }
   ]

@@ -1,6 +1,6 @@
 # 0016. Schema changes write a new version file; database rows change in place by id
 
-- **Status:** Accepted; amended 2026-10-21 (see the end)
+- **Status:** Accepted; amended 2026-10-21 and 2026-12-28 (see the end)
 - **Date:** 2026-10-18 (records the design in place since early 2026)
 - **Scope:** `@seedprotocol/sdk` (`Schema`, `checkExistingSchema`, `helpers/schemaApply.ts`, `helpers/updateSchema.ts`, `helpers/schema.ts`, `helpers/db.ts`, `processSchemaFiles`)
 
@@ -47,7 +47,8 @@ a new one, so a schema file that will be renamed in should pin its ids.
 
 **Deletes keep rows.** Removing a model or property from a schema removes it from the next
 version file but keeps its rows and the items' metadata, so older data stays readable. A model the
-new version drops is unlinked from the schema (`model_schemas`).
+new version drops is unlinked from the schema (`model_schemas`). A property it drops is marked
+(`properties.is_dropped`; see the amendment of 2026-12-28).
 
 ## Consequences
 
@@ -88,3 +89,27 @@ row hid the model's items under both names. A rename now moves every item's type
 creates included, in the same transaction (`db/write/renameModelItems.ts`), and the model keeps its
 earlier names for the Seeds published under them.
 [ADR 0043](0043-a-renamed-model-keeps-its-earlier-names.md) has the decision.
+
+## Amendment (2026-12-28): dropped properties are marked
+
+A property that a file dropped stayed on its model: listed, validated and published, under
+`<name>_dropped_<row id>` when another property took its name. Its row now has `is_dropped` set, and
+everything that lists, validates or publishes a model's properties skips it
+(`db/read/liveProperties.ts`).
+
+- **What counts as dropped.** A property that the content last applied, or an older stored version
+  file, had and the new file doesn't. A property added in code that no version file has yet stays,
+  and so does one that another schema of the same model still has. An older file than the one applied
+  drops nothing, except a property whose name it gives to another.
+- **Coming back.** A file with the property's `id` clears the flag and gives the row its name back,
+  and the items' values with it. So does a property with its name and no `id`, or one added in code
+  under its name.
+- **Sync.** An attested value of a dropped property is stored on its row and stays hidden. EAS has
+  only names, so once another property has the name, the value goes to that one.
+- **Rows from 0.8.6 and earlier** are marked at the next init or apply by the same comparison. The
+  `_dropped_` suffix isn't used, because a user can name a property that way. A file replaced in place
+  at the same version left no older file to compare, so those rows stay listed.
+
+Two properties of a model never get one id. When a file renames a property by `id` and adds one
+without an `id` under the old name, the new one's id is derived from the names and a `2`
+(`fillPropertyIds`; `withSchemaIds` in `@seedprotocol/rdf` does the same).

@@ -38,11 +38,12 @@ import {
 import type { NormalizedAddressConfig } from '@/helpers/addresses'
 import { normalizePropertyRecordSchema } from '@/helpers/property'
 import { propertyDefinitionFromRow } from '@/helpers/propertyDefinition'
+import { livePropertiesOf } from '@/db/read/liveProperties'
 import {
   assertModelNameNotRetired,
   declarePreviousNames,
   findOrCreateModelRow,
-  freePropertyNames,
+  dropAndFreeProperties,
   inDefinitionsTransaction,
   linkModelToSchemaRow,
   renameModelRow,
@@ -109,7 +110,7 @@ export async function getItemStoragePropertiesForModel(
       filenameSuffix: properties.filenameSuffix,
     })
     .from(properties)
-    .where(and(eq(properties.modelId, modelRecord.id), eq(properties.storageType, 'ItemStorage')))
+    .where(and(livePropertiesOf(modelRecord.id), eq(properties.storageType, 'ItemStorage')))
 }
 
 /**
@@ -300,6 +301,8 @@ export const addModelsToDb = async (
      * `definition` column (description and other fields propertyDefinitions leaves out).
      */
     propertyFileDefinitions?: Map<string, { [propertyName: string]: any }>
+    /** Ids of properties the file's earlier versions had and it doesn't: their rows are marked dropped. */
+    droppedPropertyIds?: ReadonlySet<string>
   },
   options: { db?: AppDb } = {},
 ): Promise<string[]> => {
@@ -370,7 +373,10 @@ export const addModelsToDb = async (
       const definitions = schemaFileData?.propertyDefinitions?.get(modelName) ?? {}
       const propertyFileIds = schemaFileData?.propertyFileIds?.get(modelName)
       await withPendingWritesFollowing(db, modelRecord.id!, async () => {
-        if (propertyFileIds) updatedPropertyFileIds.push(...(await freePropertyNames(db, modelRecord.id!, propertyFileIds)))
+        if (propertyFileIds) {
+          const dropped = await dropAndFreeProperties(db, modelRecord.id!, propertyFileIds, schemaFileData?.droppedPropertyIds)
+          updatedPropertyFileIds.push(...dropped)
+        }
         for (const [propertyName, propertyValues] of Object.entries(definitions)) {
           if (!propertyValues) {
             throw new Error(`Property values not found for ${propertyName}`)
@@ -405,6 +411,7 @@ export const addModelsToDb = async (
               required: propertyValues.required ?? false,
               storage: propertyStorageColumns(propertyValues),
               isEdited: false,
+              isDropped: false,
               definition: schemaFileData?.propertyFileDefinitions?.get(modelName)?.[propertyName] ?? propertyValues,
               replaceDefinition: true,
             },
@@ -452,7 +459,7 @@ export const addModelsToDb = async (
 /**
  * The models linked to a schema row (model_schemas) with their property rows, in schema-file
  * shape: `{ [modelName]: { id, previousNames, properties: { [name]: { dataType, schemaFileId, ref, ... } } } }`.
- * Properties carry their row's definition (validation, description, ...); model-level fields only a
+ * Properties the schema file dropped are left out. Properties carry their row's definition (validation, description, ...); model-level fields only a
  * schema file holds aren't here, see {@link mergeDbModelsIntoSchemaModels}.
  * @param schemaId - The ID of the schema record in the database
  */
@@ -484,7 +491,7 @@ export const loadModelsFromDbForSchema = async (
       .select({ property: properties, refName: refModels.name })
       .from(properties)
       .leftJoin(refModels, eq(properties.refModelId, refModels.id))
-      .where(inArray(properties.modelId, modelIds))
+      .where(and(inArray(properties.modelId, modelIds), eq(properties.isDropped, false)))
 
     const models: { [modelName: string]: any } = {}
     const nameById = new Map<number, string>()
@@ -732,6 +739,7 @@ export async function writeModelToDb(
             refValueType: propData.refValueType ?? null,
             required: propData.required,
             storage: hasStorageSettings(storage) ? storage : undefined,
+            isDropped: false,
             definition: propData,
           },
           { keepStoredSchemaFileId: true },

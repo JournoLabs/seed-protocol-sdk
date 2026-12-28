@@ -260,6 +260,13 @@
       "when": 1798463288026,
       "tag": "0036_add_previous_names_to_models",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1798477205749,
+      "tag": "0037_add_is_dropped_to_properties",
+      "breakpoints": true
     }
   ]
 }

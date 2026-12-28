@@ -184,4 +184,50 @@ describe('runSyncFromEas: names (ADR 0008)', () => {
     expect(byUid.get(oldAuthor)?.refSeedType).toBe('names_writer')
     expect(byUid.get(author)?.modelType).toBe('names_html_page')
   })
+
+  it('stores a value of a property the schema file dropped, and leaves the property dropped', async () => {
+    const { runSyncFromEas } = await import('@/events/item/syncDbWithEas')
+    const { importJsonSchema } = await import('@/imports/json')
+    const { getPublishGraph } = await import('@/db/read/publishGraph')
+    const { BaseDb } = await import('@/db/Db/BaseDb')
+    const { seeds, metadata, properties } = await import('@/seedSchema')
+    const { eq } = await import('drizzle-orm')
+    const appDb = BaseDb.getAppDb()
+    const schema = (version: number, props: Record<string, unknown>) =>
+      importJsonSchema(
+        {
+          contents: JSON.stringify({
+            $schema: 'https://seedprotocol.io/schemas/data-model/v1',
+            version,
+            id: 'sync-dropped',
+            metadata: { name: 'sync-dropped-test', createdAt: '2026-12-28T00:00:00.000Z', updatedAt: '2026-12-28T00:00:00.000Z' },
+            models: { SyncDropped: { id: 'sync-dropped-model', properties: props } },
+            enums: {},
+            migrations: [],
+          }),
+        },
+        version,
+      )
+    const kept = { id: 'sync-dropped-kept', type: 'Text' }
+    await schema(1, { subtitle: { id: 'sync-dropped-subtitle', type: 'Text' }, kept })
+    await schema(2, { kept })
+
+    const [seed, version, subtitle, keptValue] = [uid('5a'), uid('5b'), uid('5c'), uid('5d')]
+    fakeEas.modelSchemas.push({ id: uid('5e'), schema: 'bytes32 sync_dropped' })
+    fakeEas.seeds.push(attestation(seed, uid('00'), uid('5e'), 'sync_dropped', 7_000))
+    fakeEas.versions.push(attestation(version, seed, uid('cf'), 'version', 7_001))
+    fakeEas.properties.push(
+      property(subtitle, version, 'subtitle', 'old value', 'string', 7_002),
+      property(keptValue, version, 'kept', 'kept value', 'string', 7_003),
+    )
+    await runSyncFromEas({ addresses: [attester] })
+
+    const [row] = await appDb.select().from(properties).where(eq(properties.schemaFileId, 'sync-dropped-subtitle'))
+    expect(row.isDropped).toBe(true)
+    const [stored] = await appDb.select().from(metadata).where(eq(metadata.uid, subtitle))
+    expect(stored).toMatchObject({ propertyValue: 'old value', propertyId: row.id })
+    const [{ localId }] = await appDb.select().from(seeds).where(eq(seeds.uid, seed))
+    const { root } = await getPublishGraph({ seedLocalId: localId })
+    expect(root.properties.map((p) => p.key)).toEqual(['kept'])
+  })
 })

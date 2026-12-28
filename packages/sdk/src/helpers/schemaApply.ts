@@ -37,10 +37,10 @@ import { withModelRenamesFollowed } from '@/helpers/entity/modelRenames'
 import { includesModelName, mergePreviousNames } from '@/helpers/previousModelNames'
 import { schemas as schemasTable, type SchemaType } from '@/seedSchema/SchemaSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
-import { models as modelsTable } from '@/seedSchema/ModelSchema'
+import { models as modelsTable, properties as propertiesTable } from '@/seedSchema/ModelSchema'
 import type { JsonImportSchema, SchemaFileFormat, SchemaFileInput } from '@/types/import'
 import type { ModelDefinitions } from '@/types'
-import { and, count, desc, eq, inArray } from 'drizzle-orm'
+import { and, count, desc, eq, inArray, ne } from 'drizzle-orm'
 import { easName } from '@seedprotocol/eas'
 import { abiKeywordProblem, easPropertyNameForPublish } from '@/helpers/metadataPropertyNames'
 import debug from 'debug'
@@ -108,9 +108,40 @@ export const deriveSchemaFileId = (...names: string[]): string => getDeterminist
 const propertyId = (prop: { id?: string; schemaFileId?: string } | undefined) => prop?.id ?? prop?.schemaFileId
 
 /**
+ * Fills in the ids a model's properties leave out, in place: the stored id of the name, else one
+ * derived from the names. No two properties get one id: when another property of the model has the
+ * derived one (it was renamed and this one has its old name), the id is derived with a `2` after the
+ * names, then a `3`. rdf's withSchemaIds does the same.
+ */
+export function fillPropertyIds(
+  [schemaName, modelName]: [string, string],
+  properties: Record<string, { id?: string }>,
+  storedId: (propName: string) => string | undefined = () => undefined,
+): void {
+  const claimed = new Set(Object.values(properties).flatMap((prop) => (prop?.id ? [prop.id] : [])))
+  const withoutId = Object.entries(properties).filter(([, prop]) => prop && !prop.id)
+  // Stored ids first, so a derived one can't take one of them
+  for (const [propName, prop] of withoutId) {
+    const id = storedId(propName)
+    if (!id || claimed.has(id)) continue
+    prop.id = id
+    claimed.add(id)
+  }
+  for (const [propName, prop] of withoutId) {
+    if (prop.id) continue
+    let id = deriveSchemaFileId(schemaName, modelName, propName)
+    for (let n = 2; claimed.has(id); n++) id = deriveSchemaFileId(schemaName, modelName, propName, String(n))
+    prop.id = id
+    claimed.add(id)
+  }
+}
+
+/**
  * Fills in missing schema, model and property ids, in place. An id the stored schema (row by
  * this file's id, else by its name) already has for the same name is kept, so ids don't move once
- * assigned; anything new gets {@link deriveSchemaFileId}.
+ * assigned, also for a property an earlier version dropped. Anything new gets
+ * {@link deriveSchemaFileId}, and so does a property whose stored id the file gives to another one
+ * ({@link fillPropertyIds}).
  */
 async function assignSchemaIds(db: Db, file: SchemaFileFormat): Promise<void> {
   const models = Object.entries(file.models)
@@ -139,11 +170,85 @@ async function assignSchemaIds(db: Db, file: SchemaFileFormat): Promise<void> {
     const storedModel = storedModelFor(modelName, model.previousNames)
     model.id ??= storedModel?.id ?? deriveSchemaFileId(schemaName, modelName)
     model.properties ??= {}
-    for (const [propName, prop] of Object.entries(model.properties)) {
-      if (!prop || prop.id) continue
-      prop.id = propertyId(storedModel?.properties?.[propName]) ?? deriveSchemaFileId(schemaName, modelName, propName)
-    }
+    if (Object.values(model.properties).every((prop) => !prop || prop.id)) continue
+    const dropped = await droppedPropertyIdsByName(db, model.id)
+    fillPropertyIds(
+      [schemaName, modelName],
+      model.properties,
+      (propName) => propertyId(storedModel?.properties?.[propName]) ?? dropped.get(propName),
+    )
   }
+}
+
+/** The ids of a model's dropped properties, by the name each row has. */
+async function droppedPropertyIdsByName(db: Db, modelFileId: string): Promise<Map<string, string>> {
+  const rows: { name: string; id: string | null }[] = await db
+    .select({ name: propertiesTable.name, id: propertiesTable.schemaFileId })
+    .from(propertiesTable)
+    .innerJoin(modelsTable, eq(propertiesTable.modelId, modelsTable.id))
+    .where(and(eq(modelsTable.schemaFileId, modelFileId), eq(propertiesTable.isDropped, true)))
+  return new Map(rows.flatMap(({ name, id }) => (id ? [[name, id] as const] : [])))
+}
+
+const propertyIdsOf = (models: SchemaFileFormat['models'] | undefined): string[] =>
+  Object.values(models ?? {}).flatMap((model) =>
+    Object.values(model?.properties ?? {}).flatMap((prop) => propertyId(prop) ?? []),
+  )
+
+const parseSchemaData = (data: string | null | undefined): SchemaFileFormat | undefined => {
+  if (!data) return undefined
+  try {
+    const file = JSON.parse(data) as SchemaFileFormat
+    return { ...file, models: normalizeSchemaModels(file.models ?? {}) }
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Ids of the properties an earlier version of the schema file had and `file` doesn't, whose rows
+ * aren't marked dropped yet. Earlier versions are the content the row last applied and the stored
+ * version files, which also finds what 0.8.6 and earlier dropped without marking it. A property
+ * no version had was added in code and isn't saved in one yet, so it isn't dropped. Neither is one
+ * another schema of its model still has, nor any when `file` is older than the version applied.
+ */
+export async function findDroppedPropertyIds(
+  db: Db,
+  file: SchemaFileFormat,
+  row: SchemaType | undefined,
+): Promise<Set<string>> {
+  const modelIds = Object.values(file.models).flatMap((model) => (model.id ? [model.id] : []))
+  if (modelIds.length === 0 || (row && row.version > file.version)) return new Set()
+  const inFile = new Set(propertyIdsOf(file.models))
+  const live: { id: string | null }[] = await db
+    .select({ id: propertiesTable.schemaFileId })
+    .from(propertiesTable)
+    .innerJoin(modelsTable, eq(propertiesTable.modelId, modelsTable.id))
+    .where(and(inArray(modelsTable.schemaFileId, modelIds), eq(propertiesTable.isDropped, false)))
+  const missing = live.flatMap(({ id }) => (id && !inFile.has(id) ? [id] : []))
+  if (missing.length === 0) return new Set()
+
+  const earlier = new Set<string>()
+  // A draft save writes schema_data without its hash: only the applied content counts
+  const applied = row?.contentHash ? parseSchemaData(row.schemaData) : undefined
+  if (applied && (await schemaContentHash(applied)) === row!.contentHash) {
+    for (const id of propertyIdsOf(applied.models)) earlier.add(id)
+  }
+  for (const info of await listCompleteSchemaFiles()) {
+    if (info.schemaFileId !== file.id || info.version >= file.version) continue
+    for (const id of propertyIdsOf((await readSchemaFile(info.filePath))?.models)) earlier.add(id)
+  }
+  const dropped = new Set(missing.filter((id) => earlier.has(id)))
+  if (dropped.size === 0) return dropped
+
+  const others: { data: string | null }[] = await db
+    .selectDistinct({ data: schemasTable.schemaData })
+    .from(schemasTable)
+    .innerJoin(modelSchemas, eq(modelSchemas.schemaId, schemasTable.id))
+    .innerJoin(modelsTable, eq(modelSchemas.modelId, modelsTable.id))
+    .where(and(inArray(modelsTable.schemaFileId, modelIds), ne(schemasTable.id, row?.id ?? -1)))
+  for (const { data } of others) for (const id of propertyIdsOf(parseSchemaData(data)?.models)) dropped.delete(id)
+  return dropped
 }
 
 /**
@@ -476,7 +581,8 @@ async function getModelsDroppedFromStoredSchema(row: SchemaType | undefined, fil
  * Applies a schema file: assigns missing ids ({@link assignSchemaIds}), stores the version file,
  * and writes the schema row, model rows, property rows and model_schemas links in one
  * transaction. The row records the file's id, version and content hash; a file whose three match
- * the row (and whose models are all linked) is not written again. Returns the schema's Model
+ * the row (and whose models are all linked) is not written again, unless properties it dropped
+ * aren't marked yet ({@link findDroppedPropertyIds}). Returns the schema's Model
  * instances either way.
  */
 export async function applySchemaFile(
@@ -498,8 +604,17 @@ export async function applySchemaFile(
 
   const contentHash = await schemaContentHash(file)
   const [row] = await db.select().from(schemasTable).where(eq(schemasTable.schemaFileId, file.id!)).limit(1)
+  const storedRow: SchemaType | undefined =
+    row ?? (await db.select().from(schemasTable).where(eq(schemasTable.name, file.metadata.name)).limit(1))[0]
+  const droppedPropertyIds = await findDroppedPropertyIds(db, file, storedRow)
   let schemaRecord: SchemaType | undefined
-  if (row && !row.isDraft && row.version === file.version && row.contentHash === contentHash) {
+  if (
+    row &&
+    !row.isDraft &&
+    row.version === file.version &&
+    row.contentHash === contentHash &&
+    droppedPropertyIds.size === 0
+  ) {
     const [{ linked }] = await db
       .select({ linked: count() })
       .from(modelSchemas)
@@ -529,10 +644,7 @@ export async function applySchemaFile(
         new Map(Object.entries(defs).map(([propName, def]) => [propName, def.id as string])),
       ]),
     )
-    const dropped = await getModelsDroppedFromStoredSchema(
-      row ?? (await db.select().from(schemasTable).where(eq(schemasTable.name, file.metadata.name)).limit(1))[0],
-      file,
-    )
+    const dropped = await getModelsDroppedFromStoredSchema(storedRow, file)
 
     let updatedPropertyFileIds: string[] = []
     let inserted = false
@@ -558,6 +670,7 @@ export async function applySchemaFile(
           previousNames: new Map(Object.entries(file.models).map(([name, model]) => [name, model.previousNames ?? []])),
           propertyFileIds,
           propertyDefinitions,
+          droppedPropertyIds,
           propertyFileDefinitions: new Map(Object.entries(file.models).map(([name, model]) => [name, model.properties ?? {}])),
         },
         { db: tx },

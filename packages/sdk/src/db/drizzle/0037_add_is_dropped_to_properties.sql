@@ -1,0 +1,1 @@
+ALTER TABLE `properties` ADD `is_dropped` integer DEFAULT false NOT NULL;

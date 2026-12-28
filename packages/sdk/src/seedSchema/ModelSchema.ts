@@ -51,6 +51,9 @@ export const properties = sqliteTable(
     // (validation, htmlEmbeddedDataUriPolicy, description and any other field). The columns above
     // win for the fields they hold. Read through helpers/propertyDefinition.
     definition: text('definition'),
+    // The model's schema file no longer has this property. The row stays for the values and uids that
+    // point at it, but it isn't listed, validated or published (db/read/liveProperties).
+    isDropped: integer('is_dropped', { mode: 'boolean' }).notNull().default(false),
   },
   (table) => {
     return {

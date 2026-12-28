@@ -5,6 +5,7 @@ import { METADATA_LATEST_FIRST_ORDER_SQL } from '@/helpers/compareMetadataRowsLa
 import {
   matchMetadataProperty,
   metadataRowsOfProperty,
+  resolveMetadataProperty,
   type MetadataPropertyMatch,
   type ResolveMetadataPropertyInput,
 } from '@/db/read/metadataProperty'
@@ -142,7 +143,7 @@ export async function currentPropertyRow(
 /**
  * The current row of each of a seed's properties (see currentPropertyRow), plus a row for each
  * property that has a pending value but no row yet. Rows group by property_id, rows with none by
- * stored name, as getMetadataLatest numbers them. `propertyKey` is the property's schema key.
+ * stored name, as getMetadataLatest numbers them. Properties the schema file dropped are left out. `propertyKey` is the property's schema key.
  */
 export async function currentPropertyRows(
   seed: PropertyRowSeed,
@@ -178,6 +179,8 @@ export async function currentPropertyRows(
   })
   for (const [propertyName, overlaid] of pending) {
     if (overlaid.stagedPath !== undefined) continue
+    const property = await resolveMetadataProperty({ propertyName, ...seed }, db, { onAmbiguousModel: 'none' })
+    if (property?.isDropped) continue
     out.push({ ...overlayRow(undefined, overlaid, { seedLocalId, propertyName })!, propertyKey: null })
   }
   return out

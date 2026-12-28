@@ -15,6 +15,8 @@ import {
   toSchemaPropertyName,
 } from '@/helpers/metadataPropertyNames'
 import { metadataPropertyKeyColumn } from '@/db/read/metadataProperty'
+import { livePropertiesOf, ofLiveProperty } from '@/db/read/liveProperties'
+import type { PropertyDefinition } from '@/helpers/propertyDefinition'
 import { VersionsType } from '@/seedSchema'
 // Dynamic import to break circular dependency: Model -> Item -> Model
 // import { Model } from '@/Model/Model'
@@ -629,7 +631,7 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
             storageType: propertiesTable.storageType,
           })
           .from(propertiesTable)
-          .where(eq(propertiesTable.modelId, modelRecords[0].id))
+          .where(livePropertiesOf(modelRecords[0].id))
         
         propertyNames = propertyRecords.map((r: { name: string | null }) => r.name).filter((name: string | null): name is string => Boolean(name))
         for (const r of propertyRecords) {
@@ -1041,6 +1043,7 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
               and(
                 eq(metadata.seedLocalId, seedLocalId),
                 eq(metadata.versionLocalId, versionLocalId),
+                ofLiveProperty(),
               ),
             )
 
@@ -1162,7 +1165,7 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     const modelName = props.modelName as string
     const known = new Set(propertyNames)
     const problems: import('./errors').ItemCreateProblem[] = []
-    let definitions: Record<string, import('../helpers/propertyDefinition').PropertyDefinition> | undefined
+    let definitions: Record<string, PropertyDefinition> | undefined
 
     for (const [key, value] of Object.entries(props)) {
       if (Item.CREATE_METADATA_KEYS.has(key) || skipKeys.has(key)) continue
@@ -1647,6 +1650,9 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
         continue
       }
 
+      // The schema file dropped it after the item loaded
+      if ((propertyInstance.propertyDef as PropertyDefinition | undefined)?.isDropped) continue
+
       // Include if it's a model property
       const isModelProp = this._isModelProperty(key, modelSchemaKeys)
       if (isModelProp) {
@@ -1840,7 +1846,7 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
                 refSeedType: metadata.refSeedType,
               })
               .from(metadata)
-              .where(and(eq(metadata.seedLocalId, watchedSeedLocalId), eq(metadata.versionLocalId, versionLocalId)))
+              .where(and(eq(metadata.seedLocalId, watchedSeedLocalId), eq(metadata.versionLocalId, versionLocalId), ofLiveProperty()))
               .orderBy(metadata.propertyName)
           type PropertyKeyRow = Awaited<ReturnType<typeof readPropertyKeyRows>>[number]
 

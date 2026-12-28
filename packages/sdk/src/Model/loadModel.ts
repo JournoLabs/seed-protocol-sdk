@@ -2,6 +2,7 @@ import type { ModelMachineContext } from './service/modelMachine'
 // Model and Schema are imported dynamically: Model.ts -> loadModel -> Schema.ts -> Model.ts
 import { BaseDb } from '@/db/Db/BaseDb'
 import { models as modelsTable, properties as propertiesTable } from '@/seedSchema/ModelSchema'
+import { livePropertiesOf } from '@/db/read/liveProperties'
 import { eq, and, isNull } from 'drizzle-orm'
 import { generateId } from '@/helpers'
 import { isInternalSchema } from '@/helpers/constants'
@@ -208,7 +209,7 @@ export async function loadModel(context: ModelMachineContext, isStopped: () => b
         const propertyRecords = await db
           .select()
           .from(propertiesTable)
-          .where(eq(propertiesTable.modelId, modelRecord.id))
+          .where(livePropertiesOf(modelRecord.id))
 
         // Properties are now loaded via liveQuery, not passed through context
         // The property records are used by liveQuery to populate ModelProperty instances

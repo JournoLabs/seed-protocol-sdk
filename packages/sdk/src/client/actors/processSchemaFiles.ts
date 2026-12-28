@@ -1,9 +1,9 @@
 import { ClientManagerContext } from "@/types/machines"
 import { isInternalSchema } from "@/helpers/constants"
 import { listLatestSchemaFiles, loadAllSchemasFromDb, readSchemaFile } from "@/helpers/schema"
-import { applySchemaFile, createModelsForSchemaFile } from "@/helpers/schemaApply"
+import { applySchemaFile, createModelsForSchemaFile, findDroppedPropertyIds } from "@/helpers/schemaApply"
 import { BaseDb } from "@/db/Db/BaseDb"
-import { schemas as schemasTable } from "@/seedSchema/SchemaSchema"
+import { schemas as schemasTable, type SchemaType } from "@/seedSchema/SchemaSchema"
 import { importJsonSchema, syncSchemaFromSource } from "@/imports/json"
 import { SchemaFileFormat } from "@/types/import"
 import { BaseFileManager } from "@/helpers/FileManager/BaseFileManager"
@@ -119,7 +119,8 @@ export function processSchemaFiles(context: ClientManagerContext): Promise<{ [mo
 
 /**
  * Applies each schema's newest version file that its row hasn't applied: no row with the file's
- * id, or a published row at an older version. Drafts keep their edits. A file named like a schema
+ * id, a published row at an older version, or one at this version whose dropped properties aren't
+ * marked yet (applied by 0.8.6 or earlier). Drafts keep their edits. A file named like a schema
  * this init applied under another id is skipped (an earlier id's leftover).
  */
 async function applyPendingSchemaFiles(appliedNames: Set<string>): Promise<void> {
@@ -133,15 +134,16 @@ async function applyPendingSchemaFiles(appliedNames: Set<string>): Promise<void>
     return
   }
   const rows = await db
-    .select({ schemaFileId: schemasTable.schemaFileId, version: schemasTable.version, isDraft: schemasTable.isDraft })
+    .select()
     .from(schemasTable)
-  const rowById = new Map(rows.map((row: { schemaFileId: string | null }) => [row.schemaFileId, row]))
+  const rowById = new Map<string | null, SchemaType>(rows.map((row: SchemaType) => [row.schemaFileId, row]))
   for (const info of files) {
     if (isInternalSchema(info.name, info.schemaFileId)) continue
-    const row = rowById.get(info.schemaFileId ?? null) as { version: number; isDraft: boolean | null } | undefined
-    if (row ? row.isDraft || row.version >= info.version : appliedNames.has(info.name)) continue
+    const row = rowById.get(info.schemaFileId ?? null)
+    if (row ? row.isDraft || row.version > info.version : appliedNames.has(info.name)) continue
     try {
       const file = await readSchemaFile(info.filePath)
+      if (file && row?.version === info.version && (await findDroppedPropertyIds(db, file, row)).size === 0) continue
       if (file) await applySchemaFile({ ...file, id: file.id ?? info.schemaFileId }, { store: false })
     } catch (error) {
       // The schema stays as its rows have it; the next init tries the file again

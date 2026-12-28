@@ -10,6 +10,7 @@ import { BaseDb } from '@/db/Db/BaseDb'
 import { schemas as schemasTable } from '@/seedSchema/SchemaSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { models as modelsTable, properties as propertiesTable } from '@/seedSchema/ModelSchema'
+import { livePropertiesOf } from '@/db/read/liveProperties'
 import { eq, desc, and, inArray } from 'drizzle-orm'
 import { createReactiveProxy } from '@/helpers/reactiveProxy'
 import { ConflictError, ConflictResult } from '@/Schema/errors'
@@ -769,7 +770,7 @@ export class Schema {
         const db = BaseDb.getAppDb()
         if (propertyContexts.length === 0 && modelDbId && db) {
           const { ModelProperty } = await import('../ModelProperty/ModelProperty')
-          const rows = await db.select().from(propertiesTable).where(eq(propertiesTable.modelId, modelDbId))
+          const rows = await db.select().from(propertiesTable).where(livePropertiesOf(modelDbId))
           propertyContexts = rows.map((row: typeof propertiesTable.$inferSelect) => {
             const cached = row.schemaFileId ? ModelProperty.getById(row.schemaFileId) : undefined
             return cached
