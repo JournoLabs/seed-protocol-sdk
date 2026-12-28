@@ -5,6 +5,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
 import { waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
@@ -138,12 +139,10 @@ testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
     await importJsonSchema({ contents: JSON.stringify(schema) })
 
     const { Model } = await import('@/Model/Model')
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
+    await waitUntilOrThrow(() => {
       const names = Model.findByModelType('value_report')?.properties?.map((p) => p.name) ?? []
-      if (['title', 'wordCount', 'publishedAt'].every((n) => names.includes(n))) break
-      await new Promise((r) => setTimeout(r, 100))
-    }
+      return ['title', 'wordCount', 'publishedAt'].every((n) => names.includes(n))
+    }, "value_report's properties")
 
     const helpers = await import('../../test-utils/getPublishPayloadIntegrationHelpers')
     await helpers.ensureModelUidsForGetPublishPayloadTest(['ValueReport'], SCHEMA_NAME)
