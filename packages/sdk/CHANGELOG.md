@@ -20,7 +20,7 @@ All notable changes to this package are documented in this file.
 
 - `saveNewVersion` after only a model rename writes a version, and waits for model renames that are still being saved.
 - Renaming a model also renames items still being created. Drafts and the model drop the old name's EAS schema uid, so the next publish looks up the new one.
-- A published property's row records the EAS schema it was attested under. It kept the one it had before, and revoking the attestation would have named the wrong schema.
+- A published Seed's row and a published property's row record the EAS schema they were attested under. They kept what they had before: a draft whose model was renamed before its publish couldn't be unpublished, and revoking a property attestation could name the wrong schema.
 - The local query source names a seed whose stored attestation has no schema name after its EAS schema, also when its model was renamed since.
 
 ## 0.8.6 (2026-12-27)

@@ -507,8 +507,9 @@ export async function applySchemaFile(
     // An SDK without earlier names (ADR 0043) can have applied this file, and left them out
     const recorded = [...(await modelRowsOf(file))].every(
       ([name, model]) =>
-        mergePreviousNames(name, model.previousNames, file.models[name].previousNames).length ===
-        mergePreviousNames(name, model.previousNames).length,
+        // The row's own name too: a rename back that isn't in a version yet left the file's list
+        mergePreviousNames(name, [model.name], model.previousNames, file.models[name].previousNames).length ===
+        mergePreviousNames(name, [model.name], model.previousNames).length,
     )
     if (recorded && Number(linked) >= Object.keys(file.models).length) schemaRecord = row
   }

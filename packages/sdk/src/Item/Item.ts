@@ -52,7 +52,7 @@ import { getItemProperties } from '@/db/read/getItemProperties'
 import { createNewItem } from '@/db/write/createNewItem'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { watchEntityRows } from '@/browser/db/changeFeed'
-import { properties as propertiesTable } from '@/seedSchema'
+import { properties as propertiesTable, seeds } from '@/seedSchema'
 import { modelPropertiesToObject } from '@/helpers/model'
 import { ModelPropertyDataTypes, isDataType, normalizeDataType } from '@/helpers/property'
 import { isStorageSeedRef } from '@/helpers/relationSeedRef'
@@ -1277,7 +1277,14 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     if (!seedUid) {
       throw new Error('Item is not published. Cannot unpublish.')
     }
-    const seedSchemaUid = this.schemaUid
+    // The row first: publish records the schema it attested under there, and this instance can hold
+    // the one of a name its model had before.
+    const [seedRow] = await BaseDb.getAppDb()
+      .select({ schemaUid: seeds.schemaUid })
+      .from(seeds)
+      .where(eq(seeds.localId, this.seedLocalId))
+      .limit(1)
+    const seedSchemaUid = seedRow?.schemaUid || this.schemaUid
     if (!seedSchemaUid) {
       throw new Error('Item has no schema UID. Cannot unpublish.')
     }

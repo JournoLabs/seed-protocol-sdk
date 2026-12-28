@@ -45,7 +45,7 @@ describe('recordDirectAttestation', () => {
     const result = await record('seed', {})
     expect(result).toEqual({ uids: [UID_A], attestationMs: 1_700 })
     expect(written()).toEqual([
-      [{ seed: { seedLocalId: 'post', seedUid: UID_A, publisher: ATTESTER, attestationCreatedAt: 1_700 } }],
+      [{ seed: { seedLocalId: 'post', seedUid: UID_A, schemaUid: '0x1', publisher: ATTESTER, attestationCreatedAt: 1_700 } }],
       { attemptId: 'attempt1' },
     ])
   })

@@ -1,5 +1,6 @@
 import { encodeEventTopics, keccak256, parseAbi, stringToHex, type Address, type Hex } from 'viem'
 import { entryPoint06Address } from 'viem/account-abstraction'
+import { easName, seedSchemaUid } from '@seedprotocol/eas'
 import { getPublishConfig } from '../config'
 import { getPublishPublicClient } from './chainClient'
 
@@ -110,7 +111,10 @@ function logsOfUserOp<L extends ReceiptLog>(logs: readonly L[], entryPoint: Addr
   return logs.filter((l) => l.logIndex != null && l.logIndex > start && l.logIndex < userOpLogIndex)
 }
 
-/** The uids of the Seeds of `modelName` that `sender` attested in the UserOp. */
+/**
+ * The uids of the Seeds of `modelName` that `sender` attested in the UserOp, under any name the
+ * model has had: an item published again after a rename keeps its Seed's schema (ADR 0043).
+ */
 async function seedUidsOfUserOp(params: {
   entryPoint: Address
   sender: Address
@@ -118,14 +122,18 @@ async function seedUidsOfUserOp(params: {
   userOpLogIndex: number
   modelName: string
 }): Promise<string[]> {
-  const { getEasSchemaUidForModel } = await import('@seedprotocol/sdk')
+  const { getEasSchemaUidForModel, nameMatchLevels } = await import('@seedprotocol/sdk')
   const { getAttestedUidsFromReceipt } = await import('./easDirect')
   const schemaUid = await getEasSchemaUidForModel(params.modelName)
   if (!schemaUid) throw new Error(`findPublishByNonceKey: no EAS schema uid for model ${params.modelName}`)
+  const earlier = (await nameMatchLevels()).previousNames(params.modelName)
+  const schemaUids = new Set(
+    [schemaUid, ...earlier.map((name) => seedSchemaUid(`bytes32 ${easName(name)}`))].map((uid) => uid.toLowerCase()),
+  )
   const receipt = await getPublishPublicClient().getTransactionReceipt({ hash: params.transactionHash })
   const logs = logsOfUserOp(receipt.logs, params.entryPoint, params.userOpLogIndex)
   return getAttestedUidsFromReceipt({ logs }, getPublishConfig().easContractAddress, params.sender)
-    .filter((a) => a.schemaUid.toLowerCase() === schemaUid.toLowerCase())
+    .filter((a) => schemaUids.has(a.schemaUid.toLowerCase()))
     .map((a) => a.uid)
 }
 

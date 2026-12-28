@@ -21,10 +21,13 @@ import { Schema } from '@/Schema/Schema'
 import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { writeModelToDb } from '@/helpers/db'
 import { Item } from '@/Item/Item'
+import { getPublishGraph } from '@/db/read/publishGraph'
+import { recordPublishRequests } from '@/db/write/recordPublishRequests'
 import { importJsonSchema } from '@/imports/json'
 import { generateId } from '@/helpers'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../test-utils/client-init'
 
+const PUBLISHER = '0x1234567890123456789012345678901234567890'
 const AUTHOR_UID = '0x' + 'a'.repeat(64)
 const randomUid = () =>
   '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
@@ -308,6 +311,52 @@ describe('renaming a model that has items', () => {
     expect(Object.entries(saved.models)).toEqual([
       ['RrWriter', expect.objectContaining({ id: ids.model, previousNames: ['RrAuthor'] })],
     ])
+  })
+
+  it('a restart before the version is saved keeps a rename back to an earlier name', async () => {
+    const { ids, schemaName, apply } = newSchema()
+    await apply(1, 'RbAuthor')
+    await apply(2, 'RbWriter', ['RbAuthor'])
+    await renameTo(ids.model, 'RbAuthor')
+    Schema.evict(schemaName)
+    Model.evictForSchema(schemaName)
+
+    await apply(2, 'RbWriter', ['RbAuthor'])
+    expect(await rowName(ids.model)).toBe('RbAuthor')
+    expect(await previousNames(ids.model)).toEqual(['RbWriter'])
+  })
+
+  it('records the schema a draft renamed before its publish was attested under', async () => {
+    const { ids, schemaName, apply } = newSchema()
+    await apply(1, 'RuAuthor')
+    const item = await createDraft('RuAuthor', schemaName)
+    await renameTo(ids.model, 'RuWriter')
+    const seedUid = randomUid()
+    const seedSchema = seedSchemaUid('bytes32 ru_writer')
+    await recordPublishRequests([
+      { seed: { seedLocalId: item.seedLocalId, seedUid, schemaUid: seedSchema, publisher: PUBLISHER, attestationCreatedAt: Date.now() } },
+    ])
+    expect((await types(item.seedLocalId)).seed).toEqual({ type: 'ru_writer', schemaUid: seedSchema })
+  })
+
+  it("a draft whose publish failed after the rename publishes under the new name", async () => {
+    const { ids, schemaName, apply } = newSchema()
+    await apply(1, 'RqAuthor')
+    const item = await createDraft('RqAuthor', schemaName)
+    await db().update(seeds).set({ schemaUid: null }).where(eq(seeds.localId, item.seedLocalId))
+    const attempt = generateId()
+    await db().insert(publishAttempts).values({
+      id: attempt, seedLocalId: item.seedLocalId, seedLocalIds: JSON.stringify([item.seedLocalId]),
+      step: 'multiPublish', status: 'sending', requests: '[]', sender: '0x1', attester: '0x1', chainId: 1,
+      createdAt: Date.now(), updatedAt: Date.now(),
+    })
+    await renameTo(ids.model, 'RqWriter')
+    await db().delete(publishAttempts).where(eq(publishAttempts.id, attempt))
+    const root = async () => (await getPublishGraph(item as any)).nodes.find((node) => node.kind === 'root')!
+    expect((await root()).seedSchemaUid).toBeUndefined()
+    // Once attested under it, that is the Seed's schema
+    await publish(item.seedLocalId)
+    expect((await root()).seedSchemaUid).toBe(seedSchemaUid('bytes32 rq_author'))
   })
 
   it('renames freely when the EAS name stays the same', async () => {

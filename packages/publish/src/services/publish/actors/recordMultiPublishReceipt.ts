@@ -85,6 +85,7 @@ export async function recordMultiPublishReceipt<R extends MultiPublishRequestLik
             seed: {
               seedLocalId: req.localId,
               seedUid: seedUid!,
+              schemaUid: req.seedSchemaUid,
               publisher: publisherAddress,
               attestationCreatedAt: attMs,
             },

@@ -10,6 +10,8 @@ type Tx = NonNullable<ReturnType<typeof BaseDb.getAppDb>>
 export type UpdateSeedUidProps = {
   seedLocalId: string
   seedUid: string
+  /** The EAS schema the seed was attested under. A revocation has to name it. */
+  schemaUid?: string
   publisher?: string
   /** Unix ms when the seed attestation was created (EAS / chain time). */
   attestationCreatedAt?: number
@@ -25,7 +27,7 @@ export type UpdateSeedUidProps = {
  * With `db` (a transaction), it writes there instead of in a transaction of its own.
  */
 export const updateSeedUid = async (
-  { seedLocalId, seedUid, publisher, attestationCreatedAt }: UpdateSeedUidProps,
+  { seedLocalId, seedUid, schemaUid, publisher, attestationCreatedAt }: UpdateSeedUidProps,
   { db }: { db?: Tx } = {},
 ): Promise<void> => {
   if (!seedLocalId || !seedUid) {
@@ -55,6 +57,7 @@ export const updateSeedUid = async (
       .update(seeds)
       .set({
         uid: seedUid,
+        ...(schemaUid && { schemaUid }),
         ...(replacesSeedAttestation && { revokedAt: null, attestationRaw: null }),
         ...(shouldSetPublisher && { publisher: normalizedPublisher }),
         ...(attestationCreatedAt != null && { attestationCreatedAt }),

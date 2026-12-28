@@ -21,6 +21,7 @@ All notable changes to this project will be documented in this file.
 - `getConnectedAccount`, the automation helpers on `/thirdweb` and `ConnectButton`'s retry after a reload find an in-app session whose token is only under thirdweb's default localStorage key. Called before anything had copied the token, they found no wallet.
 - With EIP-7702 in-app wallets on a local chain, `ensureSmartWalletThenPublish` and a revoke with no registered wallet say to set `thirdweb.modularWalletMode` to `'EOA'`. They asked the user to connect a wallet. `getConnectedAccount` throws that error instead of returning null.
 - Publishing an edit of an item whose model was renamed no longer requires the new name's model schema, so an automation key can publish it. The Version stays under the Seed's own schema.
+- `findPublishByNonceKey` with `modelName` also finds a Seed attested under an earlier name of the model, as when an item is unpublished and published again after a rename.
 
 ## 0.8.6 (2026-12-27)
 
