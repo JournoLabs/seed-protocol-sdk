@@ -195,6 +195,13 @@ const propertyIdsOf = (models: SchemaFileFormat['models'] | undefined): string[]
     Object.values(model?.properties ?? {}).flatMap((prop) => propertyId(prop) ?? []),
   )
 
+/** Whether two properties of one model have the same id. */
+const sharesPropertyIds = (file: SchemaFileFormat): boolean =>
+  Object.values(normalizeSchemaModels(file.models ?? {})).some((model) => {
+    const ids = Object.values(model?.properties ?? {}).flatMap((prop) => propertyId(prop) ?? [])
+    return new Set(ids).size < ids.length
+  })
+
 const parseSchemaData = (data: string | null | undefined): SchemaFileFormat | undefined => {
   if (!data) return undefined
   try {
@@ -210,7 +217,8 @@ const parseSchemaData = (data: string | null | undefined): SchemaFileFormat | un
  * aren't marked dropped yet. Earlier versions are the content the row last applied and the stored
  * version files, which also finds what 0.8.6 and earlier dropped without marking it. A property
  * no version had was added in code and isn't saved in one yet, so it isn't dropped. Neither is one
- * another schema of its model still has, nor any when `file` is older than the version applied.
+ * another schema of its model still has, nor any when `file` is older than the version applied. A
+ * row whose name `file` gives another id is that property's row, not a dropped one.
  */
 export async function findDroppedPropertyIds(
   db: Db,
@@ -220,12 +228,15 @@ export async function findDroppedPropertyIds(
   const modelIds = Object.values(file.models).flatMap((model) => (model.id ? [model.id] : []))
   if (modelIds.length === 0 || (row && row.version > file.version)) return new Set()
   const inFile = new Set(propertyIdsOf(file.models))
-  const live: { id: string | null }[] = await db
-    .select({ id: propertiesTable.schemaFileId })
+  const namesInFile = new Map(Object.values(file.models).map((model) => [model.id, model.properties ?? {}]))
+  const live: { id: string | null; name: string; modelId: string }[] = await db
+    .select({ id: propertiesTable.schemaFileId, name: propertiesTable.name, modelId: modelsTable.schemaFileId })
     .from(propertiesTable)
     .innerJoin(modelsTable, eq(propertiesTable.modelId, modelsTable.id))
     .where(and(inArray(modelsTable.schemaFileId, modelIds), eq(propertiesTable.isDropped, false)))
-  const missing = live.flatMap(({ id }) => (id && !inFile.has(id) ? [id] : []))
+  const missing = live.flatMap(({ id, name, modelId }) =>
+    id && !inFile.has(id) && !Object.hasOwn(namesInFile.get(modelId) ?? {}, name) ? [id] : [],
+  )
   if (missing.length === 0) return new Set()
 
   const earlier = new Set<string>()
@@ -700,7 +711,9 @@ export async function applySchemaFile(
 
 /**
  * Stores the file as its version file. A stored file of the same id and version is kept when its
- * content is the same; otherwise `onChangedContent` decides.
+ * content is the same, and replaced when two properties of a model share an id in it: 0.8.6 stored a
+ * file so when it gave a new property the id of the one renamed from its name. Otherwise
+ * `onChangedContent` decides.
  */
 async function storeSchemaFile(
   file: SchemaFileFormat,
@@ -717,21 +730,24 @@ async function storeSchemaFile(
     file.metadata = stored.metadata
     return sameVersion.filePath
   }
-  if (onChangedContent === 'throw') {
+  const damaged = !!stored && sharesPropertyIds(stored)
+  if (onChangedContent === 'throw' && !damaged) {
     throw new Error(
       `Schema ${file.metadata.name} v${file.version} already exists with different content ` +
         `(schema id ${file.id}). Bump the schema's version, or delete the existing file first.`,
     )
   }
-  if (onChangedContent === 'bump') {
+  if (onChangedContent === 'bump' && !damaged) {
     file.version = Math.max(...versions.map((info) => info.version)) + 1
     logger(`Schema ${file.metadata.name} content changed, storing it as v${file.version}`)
     return writeSchemaFile(file)
   }
-  console.warn(
-    `[seed] schema ${file.metadata.name} v${file.version}: content changed but id ` +
-      `${file.id} and version did not; replacing the stored schema file. Bump "version" when the schema changes.`,
-  )
+  if (!damaged) {
+    console.warn(
+      `[seed] schema ${file.metadata.name} v${file.version}: content changed but id ` +
+        `${file.id} and version did not; replacing the stored schema file. Bump "version" when the schema changes.`,
+    )
+  }
   const filePath = await writeSchemaFile(file)
   if (sameVersion.filePath !== filePath) {
     const fs = await BaseFileManager.getFs()

@@ -563,6 +563,10 @@ export async function upsertPropertyRow(
     return { row: { ...existing, isDropped: false }, changed: true }
   }
 
+  // A dropped property found by its name is a new one: with the old id, which the schema's version
+  // files list, the next init would mark it dropped again
+  const keepStoredId = options.keepStoredSchemaFileId && (foundById || !existing?.isDropped)
+
   let refModelId = input.refModelId ?? null
   if (input.refModelName && input.refModelId == null) {
     refModelId = (await findOrCreateRefModelRow(db, input.refModelName, input.modelId)).id ?? null
@@ -573,7 +577,7 @@ export async function upsertPropertyRow(
     modelId: input.modelId,
     dataType: input.dataType ? normalizeDataType(input.dataType) : (existing?.dataType ?? ''),
     schemaFileId:
-      (options.keepStoredSchemaFileId && existing?.schemaFileId) || input.schemaFileId || existing?.schemaFileId || null,
+      (keepStoredId && existing?.schemaFileId) || input.schemaFileId || existing?.schemaFileId || null,
     refModelId,
     refValueType: input.refValueType ? normalizeDataType(input.refValueType) : null,
     required: input.required ?? existing?.required ?? false,

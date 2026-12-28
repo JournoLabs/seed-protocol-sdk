@@ -726,7 +726,7 @@ export async function writeModelToDb(
       for (const [propName, propData] of Object.entries(data.properties ?? {})) {
         const refModelName = propData.refModelName || propData.ref
         const storage = propertyStorageColumns(propData)
-        // A stored row keeps its id; the given or a generated one is for a new row.
+        // A stored row keeps its id; the given or a generated one is for a new row, or one a schema file dropped.
         await upsertPropertyRow(
           tx,
           {

@@ -11,7 +11,8 @@ import { applySchemaFile, deriveSchemaFileId } from '@/helpers/schemaApply'
 import { processSchemaFilesOnce } from '@/client/actors/processSchemaFiles'
 import { appendOutboxOp } from '@/outbox'
 import { drainOutbox, outboxIdleForTests, pauseOutboxDrainForTests } from '@/outbox/outbox'
-import { writePropertyToDb } from '@/helpers/db'
+import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
+import { writeModelToDb, writePropertyToDb } from '@/helpers/db'
 import { ModelProperty } from '@/ModelProperty/ModelProperty'
 import { Schema } from '@/Schema/Schema'
 import { readSchemaFile } from '@/helpers/schema'
@@ -104,6 +105,19 @@ testDescribe('properties a schema file drops', () => {
     expect(model.properties.map((property) => property.key)).toEqual(live)
   }, 60_000)
 
+  it('are dropped by a file changed in place at the same version too', async () => {
+    const config = (props: Record<string, string>) => processSchemaFilesOnce({ schema: idFile('Place', 1, props) as never })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await config({ title: 'a', other: 'b' })
+    await config({ other: 'b' })
+    expect(modelNames('Place')).toEqual(['other'])
+    // Put back, then dropped by a later version: what the heads-up for 0.8.6 rows recommends
+    await config({ title: 'a', other: 'b' })
+    expect(modelNames('Place')).toEqual(['other', 'title'])
+    await applySchemaFile(idFile('Place', 2, { other: 'b' }))
+    expect(modelNames('Place')).toEqual(['other'])
+  }, 60_000)
+
   it('gives a new property without an id its own when a renamed one had its name', async () => {
     await applySchemaFile(idFile('NoId', 1, { a: 'A', b: 'B' }))
     const before = await rowOf('NoId', 'B')
@@ -130,6 +144,31 @@ testDescribe('properties a schema file drops', () => {
     const { schemaFile } = await applySchemaFile(file)
     expect(schemaFile.models.Post.properties.title.id).toBe(deriveSchemaFileId('Blog', 'Post', 'title', '2'))
     expect(schemaFile.models.Post.properties.title.id).toBe('f6dbf495e8')
+  }, 60_000)
+
+  it('repairs a stored file in which 0.8.6 gave a renamed and a new property one id', async () => {
+    const v2 = () => idFile('Shares', 2, { c: 'B', b: null })
+    await applySchemaFile(idFile('Shares', 1, { b: 'B' }))
+    const { id } = await rowOf('Shares', 'B')
+    // As 0.8.6 left it: both have the id in the file, and the row kept its old name
+    const { filePath } = await applySchemaFile(idFile('Shares', 2, { b: 'B' }))
+    await BaseFileManager.saveFile(filePath!, JSON.stringify(idFile('Shares', 2, { c: 'B', b: 'B' })))
+
+    await applySchemaFile(v2())
+    expect(await rowOf('Shares', 'B')).toMatchObject({ id, name: 'c' })
+    expect(modelNames('Shares')).toEqual(['b', 'c'])
+    expect((await applySchemaFile(v2())).skipped).toBe(true)
+  }, 60_000)
+
+  it('applies a file once when an edited row keeps the id it had', async () => {
+    await applySchemaFile(idFile('EditedId', 1, { title: 'a' }))
+    await BaseDb.getAppDb()!
+      .update(propertiesTable)
+      .set({ isEdited: true })
+      .where(eq(propertiesTable.schemaFileId, 'EditedId-a'))
+    await applySchemaFile(idFile('EditedId', 2, { title: 'b' }))
+    expect((await applySchemaFile(idFile('EditedId', 2, { title: 'b' }))).skipped).toBe(true)
+    expect((await rowOf('EditedId', 'a')).isDropped).toBe(false)
   }, 60_000)
 
   it('are no longer listed by an item that is already loaded', async () => {
@@ -244,6 +283,17 @@ testDescribe('properties a schema file drops', () => {
       await ModelProperty.create({ modelName: 'CodeAddNote', modelId: (await rowOf('CodeAdd', 'b')).modelId, name: 'title', dataType: 'Text' } as never)
       await vi.waitFor(() => expect(modelNames('CodeAdd')).toEqual(['other', 'title']), { timeout: WAIT_TIMEOUT_MS })
       expect((await rowsOf('CodeAdd')).filter((row) => row.name === 'title' && !row.isDropped)).toHaveLength(1)
+    }, 60_000)
+
+    it("keeps one a model write adds under a dropped one's name through the next init", async () => {
+      await applySchemaFile(idFile('ModelAdd', 1, { title: 'a', other: 'b' }))
+      const { schemaRecord } = await applySchemaFile(idFile('ModelAdd', 2, { other: 'b' }))
+      const dropped = await rowOf('ModelAdd', 'a')
+      const properties = { title: { dataType: 'Text' } }
+      await writeModelToDb('ModelAdd-note', { modelName: 'ModelAddNote', schemaId: schemaRecord.id!, properties })
+      await processSchemaFilesOnce({})
+      const title = (await rowsOf('ModelAdd')).find((row) => row.name === 'title')
+      expect(title).toMatchObject({ id: dropped.id, isDropped: false })
     }, 60_000)
 
     it('saveNewVersion does not write one back into the file', async () => {

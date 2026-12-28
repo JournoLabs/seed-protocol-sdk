@@ -7,7 +7,7 @@ All notable changes to this package are documented in this file.
 #### Breaking
 
 - **Breaking:** A model can't take a name that another model of its schema had before. `Model.create` throws the new `ModelNameRetiredError` (`modelName`, `heldBy`); a rename to such a name leaves the model's name as it was, with the error in `lastSaveError`. A schema file that lists a name both as a model and in `previousNames` is refused.
-- **Breaking:** A property that a schema file drops is no longer listed in `model.properties` or `item.properties`, validated or published. It used to stay on the model, renamed `<name>_dropped_<n>` when another property took its name. Its row and the items' values stay in the database, and a later file with its `id`, or its name and no `id`, brings both back. Properties that 0.8.6 or earlier left on a model are removed from it at the next init, found by comparing the stored version files. One that was dropped by changing `config.schema` without raising its `version` can't be found that way, because the older file was overwritten.
+- **Breaking:** A property that a schema file drops is no longer listed in `model.properties` or `item.properties`, validated or published. It used to stay on the model, renamed `<name>_dropped_<n>` when another property took its name. This includes a property that was added in code and saved with `saveNewVersion`, when a later `config.schema` doesn't have it. Its row and the items' values stay in the database, and a later file with its `id`, or its name and no `id`, brings both back. Properties that 0.8.6 or earlier left on a model are removed from it at the next init, found by comparing the stored version files. One that was dropped by changing `config.schema` without raising its `version` can't be found that way, because the older file was overwritten.
 - **Breaking:** The `includeAllVersions` option of `Schema.all` is removed. It returned the same instances as without it. `listSchemas` lists the stored version files.
 
 #### Features
@@ -19,7 +19,7 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
-- A schema file that renames a property by `id` and adds a new one without an `id` under the old name applies both. The new property got the renamed one's id, so the rename was lost and the two shared a row. `transformImportToSchemaFile` no longer gives two properties one id either.
+- A schema file that renames a property by `id` and adds a new one without an `id` under the old name applies both. The new property got the renamed one's id, so the rename was lost and the two shared a row. Applying the same file again repairs a schema this happened to. `transformImportToSchemaFile` no longer gives two properties one id either.
 - `model.properties` in Node follows a schema file applied after the model loaded. It kept the list it loaded with.
 - `saveNewVersion` after only a model rename writes a version, and waits for model renames that are still being saved.
 - Renaming a model also renames items still being created. Drafts and the model drop the old name's EAS schema uid, so the next publish looks up the new one.

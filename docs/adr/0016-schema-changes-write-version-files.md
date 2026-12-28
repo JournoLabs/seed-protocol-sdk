@@ -100,10 +100,11 @@ everything that lists, validates or publishes a model's properties skips it
 - **What counts as dropped.** A property that the content last applied, or an older stored version
   file, had and the new file doesn't. A property added in code that no version file has yet stays,
   and so does one that another schema of the same model still has. An older file than the one applied
-  drops nothing, except a property whose name it gives to another.
+  drops nothing. Either way, a property whose name the file gives to another one is marked too, also when
+  another schema of the model has it, since a model has one property per name.
 - **Coming back.** A file with the property's `id` clears the flag and gives the row its name back,
-  and the items' values with it. So does a property with its name and no `id`, or one added in code
-  under its name.
+  and the items' values with it. So does a property with its name and no `id`. One added in code under its name takes the
+  row and its values too, with a new id.
 - **Sync.** An attested value of a dropped property is stored on its row and stays hidden. EAS has
   only names, so once another property has the name, the value goes to that one.
 - **Rows from 0.8.6 and earlier** are marked at the next init or apply by the same comparison. The
