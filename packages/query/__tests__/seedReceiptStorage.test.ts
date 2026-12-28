@@ -363,6 +363,44 @@ describe('storage entries', () => {
     expect(state).toBe('verified')
   })
 
+  it.each(['winner first', 'winner last'])(
+    'names the storage_transaction_id with the lesser time when both schemas tie on timeCreated, indexer order %s',
+    async (order) => {
+      const heldBody = utf8('<p>Held</p>')
+      const otherBody = utf8('<p>Other</p>')
+      const held = upload(heldBody)
+      const other = upload(otherBody)
+      const seed = seedRow({ definition: 'bytes32 html', time: T })
+      const version = versionRow(seed, { time: T + 1 })
+      const made = T + 5
+      // The id with the lesser `time` has the greater uid, so uid order alone names the other body.
+      const heldId = propertyRow(version, { definition: 'string storage_transaction_id', values: [held.txId], time: T + 2, timeCreated: made })
+      let otherId = heldId
+      for (let later = T + 3; lower(heldId.id) <= lower(otherId.id); later++) {
+        otherId = propertyRow(version, {
+          definition: 'bytes32 storage_transaction_id',
+          values: [bytes32Of(other.txId)],
+          time: later,
+          timeCreated: made,
+        })
+      }
+      const post = article(seed, T + 10)
+      const ids = order === 'winner first' ? [heldId, otherId] : [otherId, heldId]
+      serve([seed, version, ...ids, ...post.rows], [held, other])
+
+      const entry = { uid: lower(heldId.id), storageSeedUid: lower(seed.id), txId: held.txId, sha256: hex(heldBody) }
+      const [ofPost, ofSeed] = await seedReceipts([await read(post.seed.id), await read(seed.id)], { asOf: NOW })
+      expect(ofPost!.receipt!.storage).toEqual([{ key: 'html', ...entry }])
+      expect(ofSeed!.receipt!.storage).toEqual([{ key: 'storage_transaction_id', ...entry }])
+      expect(leftOutOf(ofSeed!)).toEqual([])
+      for (const result of [ofPost!, ofSeed!]) {
+        const { result: checked, state } = await verify(result.receipt!)
+        expect(checked.storage.status).toBe('passed')
+        expect(state).toBe('verified')
+      }
+    },
+  )
+
   it('hashes the body when the upload has no Content-SHA-256 tag', async () => {
     const body = utf8('<p>Untagged</p>')
     const item = dataItem(body, { tags: [{ name: 'Content-Type', value: 'text/html' }] })
