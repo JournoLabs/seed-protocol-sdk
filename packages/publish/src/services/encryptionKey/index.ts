@@ -8,6 +8,7 @@ import {
   getEncryptionKeysFromEas,
   type EncryptionKeyRegistration,
   encodeEasData,
+  ensureEasPlatform,
   ZERO_BYTES32,
 } from '@seedprotocol/eas'
 import { buildArweaveContentTags, getContentSha256, type PublishUploadData } from '@seedprotocol/sdk'
@@ -249,6 +250,8 @@ export async function getVerifiedEncryptionKey({ account: given }: { account: st
   const [account] = checksumAddresses([given])
   if (!account) return undefined
   const chainId = getPublishViemChain().id
+  // A script that never ran client.init has no EAS client yet; one already registered is kept.
+  ensureEasPlatform()
   for (const registration of await getEncryptionKeysFromEas({ attester: account })) {
     if (!isUsableKey(registration, account, chainId)) continue
     if ((await registrationStatusOnChain(registration, account)) === 'live') return registration
@@ -316,6 +319,7 @@ export async function registerEncryptionKey(
   }
   if (!(await getSchemaRecord(ENCRYPTION_KEY_SCHEMA_UID))) throw new EncryptionKeySchemaNotRegisteredError()
 
+  ensureEasPlatform()
   // Listed before attesting: the indexer may not show the new registration yet, and the earlier
   // ones are what this one replaces.
   const earlier = await getEncryptionKeysFromEas({ attester }).catch((err: unknown) => {

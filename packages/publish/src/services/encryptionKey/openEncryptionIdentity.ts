@@ -1,5 +1,5 @@
 import type { EncryptionIdentity, KeystoreUnlock } from '@seedprotocol/encryption'
-import { ZERO_BYTES32, bytes32ToArweaveTxId, checksumAddresses, getEncryptionKeysFromEas, type EncryptionKeyRegistration } from '@seedprotocol/eas'
+import { ZERO_BYTES32, bytes32ToArweaveTxId, checksumAddresses, ensureEasPlatform, getEncryptionKeysFromEas, type EncryptionKeyRegistration } from '@seedprotocol/eas'
 import { readArweaveRawAcrossGateways } from '@seedprotocol/sdk'
 import { EncryptionIdentityError } from '~/errors'
 import { getPublishViemChain } from '~/helpers/chainConfig'
@@ -74,6 +74,7 @@ async function confirmedRegistrations(given: string) {
   const [account] = checksumAddresses([given])
   if (!account) return { groups: [], currentKeyId: undefined }
   const chainId = getPublishViemChain().id
+  ensureEasPlatform()
   const listed = (await getEncryptionKeysFromEas({ attester: account, includeRevoked: true })).filter((r) => isUsableKey(r, account, chainId))
   const statuses = await Promise.all(listed.map((r) => registrationStatusOnChain(r, account)))
   const current = listed[statuses.indexOf('live')]

@@ -287,6 +287,28 @@ describe('openEncryptionIdentity', () => {
   }, 20_000)
 })
 
+// Batch 20 item 9
+test('reads registrations in a script that ran only initPublish', async () => {
+  const slot = BaseEasClient as unknown as { _impl: unknown }
+  const configured = slot._impl
+  const wasFetch = globalThis.fetch
+  slot._impl = null
+  // The default client's indexer request, answered over HTTP.
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(init?.body).includes('itemProperties') ? Response.json({ data: { itemProperties: indexer } }) : wasFetch(input, init)) as typeof fetch
+  try {
+    const identity = await createEncryptionIdentity()
+    const phrase = generateRecoveryPhrase()
+    const { uid } = await register(identity, [await phraseStanza(identity, phrase)])
+    expect((await getVerifiedEncryptionKey({ account: ACCOUNT }))?.uid).toBe(uid)
+    slot._impl = null
+    expect((await openEncryptionIdentity({ account: ACCOUNT, unlock: { recoveryPhrase: phrase } })).keyId).toBe(identity.keyId)
+  } finally {
+    slot._impl = configured
+    globalThis.fetch = wasFetch
+  }
+})
+
 describe('openEncryptionIdentity with includeRevoked', () => {
   test('opens the current key first, then revoked ones newest first, with one prompt each', async () => {
     const passkey = fakePasskey()
