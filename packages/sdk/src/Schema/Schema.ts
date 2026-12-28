@@ -70,11 +70,6 @@ export type SchemaHoldOption = {
  */
 export interface SchemaAllOptions extends SchemaHoldOption {
   /**
-   * If true, returns all versions of each schema. If false (default), returns only the latest version of each schema.
-   * @default false
-   */
-  includeAllVersions?: boolean
-  /**
    * If true, includes the internal Seed Protocol schema. If false (default), excludes it.
    * @default false
    */
@@ -483,18 +478,16 @@ export class Schema {
 
   /**
    * Get instantiated Schema objects for all schemas (from database and files)
-   * By default, returns only the latest version of each schema and excludes the internal Seed Protocol schema.
+   * Returns one instance per schema, at its latest version. `listSchemas` lists the stored version files.
    * Uses loadAllSchemasFromDb() as the single source of truth, which intelligently merges database and file data.
    * Takes no holds unless `hold: true`.
    * 
    * @param options - Configuration options
-   * @param options.includeAllVersions - If true, returns all versions of each schema. Default: false
    * @param options.includeInternal - If true, includes the internal Seed Protocol schema. Default: false
    * @returns Array of Schema instances
    */
   static async all(options: SchemaAllOptions = {}): Promise<Schema[]> {
     const {
-      includeAllVersions = false,
       includeInternal = false,
       waitForReady = false,
       readyTimeout = DEFAULT_READY_TIMEOUT_MS,
@@ -517,45 +510,35 @@ export class Schema {
           )
         })
     
-    // Filter to latest versions if needed
-    if (!includeAllVersions) {
-      // Group by schema name and keep only the latest version of each
-      const schemaMap = new Map<string, typeof filteredSchemas[0]>()
-      for (const schemaData of filteredSchemas) {
-        const schemaName = schemaData.schema.metadata?.name || ''
-        if (!schemaName) continue
-        
-        const existing = schemaMap.get(schemaName)
-        if (!existing || schemaData.schema.version > existing.schema.version) {
+    // Group by schema name and keep only the latest version of each
+    const schemaMap = new Map<string, typeof filteredSchemas[0]>()
+    for (const schemaData of filteredSchemas) {
+      const schemaName = schemaData.schema.metadata?.name || ''
+      if (!schemaName) continue
+      
+      const existing = schemaMap.get(schemaName)
+      if (!existing || schemaData.schema.version > existing.schema.version) {
+        schemaMap.set(schemaName, schemaData)
+      } else if (schemaData.schema.version === existing.schema.version) {
+        // If versions are equal, use updatedAt as tiebreaker
+        const currentUpdatedAt = new Date(schemaData.schema.metadata?.updatedAt || 0).getTime()
+        const existingUpdatedAt = new Date(existing.schema.metadata?.updatedAt || 0).getTime()
+        if (currentUpdatedAt > existingUpdatedAt) {
           schemaMap.set(schemaName, schemaData)
-        } else if (schemaData.schema.version === existing.schema.version) {
-          // If versions are equal, use updatedAt as tiebreaker
-          const currentUpdatedAt = new Date(schemaData.schema.metadata?.updatedAt || 0).getTime()
-          const existingUpdatedAt = new Date(existing.schema.metadata?.updatedAt || 0).getTime()
-          if (currentUpdatedAt > existingUpdatedAt) {
-            schemaMap.set(schemaName, schemaData)
-          }
         }
       }
-      filteredSchemas = Array.from(schemaMap.values())
     }
+    filteredSchemas = Array.from(schemaMap.values())
 
     // Create Schema instances using the schemaFileId from filtered data to ensure correct version
     const schemaInstances: Schema[] = []
-    const processedSchemaNames = new Set<string>()
-    
+
     for (const schemaData of filteredSchemas) {
       const schemaName = schemaData.schema.metadata?.name
       const schemaFileId = schemaData.schema.id
       const expectedVersion = schemaData.schema.version
       
       if (!schemaName) continue
-      
-      // Skip if we've already processed this schema name (to avoid duplicates)
-      if (processedSchemaNames.has(schemaName)) {
-        continue
-      }
-      processedSchemaNames.add(schemaName)
       
       // Try to use schemaFileId to ensure we load the correct version
       // First check if we have a cached instance by schemaFileId
