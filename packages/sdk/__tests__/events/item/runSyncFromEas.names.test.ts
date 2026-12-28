@@ -5,6 +5,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
 
 /**
  * ADR 0008: sync matches EAS names to local models and properties instead of reversing them.
@@ -121,12 +122,10 @@ describe('runSyncFromEas: names (ADR 0008)', () => {
     })
 
     const { Model } = await import('@/Model/Model')
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
+    await waitUntilOrThrow(() => {
       const names = Model.findByModelType('names_html_page')?.properties?.map((p) => p.name) ?? []
-      if (['published_at', 'coverURL', 'author'].every((n) => names.includes(n))) break
-      await new Promise((r) => setTimeout(r, 100))
-    }
+      return ['published_at', 'coverURL', 'author'].every((n) => names.includes(n))
+    }, "names_html_page's properties")
 
     // As an older SDK published them: the model as names_htmlpage.
     fakeEas.modelSchemas = [

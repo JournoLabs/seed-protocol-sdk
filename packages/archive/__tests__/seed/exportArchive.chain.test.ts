@@ -18,6 +18,7 @@ import { verifyArchiveAgainstChain } from '../../src/seed/verifyArchiveAgainstCh
 import { encodeCompositeUpload } from '../../../sdk/src/helpers/compositeUpload'
 import { waitForPendingOutboxOps } from '../../../sdk/src/outbox'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../../sdk/__tests__/test-utils/client-init'
+import { waitUntilOrThrow } from '../../../sdk/__tests__/test-utils/waitUntil'
 import { waitForIdle } from '../../../sdk/__tests__/test-utils/waitForIdle'
 
 /**
@@ -202,10 +203,7 @@ testDescribe('exportArchive from the chain', () => {
       },
     }
     await importJsonSchema({ contents: JSON.stringify(schema) })
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline && !Model.findByModelType('chain_note')?.properties?.length) {
-      await new Promise((r) => setTimeout(r, 100))
-    }
+    await waitUntilOrThrow(() => !!Model.findByModelType('chain_note')?.properties?.length, "chain_note's properties")
     setPreferredArweaveReadBaseUrls([GATEWAY])
   }, SETUP_HOOK_TIMEOUT_MS)
 

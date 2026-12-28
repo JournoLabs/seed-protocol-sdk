@@ -5,6 +5,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
 
 /**
  * ADR 0021: sync stores a removal (an attested `''` or zero bytes32) and a retraction (a property
@@ -134,12 +135,10 @@ testDescribe('runSyncFromEas: removed and retracted properties (ADR 0021)', () =
     await importJsonSchema({ contents: JSON.stringify(schema) })
 
     const { Model } = await import('@/Model/Model')
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
+    await waitUntilOrThrow(() => {
       const names = Model.findByModelType('clear_note')?.properties?.map((p) => p.name) ?? []
-      if (['title', 'summary', 'cover'].every((n) => names.includes(n))) break
-      await new Promise((r) => setTimeout(r, 100))
-    }
+      return ['title', 'summary', 'cover'].every((n) => names.includes(n))
+    }, "clear_note's properties")
 
     fakeEas.modelSchemas = [{ id: NOTE_SCHEMA, schema: 'bytes32 clear_note' }]
     fakeEas.seeds = [

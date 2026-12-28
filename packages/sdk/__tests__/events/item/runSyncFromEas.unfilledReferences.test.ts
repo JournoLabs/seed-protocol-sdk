@@ -5,6 +5,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
 
 /**
  * A relation value below 2^32 is a reference slot the publisher's multiPublish never filled (its
@@ -118,12 +119,10 @@ testDescribe('runSyncFromEas: unfilled references', () => {
     await importJsonSchema({ contents: JSON.stringify(schema) })
 
     const { Model } = await import('@/Model/Model')
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
+    await waitUntilOrThrow(() => {
       const names = Model.findByModelType('unfilled_post')?.properties?.map((p) => p.name) ?? []
-      if (['author', 'tags'].every((n) => names.includes(n))) break
-      await new Promise((r) => setTimeout(r, 100))
-    }
+      return ['author', 'tags'].every((n) => names.includes(n))
+    }, "unfilled_post's properties")
 
     const { BaseEasClient } = await import('@seedprotocol/eas')
     vi.spyOn(BaseEasClient, 'getEasClient').mockReturnValue({
