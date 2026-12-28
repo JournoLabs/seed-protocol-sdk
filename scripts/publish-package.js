@@ -160,15 +160,11 @@ async function publishSdk(skipTests = false) {
 }
 
 async function publishReact(skipTests = false) {
-  const reactDir = join(rootDir, 'packages', 'react')
-  console.log('\n📦 Publishing @seedprotocol/react...\n')
+  // Tests only: like every package but the SDK, React builds in its prepublishOnly.
   if (!skipTests) {
     await runCommand('node scripts/build-with-tests.js "true"', { cwd: rootDir })
   }
-  await withPublishableWorkspaceManifest(rootDir, 'packages/react', async () => {
-    await runCommand(npmPublishCommand(), { cwd: reactDir })
-  })
-  console.log('\n✅ @seedprotocol/react published successfully!\n')
+  await publishPackage('react')
 }
 
 async function publishPackage(packageName) {
