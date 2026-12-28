@@ -46,6 +46,19 @@ describe('schema files without ids', () => {
     expect(filled.models.Post!.properties.headline!.id).toBe('d594dfebd3')
   })
 
+  // `Article` was `Post`: the SDK's reusedModelName test checks the same vector.
+  it('get other ids for a model under the old name of a renamed one', () => {
+    const { models } = withSchemaIds<SidecarSchema>({
+      metadata: { name: 'Blog' },
+      models: {
+        Post: { properties: { title: { type: 'Text' } } },
+        Article: { id: '313a8733b8', properties: { title: { id: 'd594dfebd3', type: 'Text' } } },
+      },
+    })
+    expect([models.Post!.id, models.Post!.properties.title!.id]).toEqual(['74afd10c50', 'f6dbf495e8'])
+    expect([models.Article!.id, models.Article!.properties.title!.id]).toEqual(['313a8733b8', 'd594dfebd3'])
+  })
+
   it('check, sync and suggest against a sidecar written for the derived ids', () => {
     const sidecar = { schemaId: '5945b0f13a', '@context': { schema: 'https://schema.org/' }, terms: { '313a8733b8': 'schema:BlogPosting' } }
     const report = checkSidecar({ schema: handWritten, sidecar: syncSidecar({ schema: handWritten, sidecar }) })

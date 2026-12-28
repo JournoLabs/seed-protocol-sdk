@@ -20,13 +20,22 @@ export const deriveSchemaId = (...names: string[]): string =>
 export function withSchemaIds<T extends LensSchema>(schema: T): T {
   const name = schema.metadata?.name
   if (!name || !needsIds(schema)) return schema
+  // Ids are unique across the file, as the SDK's fillModelIds and fillPropertyIds keep them
+  const idsOf = (entries: ({ id?: string } | undefined)[]) => new Set(entries.flatMap((entry) => (entry?.id ? [entry.id] : [])))
+  const modelIds = idsOf(Object.values(schema.models))
+  const propertyIds = idsOf(Object.values(schema.models).flatMap((model) => Object.values(model.properties ?? {})))
   const models = Object.fromEntries(
     Object.entries(schema.models).map(([modelName, model]) => [
       modelName,
       {
         ...model,
-        id: model.id ?? deriveSchemaId(name, modelName),
-        properties: withPropertyIds([name, modelName], model.properties ?? {}),
+        id: model.id ?? unclaimedId([name, modelName], modelIds),
+        properties: Object.fromEntries(
+          Object.entries(model.properties ?? {}).map(([propertyName, property]) => [
+            propertyName,
+            { ...property, id: property?.id ?? unclaimedId([name, modelName, propertyName], propertyIds) },
+          ]),
+        ),
       },
     ]),
   )
@@ -34,21 +43,14 @@ export function withSchemaIds<T extends LensSchema>(schema: T): T {
 }
 
 /**
- * A model's properties with their ids. When another property has the id derived for one (it was
- * renamed and this one has its old name), the id is derived with a `2` after the names, then a `3`,
- * as the SDK's fillPropertyIds does.
+ * The id derived from the names, or with a `2` after them, then a `3`, when another model or property
+ * has it: it was renamed and this one has its old name. Adds the id to `claimed`.
  */
-function withPropertyIds<P extends { id?: string }>(names: [string, string], properties: Record<string, P>): Record<string, P> {
-  const claimed = new Set(Object.values(properties).flatMap((property) => (property?.id ? [property.id] : [])))
-  return Object.fromEntries(
-    Object.entries(properties).map(([propertyName, property]) => {
-      if (property?.id) return [propertyName, property]
-      let id = deriveSchemaId(...names, propertyName)
-      for (let n = 2; claimed.has(id); n++) id = deriveSchemaId(...names, propertyName, String(n))
-      claimed.add(id)
-      return [propertyName, { ...property, id }]
-    }),
-  )
+function unclaimedId(names: string[], claimed: Set<string>): string {
+  let id = deriveSchemaId(...names)
+  for (let n = 2; claimed.has(id); n++) id = deriveSchemaId(...names, String(n))
+  claimed.add(id)
+  return id
 }
 
 /** Whether the schema, a model or a property has no id. */

@@ -10,7 +10,7 @@ All notable changes to this package are documented in this file.
 
 #### Fixes
 
-- A property without an `id` whose derived id another property already has gets the id the SDK now gives it. Both used to get the same id, so terms for one applied to the other.
+- A model or property without an `id` whose derived id another one in the file already has gets the id the SDK now gives it. Both used to get the same id, so terms for one applied to the other.
 
 ## 0.8.6 (2026-12-27)
 

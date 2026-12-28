@@ -111,6 +111,7 @@ everything that lists, validates or publishes a model's properties skips it
   `_dropped_` suffix isn't used, because a user can name a property that way. A file replaced in place
   at the same version left no older file to compare, so those rows stay listed.
 
-Two properties of a model never get one id. When a file renames a property by `id` and adds one
-without an `id` under the old name, the new one's id is derived from the names and a `2`
-(`fillPropertyIds`; `withSchemaIds` in `@seedprotocol/rdf` does the same).
+Two models or properties never get one assigned id. When a file renames one by `id` and adds
+another without an `id` under the old name, the new one's id is derived from the names and a `2`
+(`fillModelIds`, `fillPropertyIds`; `withSchemaIds` in `@seedprotocol/rdf` does the same). The
+properties of a new model can't take the ids of the renamed model's either.

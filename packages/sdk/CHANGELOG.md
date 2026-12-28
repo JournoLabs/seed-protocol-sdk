@@ -20,6 +20,7 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - A schema file that renames a property by `id` and adds a new one without an `id` under the old name applies both. The new property got the renamed one's id, so the rename was lost and the two shared a row. Applying the same file again repairs a schema this happened to. `transformImportToSchemaFile` no longer gives two properties one id either.
+- The same for models: a schema file that renames a model by `id` and adds a new one without an `id` under the old name applies both. They got one id and shared a row. The new model's properties get ids of their own too.
 - `model.properties` in Node follows a schema file applied after the model loaded. It kept the list it loaded with.
 - `saveNewVersion` after only a model rename writes a version, and waits for model renames that are still being saved.
 - Renaming a model also renames items still being created. Drafts and the model drop the old name's EAS schema uid, so the next publish looks up the new one.

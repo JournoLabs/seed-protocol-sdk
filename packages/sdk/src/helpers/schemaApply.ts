@@ -107,41 +107,83 @@ export const deriveSchemaFileId = (...names: string[]): string => getDeterminist
 
 const propertyId = (prop: { id?: string; schemaFileId?: string } | undefined) => prop?.id ?? prop?.schemaFileId
 
+type WithId = { id?: string }
+
+/** Gives each target its stored id, else one derived from `names`, skipping ids in `claimed`, which it adds to. */
+function fillIds(
+  targets: { target: WithId; names: string[]; storedId?: string; isTaken?: (id: string) => boolean }[],
+  claimed: Set<string>,
+): void {
+  const claim = (target: WithId, id: string) => {
+    target.id = id
+    claimed.add(id)
+  }
+  // Stored ids first, so a derived one can't take one of them
+  for (const { target, storedId } of targets) {
+    if (storedId && !claimed.has(storedId)) claim(target, storedId)
+  }
+  for (const { target, names, isTaken } of targets) {
+    if (target.id) continue
+    let id = deriveSchemaFileId(...names)
+    for (let n = 2; claimed.has(id) || isTaken?.(id); n++) id = deriveSchemaFileId(...names, String(n))
+    claim(target, id)
+  }
+}
+
+const idsOf = (targets: (WithId | undefined)[]): Set<string> =>
+  new Set(targets.flatMap((target) => (target?.id ? [target.id] : [])))
+
 /**
- * Fills in the ids a model's properties leave out, in place: the stored id of the name, else one
- * derived from the names. No two properties get one id: when another property of the model has the
- * derived one (it was renamed and this one has its old name), the id is derived with a `2` after the
- * names, then a `3`. rdf's withSchemaIds does the same.
+ * Fills in the ids a file's models leave out, in place: the stored id of the name, else one derived
+ * from the names. No two models get one id: when another model has the id (it was renamed and this one
+ * has its old name), the id is derived with a `2` after the names, then a `3`. rdf's withSchemaIds
+ * does the same.
+ */
+export function fillModelIds(
+  schemaName: string,
+  models: Record<string, WithId>,
+  storedId: (modelName: string) => string | undefined = () => undefined,
+): void {
+  const withoutId = Object.entries(models).filter(([, model]) => !model.id)
+  fillIds(
+    withoutId.map(([modelName, target]) => ({ target, names: [schemaName, modelName], storedId: storedId(modelName) })),
+    idsOf(Object.values(models)),
+  )
+}
+
+/**
+ * {@link fillModelIds} for the properties of all the file's models. Property ids are unique across
+ * models too, since a new model under a renamed one's old name derives the ids that one's properties have.
+ * @param isTaken - Whether another model's row has the id
  */
 export function fillPropertyIds(
-  [schemaName, modelName]: [string, string],
-  properties: Record<string, { id?: string }>,
-  storedId: (propName: string) => string | undefined = () => undefined,
+  schemaName: string,
+  models: Record<string, { properties?: Record<string, WithId> }>,
+  storedId: (modelName: string, propName: string) => string | undefined = () => undefined,
+  isTaken: (modelName: string, id: string) => boolean = () => false,
 ): void {
-  const claimed = new Set(Object.values(properties).flatMap((prop) => (prop?.id ? [prop.id] : [])))
-  const withoutId = Object.entries(properties).filter(([, prop]) => prop && !prop.id)
-  // Stored ids first, so a derived one can't take one of them
-  for (const [propName, prop] of withoutId) {
-    const id = storedId(propName)
-    if (!id || claimed.has(id)) continue
-    prop.id = id
-    claimed.add(id)
-  }
-  for (const [propName, prop] of withoutId) {
-    if (prop.id) continue
-    let id = deriveSchemaFileId(schemaName, modelName, propName)
-    for (let n = 2; claimed.has(id); n++) id = deriveSchemaFileId(schemaName, modelName, propName, String(n))
-    prop.id = id
-    claimed.add(id)
-  }
+  const properties = Object.entries(models).flatMap(([modelName, model]) =>
+    Object.entries(model.properties ?? {}).flatMap(([propName, target]) => (target ? [{ modelName, propName, target }] : [])),
+  )
+  fillIds(
+    properties
+      .filter(({ target }) => !target.id)
+      .map(({ modelName, propName, target }) => ({
+        target,
+        names: [schemaName, modelName, propName],
+        storedId: storedId(modelName, propName),
+        isTaken: (id) => isTaken(modelName, id),
+      })),
+    idsOf(properties.map(({ target }) => target)),
+  )
 }
 
 /**
  * Fills in missing schema, model and property ids, in place. An id the stored schema (row by
  * this file's id, else by its name) already has for the same name is kept, so ids don't move once
  * assigned, also for a property an earlier version dropped. Anything new gets
- * {@link deriveSchemaFileId}, and so does a property whose stored id the file gives to another one
- * ({@link fillPropertyIds}).
+ * {@link deriveSchemaFileId}, and so does a model or property whose stored id the file gives to
+ * another one ({@link fillModelIds}, {@link fillPropertyIds}).
  */
 async function assignSchemaIds(db: Db, file: SchemaFileFormat): Promise<void> {
   const models = Object.entries(file.models)
@@ -166,28 +208,38 @@ async function assignSchemaIds(db: Db, file: SchemaFileFormat): Promise<void> {
 
   const schemaName = file.metadata.name
   file.id ??= stored?.id ?? deriveSchemaFileId(schemaName)
-  for (const [modelName, model] of models) {
-    const storedModel = storedModelFor(modelName, model.previousNames)
-    model.id ??= storedModel?.id ?? deriveSchemaFileId(schemaName, modelName)
-    model.properties ??= {}
-    if (Object.values(model.properties).every((prop) => !prop || prop.id)) continue
-    const dropped = await droppedPropertyIdsByName(db, model.id)
-    fillPropertyIds(
-      [schemaName, modelName],
-      model.properties,
-      (propName) => propertyId(storedModel?.properties?.[propName]) ?? dropped.get(propName),
-    )
-  }
-}
+  fillModelIds(schemaName, file.models, (modelName) => storedModelFor(modelName, file.models[modelName].previousNames)?.id)
+  for (const [, model] of models) model.properties ??= {}
+  if (models.every(([, model]) => Object.values(model.properties!).every((prop) => !prop || prop.id))) return
 
-/** The ids of a model's dropped properties, by the name each row has. */
-async function droppedPropertyIdsByName(db: Db, modelFileId: string): Promise<Map<string, string>> {
-  const rows: { name: string; id: string | null }[] = await db
-    .select({ name: propertiesTable.name, id: propertiesTable.schemaFileId })
+  const modelIds = models.map(([, model]) => model.id!)
+  const storedModels = new Map(
+    models.map(([modelName, model]) => {
+      const byId = Object.values(stored?.models ?? {}).find((storedModel) => storedModel.id === model.id)
+      const byName = storedModelFor(modelName, model.previousNames)
+      // One the file has under another name lends its properties' ids to that name only
+      return [modelName, byId ?? (byName?.id && modelIds.includes(byName.id) ? undefined : byName)]
+    }),
+  )
+  const rows: { modelId: string; name: string; id: string | null; isDropped: boolean }[] = await db
+    .select({
+      modelId: modelsTable.schemaFileId,
+      name: propertiesTable.name,
+      id: propertiesTable.schemaFileId,
+      isDropped: propertiesTable.isDropped,
+    })
     .from(propertiesTable)
     .innerJoin(modelsTable, eq(propertiesTable.modelId, modelsTable.id))
-    .where(and(eq(modelsTable.schemaFileId, modelFileId), eq(propertiesTable.isDropped, true)))
-  return new Map(rows.flatMap(({ name, id }) => (id ? [[name, id] as const] : [])))
+    .where(inArray(modelsTable.schemaFileId, modelIds))
+  fillPropertyIds(
+    schemaName,
+    file.models,
+    (modelName, propName) =>
+      propertyId(storedModels.get(modelName)?.properties?.[propName]) ??
+      rows.find((row) => row.isDropped && row.modelId === file.models[modelName].id && row.name === propName)?.id ??
+      undefined,
+    (modelName, id) => rows.some((row) => row.id === id && row.modelId !== file.models[modelName].id),
+  )
 }
 
 const propertyIdsOf = (models: SchemaFileFormat['models'] | undefined): string[] =>
@@ -195,12 +247,15 @@ const propertyIdsOf = (models: SchemaFileFormat['models'] | undefined): string[]
     Object.values(model?.properties ?? {}).flatMap((prop) => propertyId(prop) ?? []),
   )
 
-/** Whether two properties of one model have the same id. */
-const sharesPropertyIds = (file: SchemaFileFormat): boolean =>
-  Object.values(normalizeSchemaModels(file.models ?? {})).some((model) => {
-    const ids = Object.values(model?.properties ?? {}).flatMap((prop) => propertyId(prop) ?? [])
-    return new Set(ids).size < ids.length
-  })
+/** Whether two of the file's models, or two properties of one model, have the same id. */
+const sharesIds = (file: SchemaFileFormat): boolean => {
+  const repeats = (ids: string[]) => new Set(ids).size < ids.length
+  const models = Object.values(normalizeSchemaModels(file.models ?? {}))
+  return (
+    repeats(models.flatMap((model) => model?.id ?? [])) ||
+    models.some((model) => repeats(Object.values(model?.properties ?? {}).flatMap((prop) => propertyId(prop) ?? [])))
+  )
+}
 
 const parseSchemaData = (data: string | null | undefined): SchemaFileFormat | undefined => {
   if (!data) return undefined
@@ -711,8 +766,8 @@ export async function applySchemaFile(
 
 /**
  * Stores the file as its version file. A stored file of the same id and version is kept when its
- * content is the same, and replaced when two properties of a model share an id in it: 0.8.6 stored a
- * file so when it gave a new property the id of the one renamed from its name. Otherwise
+ * content is the same, and replaced when two models, or two properties of a model, share an id in it:
+ * 0.8.6 stored a file so when it gave a new one the id of the one renamed from its name. Otherwise
  * `onChangedContent` decides.
  */
 async function storeSchemaFile(
@@ -730,7 +785,7 @@ async function storeSchemaFile(
     file.metadata = stored.metadata
     return sameVersion.filePath
   }
-  const damaged = !!stored && sharesPropertyIds(stored)
+  const damaged = !!stored && sharesIds(stored)
   if (onChangedContent === 'throw' && !damaged) {
     throw new Error(
       `Schema ${file.metadata.name} v${file.version} already exists with different content ` +
