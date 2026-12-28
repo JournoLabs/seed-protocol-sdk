@@ -51,7 +51,6 @@ export {
   type EnsureManagedAccountReadyResult,
   type ModularExecutorPublishPrepResult,
 } from './helpers/ensureManagedAccountReady'
-export { ensureEip7702ModularAccountReady } from './helpers/ensureEip7702ModularAccountReady'
 export { ensureModularPublishBootstrap } from './helpers/ensureModularPublishBootstrap'
 export { approvedTargetsForAutomationPublish } from './helpers/approvedTargetsForAutomationPublish'
 export {

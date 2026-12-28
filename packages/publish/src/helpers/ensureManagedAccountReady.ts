@@ -136,8 +136,7 @@ export type ModularExecutorPublishPrepResult =
 
 /**
  * Full gate for modular executor publish: managed-account deployment check, optional factory deploy,
- * optional executor module on the managed contract. EIP-7702 modular wallet readiness is handled separately
- * in {@link ensureEip7702ModularAccountReady}.
+ * optional executor module on the managed contract.
  * Call only when `useModularExecutor` is true.
  */
 export async function runModularExecutorPublishPrep(): Promise<ModularExecutorPublishPrepResult> {

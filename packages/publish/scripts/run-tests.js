@@ -22,10 +22,8 @@ export const TEST_GROUPS = [
   [
     'src/helpers/arweave.test.ts',
     'src/helpers/ensureManagedAccountReady.test.ts',
-    'src/helpers/ensureEip7702ModularAccountReady.test.ts',
     'src/helpers/publishDisplayHelpers.test.ts',
     'src/services/publish/actors/seedUidHelpers.test.ts',
-    'src/config.autoDeployEip7702.test.ts',
     'src/config.chain.test.ts',
     'src/helpers/repeatingAttestationError.test.ts',
     'src/helpers/repeatingAttestationError.dist.test.ts',
