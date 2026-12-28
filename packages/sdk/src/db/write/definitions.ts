@@ -11,17 +11,20 @@
  * conflict with ON CONFLICT instead of a second lookup.
  */
 import { and, eq, inArray } from 'drizzle-orm'
+import { easName } from '@seedprotocol/eas'
 import debug from 'debug'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { models as modelsTable, properties, type NewModelRecord, type NewPropertyRecord, type PropertyType } from '@/seedSchema/ModelSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
+import { modelUids } from '@/seedSchema/ModelUidSchema'
 import { schemas } from '@/seedSchema/SchemaSchema'
 import { resolveModelRecord, resolveRefModelRecord, type ResolvedModelRecord } from '@/db/read/resolveModelRecord'
-import { AmbiguousModelError } from '@/Model/errors'
+import { AmbiguousModelError, ModelNameRetiredError } from '@/Model/errors'
 import { normalizeDataType } from '@/helpers/property'
 import { propertyDefinitionColumn } from '@/helpers/propertyDefinition'
 import { clearNameMatchLevels } from '@/db/read/nameMatchLevels'
-import { moveDraftsToRenamedModel } from '@/db/write/renameModelItems'
+import { moveItemsToRenamedModels } from '@/db/write/renameModelItems'
+import { includesModelName, mergePreviousNames } from '@/helpers/previousModelNames'
 import { assertModelNameCanPublish, assertPropertyNameCanPublish } from '@/helpers/metadataPropertyNames'
 
 const logger = debug('seedSdk:db:write:definitions')
@@ -186,8 +189,7 @@ export async function upsertSchemaRow(
 
 /**
  * Writes the models row with `schemaFileId`, or inserts a name-only row without one. An existing
- * row takes `name`, which throws ModelRenameError when the model has published items; `isEdited` is
- * set on insert only.
+ * row with another name is renamed ({@link renameModelRows}); `isEdited` is set on insert only.
  */
 export async function upsertModelRow(
   db: DefinitionsDb,
@@ -200,7 +202,10 @@ export async function upsertModelRow(
     return row
   }
   const [stored] = await db.select().from(modelsTable).where(eq(modelsTable.schemaFileId, values.schemaFileId))
-  if (stored && stored.name !== input.name) await setModelName(db, stored, input.name, 'refuse')
+  if (stored && stored.name !== input.name) {
+    await assertModelNameNotRetired(db, input.name, { modelId: stored.id })
+    await renameModelRows(db, [{ id: stored.id, name: input.name }], { isEdited: true })
+  }
   const [row] = await db
     .insert(modelsTable)
     .values(values)
@@ -236,16 +241,104 @@ const isLinkedTo = async (db: DefinitionsDb, modelId: number, schemaId?: number)
   }
 }
 
-/** Writes a model row's new name and moves its drafts to it ({@link moveDraftsToRenamedModel}). */
-async function setModelName(
+/**
+ * Throws ModelNameRetiredError when another model of the schema had this name before (ADR 0043).
+ * The schema is `schemaId`, or those `modelId` is linked to; `modelId` itself may take back a name.
+ */
+export async function assertModelNameNotRetired(
   db: DefinitionsDb,
-  model: { id: number; name: string; schemaFileId: string | null },
-  newName: string,
-  onPublished: 'refuse' | 'warn',
+  modelName: string,
+  scope: { schemaId?: number; modelId?: number },
 ): Promise<void> {
-  const sameName = await db.select({ id: modelsTable.id }).from(modelsTable).where(eq(modelsTable.name, model.name))
-  await moveDraftsToRenamedModel(db, { model, newName, nameIsShared: sameName.length > 1, onPublished })
-  await db.update(modelsTable).set({ name: newName }).where(eq(modelsTable.id, model.id))
+  const schemaIds: number[] =
+    scope.schemaId !== undefined
+      ? [scope.schemaId]
+      : (
+          await db
+            .select({ schemaId: modelSchemas.schemaId })
+            .from(modelSchemas)
+            .where(eq(modelSchemas.modelId, scope.modelId!))
+        ).map((link: { schemaId: number }) => link.schemaId)
+  if (schemaIds.length === 0) return
+  const linked: { id: number; name: string; previousNames: string[] | null }[] = await db
+    .select({ id: modelsTable.id, name: modelsTable.name, previousNames: modelsTable.previousNames })
+    .from(modelsTable)
+    .innerJoin(modelSchemas, eq(modelSchemas.modelId, modelsTable.id))
+    .where(inArray(modelSchemas.schemaId, schemaIds))
+  const holder = linked.find((model) => model.id !== scope.modelId && includesModelName(model.previousNames, modelName))
+  if (holder) throw new ModelNameRetiredError(modelName, holder.name)
+}
+
+/**
+ * Renames model rows. Each keeps the name it had in `previous_names`, and its items move to the new
+ * one ({@link moveItemsToRenamedModels}). Together, so two models can swap names. `isEdited` true
+ * is a rename in code, which no version file has yet.
+ */
+export async function renameModelRows(
+  db: DefinitionsDb,
+  renames: { id: number; name: string }[],
+  { isEdited }: { isEdited: boolean },
+): Promise<void> {
+  if (renames.length === 0) return
+  for (const { name } of renames) assertModelNameCanPublish(name)
+  const rows: NewModelRecord[] = await db
+    .select()
+    .from(modelsTable)
+    .where(inArray(modelsTable.id, renames.map(({ id }) => id)))
+  const pairs = renames.flatMap(({ id, name }) => {
+    const row = rows.find((candidate) => candidate.id === id)
+    return row ? [{ row, name }] : []
+  })
+  await moveItemsToRenamedModels(
+    db,
+    pairs.map(({ row, name }) => ({ model: { id: row.id!, schemaFileId: row.schemaFileId ?? null }, from: row.name, to: name })),
+  )
+  for (const { row, name } of pairs) {
+    const previousNames = mergePreviousNames(name, row.previousNames, [row.name])
+    await db
+      .update(modelsTable)
+      .set({ name, isEdited, previousNames: previousNames.length > 0 ? previousNames : null })
+      .where(eq(modelsTable.id, row.id!))
+    // The old name's EAS schema uid: the next publish looks up the new one's
+    if (easName(row.name) !== easName(name)) await db.delete(modelUids).where(eq(modelUids.modelId, row.id!))
+  }
+  clearNameMatchLevels()
+}
+
+/**
+ * Records the earlier names a schema file declares, besides those a row already has. Items still
+ * under a name the row didn't have move to the model: this database applied the rename before it
+ * kept earlier names, or synced the items as another model's. A name that is now another of these
+ * models' own is that model's, and is dropped from the list. Runs once the models are linked.
+ */
+export async function declarePreviousNames(
+  db: DefinitionsDb,
+  declared: { id: number; previousNames?: readonly string[] }[],
+): Promise<void> {
+  if (declared.length === 0) return
+  const rows: NewModelRecord[] = await db
+    .select()
+    .from(modelsTable)
+    .where(inArray(modelsTable.id, declared.map(({ id }) => id)))
+  for (const row of rows) {
+    const isOthers = (name: string) => rows.some((other) => other.id !== row.id && includesModelName([other.name], name))
+    const stored = row.previousNames ?? []
+    const names = mergePreviousNames(row.name, stored, declared.find(({ id }) => id === row.id)?.previousNames).filter(
+      (name) => !isOthers(name),
+    )
+    if (names.length === stored.length && names.every((name, index) => name === stored[index])) continue
+    await moveItemsToRenamedModels(
+      db,
+      names
+        .filter((name) => !includesModelName(stored, name))
+        .map((name) => ({ model: { id: row.id!, schemaFileId: row.schemaFileId ?? null }, from: name, to: row.name })),
+    )
+    await db
+      .update(modelsTable)
+      .set({ previousNames: names.length > 0 ? names : null })
+      .where(eq(modelsTable.id, row.id!))
+  }
+  clearNameMatchLevels()
 }
 
 /**
@@ -265,8 +358,7 @@ export async function findOrCreateModelRow(
     const [byFileId] = await db.select().from(modelsTable).where(eq(modelsTable.schemaFileId, modelFileId)).limit(1)
     if (byFileId) {
       if (byFileId.name === modelName) return byFileId
-      assertModelNameCanPublish(modelName)
-      await setModelName(db, byFileId, modelName, 'warn')
+      await renameModelRows(db, [{ id: byFileId.id!, name: modelName }], { isEdited: false })
       return { ...byFileId, name: modelName }
     }
   }
@@ -335,15 +427,17 @@ export async function findOrCreateRefModelRow(
 
 /**
  * Renames a model. With `schemaNameOrId` only that schema's model is renamed; without it the name
- * alone is used, which throws AmbiguousModelError when several schemas define it. When the new
+ * alone is used, which throws AmbiguousModelError when several schemas define it. With `modelFileId`
+ * the model is the one with that id, whatever its stored name. When the new
  * name already exists in the scope that row is returned unchanged. Unscoped, a missing model is
- * inserted under the new name. Throws ModelRenameError when the model has published items.
+ * inserted under the new name. Throws ModelNameRetiredError when another model of the schema had it.
  */
 export async function renameModelRow(
   db: DefinitionsDb,
   oldName: string,
   newName: string,
   schemaNameOrId?: string | number,
+  modelFileId?: string,
 ): Promise<NewModelRecord> {
   const scope =
     schemaNameOrId === undefined
@@ -352,15 +446,15 @@ export async function renameModelRow(
         ? { schemaId: schemaNameOrId, strict: true }
         : { schemaName: schemaNameOrId, strict: true }
 
-  const model: ResolvedModelRecord | undefined = await resolveModelRecord(oldName, scope, db)
+  const model: ResolvedModelRecord | undefined = await resolveModelRecord(oldName, { ...scope, modelFileId }, db)
   if (!model) {
     if (schemaNameOrId !== undefined) throw new Error(`Model "${oldName}" not found in schema "${schemaNameOrId}"`)
     return upsertModelRow(db, { name: newName })
   }
   const existingWithNewName = await resolveModelRecord(newName, scope, db)
   if (existingWithNewName) return existingWithNewName as NewModelRecord
-  assertModelNameCanPublish(newName)
-  await setModelName(db, model, newName, 'refuse')
+  await assertModelNameNotRetired(db, newName, { modelId: model.id })
+  await renameModelRows(db, [{ id: model.id, name: newName }], { isEdited: true })
   return { ...model, name: newName } as NewModelRecord
 }
 

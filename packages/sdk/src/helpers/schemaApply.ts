@@ -33,6 +33,8 @@ import {
 } from '@/helpers/schema'
 import { warnOnInvalidNameMatch } from '@/db/read/nameMatchLevels'
 import { inDefinitionsTransaction, upsertSchemaRow } from '@/db/write/definitions'
+import { withModelRenamesFollowed } from '@/helpers/entity/modelRenames'
+import { includesModelName, mergePreviousNames } from '@/helpers/previousModelNames'
 import { schemas as schemasTable, type SchemaType } from '@/seedSchema/SchemaSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { models as modelsTable } from '@/seedSchema/ModelSchema'
@@ -121,10 +123,20 @@ async function assignSchemaIds(db: Db, file: SchemaFileFormat): Promise<void> {
     : await db.select().from(schemasTable).where(eq(schemasTable.name, file.metadata.name)).orderBy(desc(schemasTable.version)).limit(1)
   const stored = row ? (await resolveSchemaRow(row, db))?.schema : undefined
 
+  // A model renamed since: the file has its new name and declares the old one, or still has the old
+  // one of a model renamed in code (ADR 0043)
+  const storedModelFor = (modelName: string, previousNames: readonly string[] | undefined) =>
+    stored?.models?.[modelName] ??
+    Object.entries(stored?.models ?? {}).find(
+      ([storedName, storedModel]) =>
+        !(storedName in file.models) &&
+        (includesModelName(previousNames, storedName) || includesModelName(storedModel.previousNames, modelName)),
+    )?.[1]
+
   const schemaName = file.metadata.name
   file.id ??= stored?.id ?? deriveSchemaFileId(schemaName)
   for (const [modelName, model] of models) {
-    const storedModel = stored?.models?.[modelName]
+    const storedModel = storedModelFor(modelName, model.previousNames)
     model.id ??= storedModel?.id ?? deriveSchemaFileId(schemaName, modelName)
     model.properties ??= {}
     for (const [propName, prop] of Object.entries(model.properties)) {
@@ -182,15 +194,41 @@ type SchemaFilePropertyFields = {
   private?: unknown
 }
 
+/** Problems with the earlier names a file's models declare (ADR 0043), as `Model: message` lines. */
+function previousNamesProblems(models: SchemaFileFormat['models']): string[] {
+  const problems: string[] = []
+  const holders = new Map<string, string>()
+  for (const [modelName, model] of Object.entries(models)) {
+    const names: unknown = model?.previousNames
+    if (names === undefined) continue
+    if (!Array.isArray(names) || names.some((name) => typeof name !== 'string' || !name.trim())) {
+      problems.push(`${modelName}: previousNames must be a list of model names`)
+      continue
+    }
+    for (const name of mergePreviousNames(modelName, names)) {
+      const current = Object.keys(models).find((other) => other !== modelName && easName(other) === easName(name))
+      if (current) {
+        problems.push(
+          `${modelName}: its earlier name "${name}" is also model "${current}". Items published under "${name}" can belong to one of them only`,
+        )
+      }
+      const holder = holders.get(easName(name))
+      if (holder) problems.push(`${modelName}: "${name}" is an earlier name of model "${holder}" too`)
+      holders.set(easName(name), modelName)
+    }
+  }
+  return problems
+}
+
 /**
- * A schema file's property problems, as `Model.property: message` lines: unknown type names and
- * rules that don't apply to the type are errors; ignored rules (`custom`) are warnings.
+ * A schema file's model and property problems, as `Model.property: message` lines: unknown type
+ * names and rules that don't apply to the type are errors; ignored rules (`custom`) are warnings.
  */
 function schemaFilePropertyProblems(file: Pick<SchemaFileFormat, 'models'>): {
   errors: string[]
   warnings: string[]
 } {
-  const errors: string[] = []
+  const errors = previousNamesProblems(file.models ?? {})
   const warnings: string[] = []
   const known = Object.values(ModelPropertyDataTypes).join(', ')
   for (const [modelName, model] of Object.entries(file.models ?? {})) {
@@ -235,8 +273,8 @@ function schemaFilePropertyProblems(file: Pick<SchemaFileFormat, 'models'>): {
 }
 
 /**
- * Throws when a schema file can't be applied: a model or property name EAS can't use, an unknown
- * type, or a rule that doesn't apply to its type. Run it before writing a version file, so a file
+ * Throws when a schema file can't be applied: a model or property name EAS can't use, a name two
+ * models claim through `previousNames`, an unknown type, or a rule that doesn't apply to its type. Run it before writing a version file, so a file
  * that would be refused is never written. Returns the file's warnings.
  */
 export function assertSchemaFileCanApply(file: Pick<SchemaFileFormat, 'models' | 'metadata'>): { warnings: string[] } {
@@ -267,18 +305,32 @@ export function schemaFilePropertyDefinitions(file: SchemaFileFormat): Map<strin
 /**
  * Model instances for a schema's models, from its definition. Their rows are already written
  * (by {@link applySchemaFile} or an earlier run), so each new instance adopts its row instead of
- * writing one; a model already cached is returned as it is.
+ * writing one; a model already cached is returned as it is. A model renamed in code since the file
+ * was written has its row's name.
  */
 export async function createModelsForSchemaFile(file: SchemaFileFormat): Promise<ModelDefinitions> {
   const { Model } = await import('@/Model/Model')
   const definitions = schemaFilePropertyDefinitions(file)
+  const rows = await modelRowsOf(file)
+  const storedName = (modelName: string): string => rows.get(modelName)?.name ?? modelName
   const result: ModelDefinitions = {}
-  for (const [modelName, model] of Object.entries(file.models)) {
+  for (const [fileName, model] of Object.entries(file.models)) {
     const modelFileId = model.id
+    const modelName = storedName(fileName)
+    const properties = Object.fromEntries(
+      Object.entries(definitions.get(fileName) ?? {}).map(([name, definition]) => [
+        name,
+        {
+          ...definition,
+          ...(definition.ref && { ref: storedName(definition.ref) }),
+          ...(definition.refModelName && { refModelName: storedName(definition.refModelName) }),
+        },
+      ]),
+    )
     result[modelName] = Model.create(modelName, file.metadata.name, {
       modelFileId,
       id: modelFileId,
-      properties: definitions.get(modelName) ?? {},
+      properties,
       waitForReady: false,
       persistedBy: Promise.resolve(),
     })
@@ -353,6 +405,58 @@ export type AppliedSchemaFile = {
   models: ModelDefinitions
 }
 
+type ModelRow = { id: number; name: string; schemaFileId: string | null; previousNames: string[] | null }
+
+/** The models rows with the file's model ids, by the name the file gives each. */
+async function modelRowsOf(file: SchemaFileFormat): Promise<Map<string, ModelRow>> {
+  const ids = Object.values(file.models).flatMap((model) => (model.id ? [model.id] : []))
+  if (ids.length === 0) return new Map()
+  const rows: ModelRow[] = await BaseDb.getAppDb()!
+    .select({
+      id: modelsTable.id,
+      name: modelsTable.name,
+      schemaFileId: modelsTable.schemaFileId,
+      previousNames: modelsTable.previousNames,
+    })
+    .from(modelsTable)
+    .where(inArray(modelsTable.schemaFileId, ids))
+  return new Map(
+    Object.entries(file.models).flatMap(([name, model]) => {
+      const row = rows.find((candidate) => candidate.schemaFileId === model.id)
+      return row ? [[name, row] as const] : []
+    }),
+  )
+}
+
+/**
+ * Warns about renames the file makes without declaring them (ADR 0043). It is applied either way:
+ * this database knows the names, but a device that only gets the file can't.
+ */
+function warnOnUndeclaredRenames(file: SchemaFileFormat, rows: Map<string, ModelRow>): void {
+  const warn = (message: string) => console.warn(`[seed] schema ${file.metadata.name}: ${message}`)
+  const inFile = (name: string) => Object.keys(file.models).find((other) => easName(other) === easName(name))
+  for (const [modelName, row] of rows) {
+    const declared = file.models[modelName].previousNames
+    const earlierNames = mergePreviousNames(modelName, declared, row.previousNames, [row.name])
+    const renamed = easName(row.name) !== easName(modelName)
+    if (renamed && !includesModelName(declared, row.name) && !inFile(row.name)) {
+      warn(
+        `model "${row.name}" is now "${modelName}", which the file doesn't say. Add "previousNames": ` +
+          `${JSON.stringify(earlierNames.filter((name) => !inFile(name)))} to "${modelName}", or other devices ` +
+          `won't find items published under "${row.name}".`,
+      )
+    }
+    for (const earlier of earlierNames) {
+      const takenBy = inFile(earlier)
+      if (!takenBy) continue
+      warn(
+        `model "${takenBy}" takes "${earlier}", an earlier name of model "${modelName}". Items published under ` +
+          `"${earlier}" are read as "${takenBy}" from now on. Give "${takenBy}" another name to keep them in "${modelName}".`,
+      )
+    }
+  }
+}
+
 /** Names of models the stored published schema has and the file drops (a model keeping its id was renamed). */
 async function getModelsDroppedFromStoredSchema(row: SchemaType | undefined, file: SchemaFileFormat): Promise<string[]> {
   if (!row || row.isDraft || !row.schemaData || row.version > file.version) return []
@@ -400,13 +504,20 @@ export async function applySchemaFile(
       .select({ linked: count() })
       .from(modelSchemas)
       .where(eq(modelSchemas.schemaId, row.id))
-    if (Number(linked) >= Object.keys(file.models).length) schemaRecord = row
+    // An SDK without earlier names (ADR 0043) can have applied this file, and left them out
+    const recorded = [...(await modelRowsOf(file))].every(
+      ([name, model]) =>
+        mergePreviousNames(name, model.previousNames, file.models[name].previousNames).length ===
+        mergePreviousNames(name, model.previousNames).length,
+    )
+    if (recorded && Number(linked) >= Object.keys(file.models).length) schemaRecord = row
   }
   const skipped = !!schemaRecord
 
   if (!schemaRecord) {
     warnOnEasNameCollisions(file)
     warnOnInvalidNameMatch(file)
+    if (!options.modelRenames?.size) warnOnUndeclaredRenames(file, await modelRowsOf(file))
     for (const warning of propertyProblems.warnings) console.warn(`[seed] schema ${file.metadata.name}: ${warning}`)
     const { addModelsToDb, broadcastSchemasInvalidate } = await import('./db')
     const modelFileIds = new Map(Object.entries(file.models).map(([name, model]) => [name, model.id!]))
@@ -424,7 +535,7 @@ export async function applySchemaFile(
 
     let updatedPropertyFileIds: string[] = []
     let inserted = false
-    schemaRecord = await inDefinitionsTransaction(async (tx: Db) => {
+    const write = async (tx: Db): Promise<SchemaType> => {
       const { inserted: isNew, ...record } = await upsertSchemaRow(tx, {
         name: file.metadata.name,
         version: file.version,
@@ -443,6 +554,7 @@ export async function applySchemaFile(
         {
           schemaFileId: file.id,
           modelFileIds,
+          previousNames: new Map(Object.entries(file.models).map(([name, model]) => [name, model.previousNames ?? []])),
           propertyFileIds,
           propertyDefinitions,
           propertyFileDefinitions: new Map(Object.entries(file.models).map(([name, model]) => [name, model.properties ?? {}])),
@@ -451,7 +563,8 @@ export async function applySchemaFile(
       )
       if (dropped.length > 0) await unlinkModelsFromSchema(tx, record.id, dropped)
       return record
-    })
+    }
+    schemaRecord = await withModelRenamesFollowed([...modelFileIds.values()], () => inDefinitionsTransaction(write))
     if (inserted) broadcastSchemasInvalidate()
     // A cached instance is otherwise never re-read from its row (createById returns it as is)
     await refreshCachedProperties(updatedPropertyFileIds)
@@ -658,6 +771,13 @@ export async function writeNextSchemaVersion(
   const version = previousFile ? previousFile.version + 1 : row.isDraft ? row.version : row.version + 1
 
   const next = await patch(JSON.parse(JSON.stringify(previous)) as SchemaFileFormat)
+  // A file edited by hand may not declare a rename this database saw: the next version does
+  for (const [modelName, model] of await modelRowsOf(next)) {
+    const names = mergePreviousNames(modelName, next.models[modelName].previousNames, model.previousNames).filter(
+      (name) => !Object.keys(next.models).some((other) => other !== modelName && easName(other) === easName(name)),
+    )
+    next.models[modelName].previousNames = names.length > 0 ? names : undefined
+  }
   const now = new Date().toISOString()
   const schemaFile: SchemaFileFormat = {
     ...next,

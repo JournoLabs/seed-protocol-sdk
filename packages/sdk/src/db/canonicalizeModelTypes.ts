@@ -3,7 +3,9 @@ import debug from 'debug'
 import { easName, localNamesInBestMatchTier } from '@seedprotocol/eas'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { loadNameMatchLevels } from '@/db/read/nameMatchLevels'
+import { moveItemsOfType } from '@/db/write/renameModelItems'
 import { metadata, models, seeds, versions } from '@/seedSchema'
+import { includesModelName } from '@/helpers/previousModelNames'
 import { isLeaderTab, whenLeaderTab, withDbTabLock } from '@/helpers/tabCoordinator'
 
 const logger = debug('seedSdk:db:canonicalizeModelTypes')
@@ -13,7 +15,8 @@ const logger = debug('seedSdk:db:canonicalizeModelTypes')
  * EAS name of the model (ADR 0008): `html_page` for HTMLPage. Rows written before that hold other
  * forms: drizzle's snake_case for local seeds (`image_v_2`), or the name an older SDK published,
  * for synced ones (`htmlpage`). This rewrites each stored type that matches exactly one local model
- * name (in the tightest tier its nameMatch level allows, as sync matches) to that model's type.
+ * name (in the tightest tier its nameMatch level allows, as sync matches) to that model's type. A
+ * type that is a renamed model's earlier name (ADR 0043) becomes the type of its current one.
  * Types matching no model, or several, are left alone. Returns the number of types rewritten.
  */
 export async function canonicalizeModelTypes(): Promise<number> {
@@ -35,12 +38,18 @@ export async function canonicalizeModelTypes(): Promise<number> {
 
   let rewritten = 0
   for (const type of storedTypes) {
-    const canonical = new Set(
-      [...localNamesInBestMatchTier(type, modelNames, { level: (name) => levels.model(name) })].map((name) => easName(name)),
-    )
+    const matches = localNamesInBestMatchTier(type, modelNames, {
+      level: levels.model,
+      previousNames: levels.previousNames,
+    })
+    const canonical = new Set([...matches].map((name) => easName(name)))
     if (canonical.size !== 1) continue
     const [next] = canonical
     if (!next || next === type) continue
+    // Published under the earlier name: that names their EAS schema, which their rows keep
+    if ([...matches].some((name) => includesModelName(levels.previousNames(name), type))) {
+      await moveItemsOfType(appDb, type, next)
+    }
     await appDb.update(seeds).set({ type: next }).where(eq(seeds.type, type))
     await appDb.update(versions).set({ seedType: next }).where(eq(versions.seedType, type))
     await appDb.update(metadata).set({ modelType: next }).where(eq(metadata.modelType, type))

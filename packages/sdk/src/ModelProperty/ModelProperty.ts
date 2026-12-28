@@ -34,6 +34,7 @@ import {
   waitForEntityReady,
 } from '@/helpers/entity/entityLifecycle'
 import { addCachedPropertyRefresher } from '@/helpers/cachedPropertyRefresh'
+import { addModelRenameFollower, type ModelRename } from '@/helpers/entity/modelRenames'
 import {
   definitionOnlyFields,
   getPropertyDefinition,
@@ -977,6 +978,40 @@ export class ModelProperty {
   }
 
   /**
+   * Gives cached properties of a renamed model its new name (and the `modelName:name` key), and
+   * those that point at it the new `ref`. Unlike {@link refreshFromDb} also those with unsaved
+   * edits: a draft save writes the ref by name, which would add a model under the old one.
+   */
+  static followModelRenames(renames: ModelRename[]): void {
+    const rekeyed: Array<{ instance: ModelProperty; propertyFileId: string }> = []
+    for (const instance of this.cache.instances()) {
+      if (isActorStopped(instance._service)) continue
+      const context = instance._getSnapshotContext()
+      const propertyFileId = context.id
+      if (!propertyFileId) continue
+      const own = renames.find((rename) => rename.propertyFileIds.has(propertyFileId) && context.modelName === rename.from)
+      const target = renames.find(
+        (rename) => rename.refPropertyFileIds.has(propertyFileId) && (context.refModelName ?? context.ref) === rename.from,
+      )
+      if (!own && !target) continue
+      if (own && this.cache.keysOf(instance).includes(`${context.modelName}:${context.name}`)) {
+        this.cache.setKeys(instance, [propertyFileId])
+        rekeyed.push({ instance, propertyFileId })
+      }
+      instance._service.send({
+        type: 'syncedFromStorage',
+        values: { ...(own && { modelName: own.to }), ...(target && { ref: target.to, refModelName: target.to }) },
+      })
+    }
+    // Once every old key is given up, so the properties of two models that swap names don't collide
+    for (const { instance, propertyFileId } of rekeyed) {
+      const { modelName, name } = instance._getSnapshotContext()
+      const nameKey = `${modelName}:${name}`
+      if (!this.cache.peek(nameKey)) this.cache.setKeys(instance, [propertyFileId, nameKey])
+    }
+  }
+
+  /**
    * Give cached instances of these properties the values their rows now have (e.g. after a schema
    * update reloaded them: renamed, dataType or storage changed). Nothing else updates them: createById
    * and the Model's property refresh return a cached instance as is. A renamed instance's
@@ -1368,3 +1403,4 @@ export class ModelProperty {
 }
 
 addCachedPropertyRefresher((propertyFileIds) => ModelProperty.refreshFromDb(propertyFileIds))
+addModelRenameFollower((renames) => ModelProperty.followModelRenames(renames))

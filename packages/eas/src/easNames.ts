@@ -15,7 +15,8 @@
  *   trailing `id`/`ids`. `posts` matches `post`, `author_id` matches the relation `author`.
  *   No edit distance: `title` never matches `tile`.
  *
- * The tightest tier wins; a tie in the best tier matches nothing.
+ * The tightest tier wins; a tie in the best tier matches nothing. A model also has the names it had
+ * before a rename (ADR 0043): within a tier, a current name beats an earlier one.
  */
 
 /**
@@ -93,6 +94,8 @@ export type NameMatchCandidate<T> = {
   relation?: boolean
   /** This candidate's level. Default {@link DEFAULT_NAME_MATCH_LEVEL}. */
   level?: NameMatchLevel
+  /** `name` is from before a rename (ADR 0043): in the same tier, a current name beats it. */
+  earlier?: boolean
 }
 
 export type NameMatchResult<T> =
@@ -101,58 +104,61 @@ export type NameMatchResult<T> =
   | { kind: 'none' }
 
 /**
- * The candidate an EAS name matches: the one in the tightest tier its own level allows. Several
- * candidates in that tier are ambiguous, and match nothing.
+ * The candidate an EAS name matches: the one in the tightest tier its own level allows, a current
+ * name before an earlier one. Several values left are ambiguous, and match nothing; a value with
+ * several names (candidates with the same `value`) counts once.
  */
 export function matchEasName<T>(
   name: string,
   candidates: readonly NameMatchCandidate<T>[],
 ): NameMatchResult<T> {
-  let best: NameMatchTier | undefined
+  let best: { tier: NameMatchTier; earlier: boolean } | undefined
   let values: T[] = []
   for (const candidate of candidates) {
     const tier = nameMatchTier(candidate.name, name, { relation: candidate.relation })
     if (!tier || !isNameMatchAllowed(tier, candidate.level ?? DEFAULT_NAME_MATCH_LEVEL)) continue
-    if (best === undefined || compareNameMatchTiers(tier, best) < 0) {
-      best = tier
+    const earlier = candidate.earlier === true
+    const order = best ? compareNameMatchTiers(tier, best.tier) || Number(earlier) - Number(best.earlier) : -1
+    if (order < 0) {
+      best = { tier, earlier }
       values = [candidate.value]
-    } else if (tier === best) {
+    } else if (order === 0 && !values.includes(candidate.value)) {
       values.push(candidate.value)
     }
   }
   if (best === undefined) return { kind: 'none' }
-  if (values.length > 1) return { kind: 'ambiguous', values, tier: best }
-  return { kind: 'match', value: values[0]!, tier: best }
+  if (values.length > 1) return { kind: 'ambiguous', values, tier: best.tier }
+  return { kind: 'match', value: values[0]!, tier: best.tier }
 }
 
 /**
  * The local names an EAS name matches in the tightest tier that has any (each name at `level`, or
- * at the level `level(localName)` returns). Several names can share a tier, e.g. `New model` and
- * `NewModel` for `new_model`: the caller decides whether that's ambiguous (models in different
- * schemas) or the same thing.
+ * at the level `level(localName)` returns). `previousNames(localName)` are names it had before,
+ * matched at the same level after the current ones. Several names can share a tier, e.g.
+ * `New model` and `NewModel` for `new_model`: the caller decides whether that's ambiguous (models in
+ * different schemas) or the same thing.
  */
 export function localNamesInBestMatchTier(
   name: string,
   localNames: Iterable<string>,
-  options: { relation?: boolean; level?: NameMatchLevel | ((localName: string) => NameMatchLevel) } = {},
+  options: {
+    relation?: boolean
+    level?: NameMatchLevel | ((localName: string) => NameMatchLevel)
+    previousNames?: (localName: string) => readonly string[]
+  } = {},
 ): Set<string> {
-  const levelOf =
-    typeof options.level === 'function'
-      ? options.level
-      : () => (options.level as NameMatchLevel | undefined) ?? DEFAULT_NAME_MATCH_LEVEL
-  let best: NameMatchTier | undefined
-  let names = new Set<string>()
-  for (const localName of localNames) {
-    const tier = nameMatchTier(localName, name, { relation: options.relation })
-    if (!tier || !isNameMatchAllowed(tier, levelOf(localName))) continue
-    if (best === undefined || compareNameMatchTiers(tier, best) < 0) {
-      best = tier
-      names = new Set([localName])
-    } else if (tier === best) {
-      names.add(localName)
-    }
-  }
-  return names
+  const levelOf = typeof options.level === 'function' ? options.level : () => options.level as NameMatchLevel | undefined
+  const match = matchEasName(
+    name,
+    [...localNames].flatMap((value) => {
+      const shared = { value, relation: options.relation, level: levelOf(value) }
+      return [
+        { ...shared, name: value },
+        ...(options.previousNames?.(value) ?? []).map((previous) => ({ ...shared, name: previous, earlier: true })),
+      ]
+    }),
+  )
+  return new Set(match.kind === 'match' ? [match.value] : match.kind === 'ambiguous' ? match.values : [])
 }
 
 /**

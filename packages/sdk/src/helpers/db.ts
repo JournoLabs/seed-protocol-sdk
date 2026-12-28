@@ -19,6 +19,7 @@ import { SchemaType, schemas } from '@/seedSchema/SchemaSchema'
 import { modelSchemas } from '@/seedSchema/ModelSchemaSchema'
 import { ModelPropertyMachineContext } from '@/ModelProperty/service/modelPropertyMachine'
 import { refreshCachedProperties } from './cachedPropertyRefresh'
+import { withModelRenamesFollowed } from './entity/modelRenames'
 // Dynamic import to break circular dependency: Model -> ... -> helpers/db -> ModelProperty -> ... -> Model
 // import { ModelProperty } from '@/ModelProperty/ModelProperty'
 import debug from 'debug'
@@ -38,11 +39,14 @@ import type { NormalizedAddressConfig } from '@/helpers/addresses'
 import { normalizePropertyRecordSchema } from '@/helpers/property'
 import { propertyDefinitionFromRow } from '@/helpers/propertyDefinition'
 import {
+  assertModelNameNotRetired,
+  declarePreviousNames,
   findOrCreateModelRow,
   freePropertyNames,
   inDefinitionsTransaction,
   linkModelToSchemaRow,
   renameModelRow,
+  renameModelRows,
   upsertModelRow,
   upsertPropertyRow,
   upsertSchemaRow,
@@ -234,18 +238,31 @@ export const addSchemaToDb = async (
 }
 
 /**
- * Renames a model ({@link renameModelRow}), in its own transaction unless `db` is given.
+ * Renames a model ({@link renameModelRow}) in its own transaction, then its loaded instances.
  * @param schemaNameOrId - Schema name or id to scope the rename (required when multiple schemas have models with the same name)
+ * @param modelFileId - Model.id: finds the row whatever its name, which a refused rename leaves
+ *   other than `oldName`
  */
 export const renameModelInDb = async (
   oldName: string,
   newName: string,
   schemaNameOrId?: string | number,
-  db?: AppDb,
+  modelFileId?: string,
 ): Promise<NewModelRecord> => {
-  if (db) return renameModelRow(db, oldName, newName, schemaNameOrId)
-  if (!BaseDb.getAppDb()) throw new Error('Database not found')
-  return inDefinitionsTransaction((tx) => renameModelRow(tx, oldName, newName, schemaNameOrId))
+  const db = BaseDb.getAppDb()
+  if (!db) throw new Error('Database not found')
+  const model = await resolveModelRecord(
+    oldName,
+    {
+      modelFileId,
+      ...(typeof schemaNameOrId === 'number' ? { schemaId: schemaNameOrId } : { schemaName: schemaNameOrId }),
+      strict: schemaNameOrId !== undefined,
+    },
+    db,
+  )
+  return withModelRenamesFollowed(model?.schemaFileId ? [model.schemaFileId] : [], () =>
+    inDefinitionsTransaction((tx) => renameModelRow(tx, oldName, newName, schemaNameOrId, modelFileId)),
+  )
 }
 
 /** The innermost cause's message: Drizzle's own is the whole failed query. */
@@ -260,9 +277,10 @@ const rootMessage = (error: unknown): string => {
  * @param models - Models to write besides those in schemaFileData.propertyDefinitions
  * @param schema - Optional schema to link models to (a row, or written first when it has no id)
  * @param modelRenames - Optional map of old model names to new model names
- * @param schemaFileData - The file's ids and property definitions: { schemaFileId, modelFileIds: Map<modelName, id>, propertyFileIds: Map<modelName, Map<propertyName, id>>, propertyDefinitions }
+ * @param schemaFileData - The file's ids, earlier model names and property definitions: { schemaFileId, modelFileIds: Map<modelName, id>, previousNames: Map<modelName, names>, propertyFileIds: Map<modelName, Map<propertyName, id>>, propertyDefinitions }
  * @param options.db - Write on this transaction; the caller refreshes cached ModelProperty
- *   instances with the returned ids once it has committed. Without it the write runs in its own
+ *   instances with the returned ids once it has committed, and wraps the write in
+ *   withModelRenamesFollowed. Without it the write runs in its own
  *   transaction and refreshes them itself.
  * @returns The schemaFileIds of the property rows this call changed
  * @throws One error naming every model that couldn't be written; the caller's transaction must roll back
@@ -274,6 +292,7 @@ export const addModelsToDb = async (
   schemaFileData?: {
     schemaFileId?: string
     modelFileIds?: Map<string, string>
+    previousNames?: Map<string, readonly string[]>
     propertyFileIds?: Map<string, Map<string, string>>
     propertyDefinitions?: Map<string, { [propertyName: string]: any }>
     /**
@@ -286,8 +305,8 @@ export const addModelsToDb = async (
 ): Promise<string[]> => {
   if (!options.db) {
     if (!BaseDb.getAppDb()) throw new Error('Database not found')
-    const changed = await inDefinitionsTransaction((tx) =>
-      addModelsToDb(models, schema, modelRenames, schemaFileData, { db: tx }),
+    const changed = await withModelRenamesFollowed([...(schemaFileData?.modelFileIds?.values() ?? [])], () =>
+      inDefinitionsTransaction((tx) => addModelsToDb(models, schema, modelRenames, schemaFileData, { db: tx })),
     )
     // A cached instance is otherwise never re-read from its row (createById returns it as is)
     await refreshCachedProperties(changed)
@@ -307,9 +326,29 @@ export const addModelsToDb = async (
         : await addSchemaToDb(schema, schemaFileData?.schemaFileId, undefined, undefined, undefined, { db })
   }
 
+  // Every rename first, all at once: two models can swap names, and a new model can't be given the
+  // row of the one it takes its name from.
+  const modelFileIds = [...(schemaFileData?.modelFileIds ?? [])]
+  const storedModels: { id: number; name: string; schemaFileId: string }[] = modelFileIds.length
+    ? await db
+        .select({ id: modelsTable.id, name: modelsTable.name, schemaFileId: modelsTable.schemaFileId })
+        .from(modelsTable)
+        .where(inArray(modelsTable.schemaFileId, modelFileIds.map(([, id]) => id)))
+    : []
+  await renameModelRows(
+    db,
+    modelFileIds.flatMap(([name, fileId]) => {
+      const stored = storedModels.find((model) => model.schemaFileId === fileId)
+      return stored && stored.name !== name ? [{ id: stored.id, name }] : []
+    }),
+    { isEdited: false },
+  )
+
   if (modelRenames && schemaRecord) {
     const schemaNameOrId = schemaRecord.name ?? schemaRecord.id
     for (const [oldName, newName] of modelRenames.entries()) {
+      const fileId = schemaFileData?.modelFileIds?.get(newName)
+      if (storedModels.some((model) => model.schemaFileId === fileId)) continue
       await renameModelRow(db, oldName, newName, schemaNameOrId)
     }
   }
@@ -398,13 +437,21 @@ export const addModelsToDb = async (
       }
     }
   }
+  await declarePreviousNames(
+    db,
+    [...modelRecords].flatMap(([modelName, { id }]) =>
+      id && modelNames.includes(modelName)
+        ? [{ id, previousNames: schemaFileData?.previousNames?.get(modelName) }]
+        : [],
+    ),
+  )
 
   return updatedPropertyFileIds
 }
 
 /**
  * The models linked to a schema row (model_schemas) with their property rows, in schema-file
- * shape: `{ [modelName]: { id, properties: { [name]: { dataType, schemaFileId, ref, ... } } } }`.
+ * shape: `{ [modelName]: { id, previousNames, properties: { [name]: { dataType, schemaFileId, ref, ... } } } }`.
  * Properties carry their row's definition (validation, description, ...); model-level fields only a
  * schema file holds aren't here, see {@link mergeDbModelsIntoSchemaModels}.
  * @param schemaId - The ID of the schema record in the database
@@ -420,7 +467,12 @@ export const loadModelsFromDbForSchema = async (
 
   try {
     const linked = await db
-      .select({ modelId: modelSchemas.modelId, modelName: modelsTable.name, schemaFileId: modelsTable.schemaFileId })
+      .select({
+        modelId: modelSchemas.modelId,
+        modelName: modelsTable.name,
+        schemaFileId: modelsTable.schemaFileId,
+        previousNames: modelsTable.previousNames,
+      })
       .from(modelSchemas)
       .innerJoin(modelsTable, eq(modelSchemas.modelId, modelsTable.id))
       .where(eq(modelSchemas.schemaId, schemaId))
@@ -436,11 +488,15 @@ export const loadModelsFromDbForSchema = async (
 
     const models: { [modelName: string]: any } = {}
     const nameById = new Map<number, string>()
-    for (const { modelId, modelName, schemaFileId } of linked) {
+    for (const { modelId, modelName, schemaFileId, previousNames } of linked) {
       if (!modelId || !modelName) continue
       nameById.set(modelId, modelName)
       // The id (schemaFileId) lets Model.create find the existing row instead of adding a "Post 1".
-      models[modelName] = { properties: {}, ...(schemaFileId ? { id: schemaFileId } : {}) }
+      models[modelName] = {
+        properties: {},
+        ...(schemaFileId ? { id: schemaFileId } : {}),
+        ...(previousNames?.length ? { previousNames } : {}),
+      }
     }
     for (const { property: prop, refName } of propertyRows as { property: PropertyType; refName: string | null }[]) {
       const modelName = nameById.get(prop.modelId!)
@@ -466,16 +522,32 @@ export const loadModelsFromDbForSchema = async (
  * Merges the models {@link loadModelsFromDbForSchema} read from the database into a schema's
  * models. The database decides which models and properties exist and their stored fields; the
  * schema keeps what only it holds (nameMatch, description, validation, ...), found by id first so
- * a property renamed in the database keeps them. A schema property whose id a database property
- * has is dropped under its old name.
+ * a model or property renamed in the database keeps them. A schema model or property whose id a
+ * database one has is dropped under its old name.
  */
 export const mergeDbModelsIntoSchemaModels = (
   schemaModels: { [modelName: string]: any } | undefined,
   dbModels: { [modelName: string]: any },
 ): { [modelName: string]: any } => {
-  const merged: { [modelName: string]: any } = { ...(schemaModels ?? {}) }
+  const schemaModelNameById = new Map(
+    Object.entries(schemaModels ?? {}).flatMap(([name, model]) => (model?.id ? [[model.id as string, name] as const] : [])),
+  )
+  // Renamed in the database: gone under the schema's name, unless another database model has it
+  const renamedFrom = new Set(
+    Object.entries(dbModels).flatMap(([name, { id }]) => {
+      const schemaName = id ? schemaModelNameById.get(id) : undefined
+      return schemaName !== undefined && schemaName !== name ? [schemaName] : []
+    }),
+  )
+  const merged: { [modelName: string]: any } = Object.fromEntries(
+    Object.entries(schemaModels ?? {}).filter(([name]) => !renamedFrom.has(name)),
+  )
   for (const [modelName, dbModel] of Object.entries(dbModels)) {
-    const schemaModel = schemaModels?.[modelName]
+    const schemaModelName =
+      (dbModel.id ? schemaModelNameById.get(dbModel.id) : undefined) ?? (renamedFrom.has(modelName) ? undefined : modelName)
+    const stored = schemaModelName === undefined ? undefined : schemaModels?.[schemaModelName]
+    // The row's earlier names are the whole list
+    const schemaModel = stored && { ...stored, previousNames: undefined }
     if (!schemaModel) {
       merged[modelName] = dbModel
       continue
@@ -607,7 +679,8 @@ async function getAddressConfigFromDb(): Promise<NormalizedAddressConfig> {
 
 /**
  * Writes a runtime-created model: its models row (is_edited true when new), its model_schemas link
- * and the properties given, in one transaction. Returns the model's row id.
+ * and the properties given, in one transaction. Returns the model's row id. Throws
+ * ModelNameRetiredError when another model of the schema had the name.
  * @param modelFileId - The model file ID (schema_file_id)
  * @param data - Model data including modelName, schemaId, and optional properties
  */
@@ -625,7 +698,7 @@ export async function writeModelToDb(
   }
   const { generateId } = await import('./generateId')
 
-  const { linked, schema, modelId } = await inDefinitionsTransaction(async (tx) => {
+  const write = async (tx: AppDb) => {
     const [schema] = await tx
       .select({ id: schemas.id, name: schemas.name, schemaFileId: schemas.schemaFileId })
       .from(schemas)
@@ -634,6 +707,12 @@ export async function writeModelToDb(
     if (!schema) {
       throw new Error(`Schema with id ${data.schemaId} does not exist in database. Cannot create join record.`)
     }
+    const [stored] = await tx
+      .select({ id: modelsTable.id })
+      .from(modelsTable)
+      .where(eq(modelsTable.schemaFileId, modelFileId))
+      .limit(1)
+    await assertModelNameNotRetired(tx, data.modelName, { schemaId: data.schemaId, modelId: stored?.id })
     const model = await upsertModelRow(tx, { name: data.modelName, schemaFileId: modelFileId, isEdited: true })
     const linked = await linkModelToSchemaRow(tx, model.id!, data.schemaId)
     await withPendingWritesFollowing(tx, model.id!, async () => {
@@ -660,7 +739,8 @@ export async function writeModelToDb(
       }
     })
     return { linked, schema, modelId: model.id! }
-  })
+  }
+  const { linked, schema, modelId } = await withModelRenamesFollowed([modelFileId], () => inDefinitionsTransaction(write))
   if (linked) broadcastModelsInvalidate(schema)
   logger(`Wrote model ${data.modelName} (${modelFileId}) to database`)
   return modelId

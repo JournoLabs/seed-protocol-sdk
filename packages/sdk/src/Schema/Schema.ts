@@ -785,7 +785,12 @@ export class Schema {
                 }
           })
         }
-        const contextModel = context.models?.[modelName]
+        // By id first: a renamed model has its old name in the schema until a version is saved
+        const contextModel =
+          Object.values(context.models ?? {}).find(
+            (model) => modelInstance.id && (model as { id?: string } | undefined)?.id === modelInstance.id,
+          ) ??
+          context.models?.[modelName]
         const fromContext = contextModel?.properties
         // nameMatch lives only in the schema file (ADR 0009): keep each property's, found by id
         // first so a renamed property keeps it.
@@ -831,6 +836,9 @@ export class Schema {
    */
   async saveNewVersion(): Promise<string> {
     this._assertLoaded('save a new version of')
+    // A model rename counts as an edit once its save has settled. One that is refused goes back to
+    // its old name then; read before, the version would hold the new one.
+    await Promise.all(this.models.map((model) => draftSaveSettled(model.getService())))
     // Check for conflicts before saving
     const conflictCheck = await this._checkForConflicts()
     if (conflictCheck.hasConflict) {
@@ -863,9 +871,7 @@ export class Schema {
 
     // Build current schema state from context
     // CRITICAL: Read models from Model instances, not from Schema context
-    // Model instances are the source of truth for model data. A model whose rename is refused goes
-    // back to its old name when that save settles; read before then, the version would hold the new one.
-    await Promise.all(this.models.map((model) => draftSaveSettled(model.getService())))
+    // Model instances are the source of truth for model data.
     const modelsFromInstances = await this._buildModelsFromInstances()
     
     const currentSchema: SchemaFileFormat = {
@@ -924,11 +930,15 @@ export class Schema {
     // Clear edited flags on the cached ModelProperty instances of the edited keys, then on the rows
     // (schema, the edited keys' properties, the schema's models) in one transaction.
     const { ModelProperty } = await import('../ModelProperty/ModelProperty')
+    const { resolveModelRecordByNameOrType } = await import('../db/read/resolveModelRecord')
     const thisSchemaName = this.schemaName
-    const clearedKeys: Array<{ modelName: string; propertyName: string }> = []
+    const clearedKeys: Array<{ modelId: number; propertyName: string }> = []
     for (const propertyKey of context._editedProperties) {
-      const [modelName, propertyName] = propertyKey.split(':')
-      if (!modelName || !propertyName) continue
+      const [keyModelName, propertyName] = propertyKey.split(':')
+      if (!keyModelName || !propertyName) continue
+      // Edited before the model was renamed: the key has the earlier name
+      const model = await resolveModelRecordByNameOrType(keyModelName, { schemaName: thisSchemaName, strict: true })
+      const modelName = model?.name ?? keyModelName
       // Model names are only unique per schema: pick this schema's instance
       const [cachedInstance] = ModelProperty.cache.instances((instance) => {
         const ctx = instance.getService().getSnapshot().context
@@ -940,22 +950,19 @@ export class Schema {
       })
       // The row's flag clears too when no instance is cached: a load reads it back as an edit
       cachedInstance?.getService().send({ type: 'clearEdited' })
-      clearedKeys.push({ modelName, propertyName })
+      if (model) clearedKeys.push({ modelId: model.id, propertyName })
     }
 
-    const { resolveModelRecord } = await import('../db/read/resolveModelRecord')
     await inDefinitionsTransaction(async (tx) => {
       await tx
         .update(schemasTable)
         .set({ isEdited: false })
         .where(eq(schemasTable.schemaFileId, publishedSchema.id!))
-      for (const { modelName, propertyName } of clearedKeys) {
-        const modelRecord = await resolveModelRecord(modelName, { schemaName: thisSchemaName }, tx)
-        if (!modelRecord) continue
+      for (const { modelId, propertyName } of clearedKeys) {
         await tx
           .update(propertiesTable)
           .set({ isEdited: false })
-          .where(and(eq(propertiesTable.name, propertyName), eq(propertiesTable.modelId, modelRecord.id)))
+          .where(and(eq(propertiesTable.name, propertyName), eq(propertiesTable.modelId, modelId)))
       }
       if (context._dbId) {
         const linked = tx

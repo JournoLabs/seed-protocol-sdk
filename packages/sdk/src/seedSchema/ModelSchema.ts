@@ -10,6 +10,9 @@ export const models = sqliteTable(
     name: text('name').notNull(),
     schemaFileId: text('schema_file_id'), // ID from JSON file for change tracking - must be unique
     isEdited: integer('is_edited', { mode: 'boolean' }), // true if model has been edited locally, false if matches schema file
+    // Names the model had before (ADR 0043): those its schema files declare and the renames this
+    // database saw. Items published under them stay under them on EAS. Null when there are none.
+    previousNames: text('previous_names', { mode: 'json' }).$type<string[]>(),
   },
   (table) => {
     return {

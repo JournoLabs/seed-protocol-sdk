@@ -78,6 +78,7 @@ import { loadItem } from './loadItem'
 import { deleteItem } from '@/db/write/deleteItem'
 import { updateSeedUid } from '@/db/write/updateSeedUid'
 import { eq, getTableColumns } from 'drizzle-orm'
+import { addModelRenameFollower, renamedCachedItems, type ModelRename } from '@/helpers/entity/modelRenames'
 import debug from 'debug'
 
 const itemLogger = debug('seedSdk:Item')
@@ -1210,12 +1211,13 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     }
   }
 
-  /** Set `modelName` on a model's loaded Items, after a rename moved their rows. */
-  static setModelNameForCachedItems(modelFileId: string, modelName: string): void {
-    const items = Item.cache.instances((item) => item.getService().getSnapshot().context.modelFileId === modelFileId)
-    for (const item of items) {
-      if (item.getService().getSnapshot().status !== 'active') continue
-      item.getService().send({ type: 'updateContext', modelName })
+  /** Sets `modelName` on the loaded Items whose rows a model rename moved. */
+  static async followModelRenames(renames: ModelRename[]): Promise<void> {
+    const items = Item.cache.instances((item) => item.getService().getSnapshot().status === 'active')
+    const followed = await renamedCachedItems(renames, items, (item) => item.getService().getSnapshot().context)
+    for (const { instance, modelName } of followed) {
+      if (instance.getService().getSnapshot().status !== 'active') continue
+      instance.getService().send({ type: 'updateContext', modelName })
     }
   }
 
@@ -2091,3 +2093,5 @@ export class Item<T extends ModelValues<ModelSchema>> implements IItem<T> {
     })
   }
 }
+
+addModelRenameFollower((renames) => Item.followModelRenames(renames))

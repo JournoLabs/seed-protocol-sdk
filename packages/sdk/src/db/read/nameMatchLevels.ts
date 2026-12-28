@@ -13,7 +13,8 @@ import { schemas as schemasTable } from '@/seedSchema/SchemaSchema'
 /**
  * How strictly names from EAS match each local model and property (ADR 0009). A schema file sets
  * `nameMatch` on a property, a model, or at its top level; the first one set wins, else
- * DEFAULT_NAME_MATCH_LEVEL. Only names from EAS are matched this way; local code's names are exact.
+ * DEFAULT_NAME_MATCH_LEVEL. Also the names each model had before a rename (ADR 0043). Only names
+ * from EAS are matched this way; local code's names are exact.
  */
 export type NameMatchLevels = {
   /** The level for a model's own name. Tightest across schemas that define the name. */
@@ -23,6 +24,8 @@ export type NameMatchLevels = {
    * tightest across schemas that define the model.
    */
   property: (modelName: string, propertyName: string, modelFileId?: string | null) => NameMatchLevel
+  /** Names the model had before (ADR 0043), of every model with this name. They match at its level. */
+  previousNames: (modelName: string) => readonly string[]
 }
 
 type SchemaFileLevels = {
@@ -37,9 +40,17 @@ const level = (value: unknown): NameMatchLevel | undefined => (isNameMatchLevel(
 const tighter = (a: NameMatchLevel | undefined, b: NameMatchLevel): NameMatchLevel =>
   a === undefined || compareNameMatchTiers(b, a) < 0 ? b : a
 
-/** The levels in one schema file for one of its models, or undefined when the file lacks the model. */
-const modelLevelsFromFile = (file: SchemaFileLevels, modelName: string): ModelLevels | undefined => {
-  const modelDef = file.models?.[modelName]
+/**
+ * The levels in one schema file for one of its models, or undefined when the file lacks the model.
+ * By id first: a model renamed in code has its old name in the file until a version is saved.
+ */
+const modelLevelsFromFile = (
+  file: SchemaFileLevels,
+  modelName: string,
+  modelFileId: string | null,
+): ModelLevels | undefined => {
+  const byId = modelFileId ? Object.values(file.models ?? {}).find((model) => model?.id === modelFileId) : undefined
+  const modelDef = byId ?? file.models?.[modelName]
   if (!modelDef) return undefined
   const model = level(modelDef.nameMatch) ?? level(file.nameMatch) ?? DEFAULT_NAME_MATCH_LEVEL
   const properties = new Map<string, NameMatchLevel>()
@@ -54,12 +65,16 @@ const modelLevelsFromFile = (file: SchemaFileLevels, modelName: string): ModelLe
  * use {@link nameMatchLevels}.
  */
 export const nameMatchLevelsFromRows = (
-  rows: { modelName: string; modelFileId: string | null; schemaData: string | null }[],
+  rows: { modelName: string; modelFileId: string | null; schemaData: string | null; previousNames?: string[] | null }[],
 ): NameMatchLevels => {
   const byFileId = new Map<string, ModelLevels>()
   const byName = new Map<string, ModelLevels>()
   const parsed = new Map<string, SchemaFileLevels | undefined>()
+  const previousNames = new Map<string, string[]>()
   for (const row of rows) {
+    if (row.previousNames?.length) {
+      previousNames.set(row.modelName, [...new Set([...(previousNames.get(row.modelName) ?? []), ...row.previousNames])])
+    }
     if (!row.schemaData) continue
     if (!parsed.has(row.schemaData)) {
       try {
@@ -69,7 +84,7 @@ export const nameMatchLevelsFromRows = (
       }
     }
     const file = parsed.get(row.schemaData)
-    const levels = file && modelLevelsFromFile(file, row.modelName)
+    const levels = file && modelLevelsFromFile(file, row.modelName, row.modelFileId)
     if (!levels) continue
     if (row.modelFileId) byFileId.set(row.modelFileId, levels)
     const seen = byName.get(row.modelName)
@@ -86,12 +101,14 @@ export const nameMatchLevelsFromRows = (
       const levels = (modelFileId ? byFileId.get(modelFileId) : undefined) ?? byName.get(modelName)
       return levels?.properties.get(propertyName) ?? levels?.model ?? DEFAULT_NAME_MATCH_LEVEL
     },
+    previousNames: (modelName) => previousNames.get(modelName) ?? [],
   }
 }
 
 const DEFAULT_LEVELS: NameMatchLevels = {
   model: () => DEFAULT_NAME_MATCH_LEVEL,
   property: () => DEFAULT_NAME_MATCH_LEVEL,
+  previousNames: () => [],
 }
 
 let current: NameMatchLevels | undefined
@@ -104,13 +121,19 @@ export const loadNameMatchLevels = async (db: Db | undefined = BaseDb.getAppDb()
   if (!db) return DEFAULT_LEVELS
   const load = (async () => {
     const rows = (await db
-      .select({ modelName: modelsTable.name, modelFileId: modelsTable.schemaFileId, schemaData: schemasTable.schemaData })
+      .select({
+        modelName: modelsTable.name,
+        modelFileId: modelsTable.schemaFileId,
+        schemaData: schemasTable.schemaData,
+        previousNames: modelsTable.previousNames,
+      })
       .from(modelsTable)
       .innerJoin(modelSchemas, eq(modelsTable.id, modelSchemas.modelId))
       .innerJoin(schemasTable, eq(modelSchemas.schemaId, schemasTable.id))) as {
       modelName: string
       modelFileId: string | null
       schemaData: string | null
+      previousNames: string[] | null
     }[]
     return nameMatchLevelsFromRows(rows)
   })()

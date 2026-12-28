@@ -3,6 +3,7 @@ import { Static } from '@sinclair/typebox'
 import { TProperty } from '@/Schema'
 import { ModelPropertyDataTypes, isDataType } from '@/helpers/property'
 import { resolveModelRecord } from '@/db/read/resolveModelRecord'
+import { mergePreviousNames } from '@/helpers/previousModelNames'
 import debug from 'debug'
 
 const logger = debug('seedSdk:helpers:updateSchema')
@@ -156,8 +157,11 @@ export async function updateModelProperties(
     (schema) => {
       for (const { oldName, newName } of modelUpdates ?? []) {
         if (!schema.models[oldName]) continue
-        schema.models[newName] = schema.models[oldName]
-        delete schema.models[oldName]
+        const { [oldName]: renamed, ...others } = schema.models
+        schema.models = {
+          ...others,
+          [newName]: { ...renamed, previousNames: mergePreviousNames(newName, renamed.previousNames, [oldName]) },
+        }
         // References to the model follow the rename
         for (const model of Object.values(schema.models)) {
           for (const property of Object.values(model.properties)) {
