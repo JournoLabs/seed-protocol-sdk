@@ -158,6 +158,8 @@ async function runPublishItem(item: IItem<any>, options?: ItemPublishOptions): P
       break
     case 'already_publishing':
       throw new Error(`Publish of ${item.seedLocalId} did not start: it is already publishing in this tab or another.`)
+    case 'stopped':
+      throw new Error(`Publish of ${item.seedLocalId} was stopped before it started.`)
     case 'parked_in_other_tab':
       throw new Error(
         `Publish of ${item.seedLocalId} did not start: it is parked after a failed attestation in another tab of this app. Retry it there.`,

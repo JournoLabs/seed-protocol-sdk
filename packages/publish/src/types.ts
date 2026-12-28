@@ -130,7 +130,7 @@ export interface PublishMachineContext {
   expectedPublishTransactions?: number
   /**
    * How many parts of this publish are recorded on chain (ADR 0036), on the `multiPublish` route:
-   * the parts this run recorded and, with a host `nonceKey`, the item's parts any run recorded
+   * the parts this run and the parked runs it replaced recorded and, with a host `nonceKey`, the item's parts any run recorded
    * under it. Set when leaving `checking`, when `createAttestations` starts (so a restored run reads
    * it from the rows again) and after each part records.
    */
@@ -160,6 +160,11 @@ export interface PublishMachineContext {
    * INSERT a duplicate row after the same run already completed.
    */
   publishRunId?: string
+  /**
+   * The runs of this publish that parked and were replaced (ADR 0036), oldest first. Their recorded
+   * parts count in {@link partsSent}.
+   */
+  replacedRunIds?: string[]
   /**
    * Optional callback when publish succeeds with a resolved attestation batch (tool PublishedBy flow).
    */

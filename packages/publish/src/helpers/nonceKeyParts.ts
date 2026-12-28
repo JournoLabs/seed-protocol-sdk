@@ -86,17 +86,18 @@ export async function recordedPartsUnderNonceKey(
 }
 
 /**
- * The recorded `multiPublish` parts of this publish, oldest first: those run `publishRunId` recorded
- * and, with a host `nonceKey`, the item's parts recorded under it by any run (one that was stopped
+ * The recorded `multiPublish` parts of this publish, oldest first: those run `publishRunId`
+ * and the parked runs it replaced (`replacedRunIds`) recorded and, with a host `nonceKey`, the item's parts recorded under it by any run (one that was stopped
  * or replaced, in this process or an earlier one). Each part once.
  */
 export async function recordedPublishParts(
-  context: Pick<PublishMachineContext, 'publishRunId' | 'nonceKey'> & { item?: { seedLocalId?: string } },
+  context: Pick<PublishMachineContext, 'publishRunId' | 'replacedRunIds' | 'nonceKey'> & { item?: { seedLocalId?: string } },
 ): Promise<Awaited<ReturnType<typeof findRecordedPublishParts>>> {
-  const ofRun = context.publishRunId ? await findRecordedPublishParts(context.publishRunId) : []
+  const runIds = [...(context.replacedRunIds ?? []), ...(context.publishRunId ? [context.publishRunId] : [])]
+  const ofRuns = (await Promise.all(runIds.map((id) => findRecordedPublishParts(id)))).flat()
   const underKey = (await recordedPartsUnderNonceKey(context)).filter((row) => row.step === 'multiPublish')
   const seen = new Set<string>()
-  return [...underKey, ...ofRun]
+  return [...underKey, ...ofRuns]
     .filter((row) => !seen.has(row.id) && seen.add(row.id))
     .sort((a, b) => Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0))
 }

@@ -43,6 +43,7 @@ import { type RestoredRun } from './actors/restoreRun'
 import { forgetRestoredRunId, isRestoredRunId } from './actors/restoredRunIds'
 import { settleAttestationAttempt, type AttestationSettleResult } from './settleAttestationAttempt'
 import { interruptPublish } from './interruptPublish'
+import { interruptOnceDbReady } from './interruptOnceDbReady'
 import { uploadsUnderNonceKey } from './uploadsUnderNonceKey'
 import {
   beginPublishStart,
@@ -65,6 +66,8 @@ export type ReplaceParked = {
   reuseUploads: Array<import('../../types').PublishUpload & { txId: string }>
   nonceKey?: string
   licenseOffer?: import('../licenseOffer').LicenseOfferInput
+  /** The parked run's id after those of the runs it replaced itself: their recorded parts count. */
+  replacedRunIds?: string[]
   /** What the parked run uploaded; absent when it doesn't know. */
   uploadedItems?: import('../../types').UploadedItem[]
 }
@@ -275,6 +278,7 @@ async function replaceParkedFrom(seedLocalId: string): Promise<ReplaceParked | u
   return {
     reuseUploads,
     uploadedItems: context?.uploadedItems,
+    replacedRunIds: [...(context?.replacedRunIds ?? []), ...(context?.publishRunId ? [context.publishRunId] : [])],
     ...(context?.nonceKey !== undefined && { nonceKey: context.nonceKey }),
     ...(context?.licenseOffer !== undefined && { licenseOffer: context.licenseOffer }),
   }
@@ -365,6 +369,62 @@ if (typeof document !== 'undefined') {
   })
 }
 
+/** `stopped`: `stopPublish` or `stopAll` was called before the run started, so there is no `publish`. */
+export type SpawnPublishResult = { publish?: import('xstate').ActorRef<any, any>; stopped: boolean }
+
+/** `PublishManager.createPublish`, also telling a publish that was stopped from one that couldn't start. */
+export async function spawnPublish(
+  item: InstanceType<typeof Item>,
+  address: string,
+  account?: import('../../helpers/seedSigner').PublishWallet,
+  options?: import('../../config').CreatePublishOptions
+): Promise<SpawnPublishResult> {
+  const { seedLocalId } = item
+  const start = beginPublishStart(seedLocalId)
+  try {
+    // A takeover or a stop deciding on this tab's lock goes first: its outcome is what this
+    // Publish finds (a run, or no lock).
+    let heldBefore: boolean
+    for (;;) {
+      await publishLockDecided(seedLocalId)
+      if (start.stopped) return { stopped: true }
+      heldBefore = isHoldingPublishLock(seedLocalId)
+      if (!(await tryHoldPublishLock(seedLocalId))) {
+        console.warn(`[createPublish] "${seedLocalId}" is already publishing in another tab; skipping.`)
+        return { stopped: false }
+      }
+      if (!isDecidingPublishLock(seedLocalId)) break
+    }
+    // Restore may still bring back a run of the seed; a parked one is replaced.
+    if (publishManagerStarted && publishManager.getSnapshot().value !== 'active') await PublishManager.ready()
+    const blocker = await PublishManager.publishBlocker(seedLocalId)
+    const replaceParked = blocker === 'parked' ? await replaceParkedFrom(seedLocalId) : undefined
+    // Read before the run starts: its first save may go to the row of an earlier run (stopAll
+    // leaves one in progress) and replace what it holds.
+    const earlierUploads =
+      blocker === 'none' || blocker === 'parked' ? await uploadsUnderNonceKey(seedLocalId, options?.nonceKey) : undefined
+    const publishProcess =
+      start.stopped || blocker === 'running' || blocker === 'attempt_open'
+        ? undefined
+        : await new Promise<import('xstate').ActorRef<any, any> | undefined>((resolve) => {
+            const createToken = registerCreatePublishResolver(resolve)
+            publishManager.send({ type: 'CREATE_PUBLISH', item, address, account, options, createToken, replaceParked, earlierUploads, start })
+          })
+    // Nothing spawned (e.g. no address, or stopped): don't keep a lock that no run and no other
+    // Publish of the seed uses.
+    if (!publishProcess) {
+      endPublishStart(start)
+      await publishLockDecided(seedLocalId)
+      if (!hasRun(seedLocalId) && !isPublishStarting(seedLocalId)) releasePublishLock(seedLocalId)
+    }
+    // Other tabs queue to take it over should this tab close.
+    if (publishProcess && !heldBefore) announcePublishLockTaken(seedLocalId)
+    return publishProcess ? { publish: publishProcess, stopped: false } : { stopped: start.stopped }
+  } finally {
+    endPublishStart(start)
+  }
+}
+
 export const PublishManager = {
   getService: () => publishManager,
   /**
@@ -431,52 +491,8 @@ export const PublishManager = {
     address: string,
     account?: import('../../helpers/seedSigner').PublishWallet,
     options?: import('../../config').CreatePublishOptions
-  ): Promise<import('xstate').ActorRef<any, any> | undefined> => {
-    const { seedLocalId } = item
-    const start = beginPublishStart(seedLocalId)
-    try {
-      // A takeover or a stop deciding on this tab's lock goes first: its outcome is what this
-      // Publish finds (a run, or no lock).
-      let heldBefore: boolean
-      for (;;) {
-        await publishLockDecided(seedLocalId)
-        if (start.stopped) return undefined
-        heldBefore = isHoldingPublishLock(seedLocalId)
-        if (!(await tryHoldPublishLock(seedLocalId))) {
-          console.warn(`[createPublish] "${seedLocalId}" is already publishing in another tab; skipping.`)
-          return undefined
-        }
-        if (!isDecidingPublishLock(seedLocalId)) break
-      }
-      // Restore may still bring back a run of the seed; a parked one is replaced.
-      if (publishManagerStarted && publishManager.getSnapshot().value !== 'active') await PublishManager.ready()
-      const blocker = await PublishManager.publishBlocker(seedLocalId)
-      const replaceParked = blocker === 'parked' ? await replaceParkedFrom(seedLocalId) : undefined
-      // Read before the run starts: its first save may go to the row of an earlier run (stopAll
-      // leaves one in progress) and replace what it holds.
-      const earlierUploads =
-        blocker === 'none' || blocker === 'parked' ? await uploadsUnderNonceKey(seedLocalId, options?.nonceKey) : undefined
-      const publishProcess =
-        start.stopped || blocker === 'running' || blocker === 'attempt_open'
-          ? undefined
-          : await new Promise<import('xstate').ActorRef<any, any> | undefined>((resolve) => {
-              const createToken = registerCreatePublishResolver(resolve)
-              publishManager.send({ type: 'CREATE_PUBLISH', item, address, account, options, createToken, replaceParked, earlierUploads, start })
-            })
-      // Nothing spawned (e.g. no address, or stopped): don't keep a lock that no run and no other
-      // Publish of the seed uses.
-      if (!publishProcess) {
-        endPublishStart(start)
-        await publishLockDecided(seedLocalId)
-        if (!hasRun(seedLocalId) && !isPublishStarting(seedLocalId)) releasePublishLock(seedLocalId)
-      }
-      // Other tabs queue to take it over should this tab close.
-      if (publishProcess && !heldBefore) announcePublishLockTaken(seedLocalId)
-      return publishProcess
-    } finally {
-      endPublishStart(start)
-    }
-  },
+  ): Promise<import('xstate').ActorRef<any, any> | undefined> =>
+    (await spawnPublish(item, address, account, options)).publish,
   retryAttestations: (seedLocalId: string, account?: import('../../helpers/seedSigner').PublishWallet) =>
     publishManager.send({ type: 'RETRY_ATTESTATIONS', seedLocalId, account }),
   /**
@@ -524,14 +540,18 @@ export const PublishManager = {
   /**
    * Stops the seed's publish in this tab and marks its row `interrupted`, so nothing resumes it. It
    * can be called at any time: a saved publish restore hasn't started yet isn't started, and a
-   * `createPublish` of the seed still starting resolves `undefined`. Returns before the row is
-   * written; `await client.stop()` waits for that.
+   * `createPublish` of the seed still starting resolves `undefined`. Called before `client.init`, it
+   * marks the row once the database is ready. Returns before the row is written; `await client.stop()`
+   * waits for that.
    */
   stopPublish: (seedLocalId: string) => {
     noteStop(seedLocalId, isRestorePending())
     if (publishManagerStarted) publishManager.send({ type: 'STOP_PUBLISH', seedLocalId })
     // Nothing runs here yet, and the manager may never start: an event would wait for that.
-    else void interruptPublish(seedLocalId)
+    else {
+      if (!BaseDb.isAppDbReady()) interruptOnceDbReady(seedLocalId)
+      void interruptPublish(seedLocalId)
+    }
   },
   /**
    * Ends a publish waiting after a failed attestation (`attestationFailureRecoverable`, its direct

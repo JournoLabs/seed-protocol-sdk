@@ -45,9 +45,9 @@ mock.module('./adapters/thirdwebAccount', () => ({
 
 mock.module('../services/publishManager', () => ({
   PublishManager: {
-    createPublish: (...args: unknown[]) => createPublishMock(...args),
     publishBlocker: async () => 'none',
   },
+  spawnPublish: async (...args: unknown[]) => ({ publish: await createPublishMock(...args), stopped: false }),
 }))
 
 afterEach(() => {

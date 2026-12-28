@@ -125,6 +125,7 @@ export const createPublish = enqueueActions(({ context: managerContext, event, e
           dataItemSignerForPublish(wallet, address as string),
         publishMode: options?.publishMode ?? 'patch',
         publishRunId,
+        ...(parked && replaceParked?.replacedRunIds?.length && { replacedRunIds: replaceParked.replacedRunIds }),
         uploadedItems: mergeUploadedItems(parked ? replaceParked?.uploadedItems : [], earlierUploads),
         arweaveUploadTags: arweaveUploadTags.length ? arweaveUploadTags : undefined,
         htmlEmbeddedDataUriPolicy:

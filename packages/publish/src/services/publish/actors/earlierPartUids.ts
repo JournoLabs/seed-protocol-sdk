@@ -54,12 +54,12 @@ async function recordedPartUids(row: RecordedPartRow): Promise<string[]> {
 /**
  * The uids of the parts of this publish recorded before this try, oldest first, so `onPublished`
  * lists every part of a split publish and not only the ones the finishing try sent: the parts run
- * `publishRunId` recorded, and with a host `nonceKey` the item's parts recorded under it by any run
+ * `publishRunId` and the parked runs it replaced recorded, and with a host `nonceKey` the item's parts recorded under it by any run
  * (one that was stopped or replaced, in this process or an earlier one). `thisTry` names this try's
  * own attempts, which the caller reads from the receipts it holds.
  */
 export async function earlierPartUids(
-  context: Pick<PublishMachineContext, 'publishRunId' | 'nonceKey'> & { item?: { seedLocalId?: string } },
+  context: Pick<PublishMachineContext, 'publishRunId' | 'replacedRunIds' | 'nonceKey'> & { item?: { seedLocalId?: string } },
   thisTry: ReadonlySet<string>,
 ): Promise<string[]> {
   const rows = await recordedPublishParts(context)

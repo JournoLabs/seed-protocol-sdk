@@ -1,5 +1,5 @@
 import type { Item } from '@seedprotocol/sdk'
-import { PublishManager } from '../services/publishManager'
+import { PublishManager, spawnPublish } from '../services/publishManager'
 import type { CreatePublishOptions } from '../config'
 import { getPublishConfig } from '../config'
 import { getPublishWallet } from './publishWalletRegistry'
@@ -14,8 +14,8 @@ import type { ManagedAccountPublishError } from '../errors'
  * `started`: the publish was spawned; `publish` is its actor. It hasn't finished: use
  * {@link publishItem} (or `item.publish()`) to wait for that. A run of the seed in this tab parked
  * after a failed attestation is replaced by it, reusing its uploads (ADR 0036).
- * `already_publishing`: that seed is publishing in this tab or another, or was stopped before its run
- * started, so nothing started.
+ * `already_publishing`: that seed is publishing in this tab or another, so nothing started.
+ * `stopped`: `stopPublish` or `stopAll` was called before its run started, so nothing started.
  * `parked_in_other_tab`: another tab of the app holds the seed's publish, waiting after a failed
  * attestation (ADR 0036), so nothing started; it is retried in that tab.
  * `attempt_open`: an attestation attempt for the seed is open and may still land, so nothing
@@ -28,6 +28,7 @@ export type EnsureWalletThenPublishResult =
       publish: import('xstate').ActorRef<any, any>
     }
   | { outcome: 'already_publishing' }
+  | { outcome: 'stopped' }
   | { outcome: 'parked_in_other_tab' }
   | { outcome: 'attempt_open' }
   | { outcome: 'no_address' }
@@ -41,14 +42,15 @@ export async function startPublish(
 ): Promise<
   | { outcome: 'started'; publish: import('xstate').ActorRef<any, any> }
   | { outcome: 'already_publishing' }
+  | { outcome: 'stopped' }
   | { outcome: 'parked_in_other_tab' }
   | { outcome: 'attempt_open' }
 > {
   const blocker = await PublishManager.publishBlocker(args[0].seedLocalId)
   if (blocker === 'attempt_open') return { outcome: 'attempt_open' }
   if (blocker === 'parked_in_other_tab') return { outcome: 'parked_in_other_tab' }
-  const publish = await PublishManager.createPublish(...args)
-  if (!publish) return { outcome: 'already_publishing' }
+  const { publish, stopped } = await spawnPublish(...args)
+  if (!publish) return { outcome: stopped ? 'stopped' : 'already_publishing' }
   return { outcome: 'started', publish }
 }
 

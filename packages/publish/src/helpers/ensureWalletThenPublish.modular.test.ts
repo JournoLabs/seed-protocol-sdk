@@ -22,7 +22,10 @@ const thirdwebFlow = mock(async () => ({ outcome: 'no_address' as const }))
 mock.module('./ensureSmartWalletThenPublish', () => ({ ensureSmartWalletThenPublish: thirdwebFlow }))
 
 const createPublish = mock(async (..._args: unknown[]) => ({ id: 'publish' }))
-mock.module('../services/publishManager', () => ({ PublishManager: { createPublish, publishBlocker: async () => 'none' } }))
+mock.module('../services/publishManager', () => ({
+  PublishManager: { publishBlocker: async () => 'none' },
+  spawnPublish: async (...args: unknown[]) => ({ publish: await createPublish(...args), stopped: false }),
+}))
 
 const { ensureWalletThenPublish } = await import('./ensureWalletThenPublish')
 

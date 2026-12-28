@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { isHoldingPublishLock, releasePublishLock, tryHoldPublishLock } from '../publishLocks'
 import { interruptPublish } from '../interruptPublish'
 import { isAllStoppedBeforeRestore, isStoppedBeforeRestore } from '../stopsBeforeRun'
+import { envMs, restorePollMs, waitForDb } from '../waitForDb'
 import { waitForWallet } from '../walletWait'
 import { readPublishRow, startRestoredRun, type RestoredRun } from './restoreRun'
 import debug from 'debug'
@@ -11,31 +12,6 @@ import debug from 'debug'
 const logger = debug('seedProtocol:services:PublishManager:actors:restoreFromDb')
 
 const RESTORE_DB_WAIT_MS = 60_000
-const RESTORE_DB_POLL_MS = 2_000
-
-function envMs(name: string, fallback: number): number {
-  const raw = typeof process !== 'undefined' ? process.env[name] : undefined
-  if (raw == null || raw === '') return fallback
-  const n = Number(raw)
-  return Number.isFinite(n) && n >= 0 ? n : fallback
-}
-
-/** Polls with an unref'd timer: a host with no database must still be able to exit. */
-async function waitForDb(maxWaitMs: number, pollMs: number, stopped?: () => boolean): Promise<boolean> {
-  const deadline = Date.now() + maxWaitMs
-  while (Date.now() < deadline && !stopped?.()) {
-    try {
-      if (BaseDb.isAppDbReady() && BaseDb.getAppDb()) return true
-    } catch {
-      // Db facade not configured yet
-    }
-    await new Promise((resolve) => {
-      const timer = setTimeout(resolve, pollMs)
-      ;(timer as { unref?: () => void }).unref?.()
-    })
-  }
-  return false
-}
 
 export interface RestoreFromDbInput {
   context: {
@@ -165,7 +141,7 @@ export const restoreFromDb = fromCallback<EventObject, RestoreFromDbInput>(({ se
   reportRestore(sendBack, async (handOver) => {
     const dbReady = await waitForDb(
       envMs('SEED_PUBLISH_RESTORE_WAIT_MS', RESTORE_DB_WAIT_MS),
-      envMs('SEED_PUBLISH_RESTORE_POLL_MS', RESTORE_DB_POLL_MS),
+      restorePollMs(),
     )
     return restorePublishes(input.context, dbReady, handOver)
   })
@@ -180,7 +156,7 @@ export const restoreWhenDbReady = fromCallback<EventObject, RestoreFromDbInput &
     if (input.status.outcome !== 'dbNotReady') return
     let stopped = false
     reportRestore(sendBack, async (handOver) => {
-      await waitForDb(Infinity, envMs('SEED_PUBLISH_RESTORE_POLL_MS', RESTORE_DB_POLL_MS), () => stopped)
+      await waitForDb(Infinity, restorePollMs(), () => stopped)
       return stopped ? undefined : restorePublishes(input.context, true, handOver)
     })
     return () => {

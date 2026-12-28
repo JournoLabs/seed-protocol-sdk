@@ -239,6 +239,11 @@ describe('publishItem', () => {
     await expect(publishItem(item)).rejects.toThrow('already publishing in this tab or another')
   })
 
+  test('rejects as stopped, not as already publishing, when it was stopped before it started', async () => {
+    ensureResult = { outcome: 'stopped' }
+    await expect(publishItem(item)).rejects.toThrow('Publish of seed-1 was stopped before it started.')
+  })
+
   test('parked_in_other_tab throws a message sending the author to the other tab to retry', async () => {
     ensureResult = { outcome: 'parked_in_other_tab' }
     await expect(publishItem(item)).rejects.toThrow(

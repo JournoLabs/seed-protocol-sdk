@@ -178,6 +178,31 @@ describe('stopPublish before restore has ended', () => {
     expect(await next.status('stopped')).toBe('interrupted')
   }, 60_000)
 
+  // Batch 20 item 13
+  it('sent before the database in a process that never starts the manager, marks the row once it is there', async () => {
+    await savedByAnEarlierProcess(['stopped'], ['other'])
+    const p = await startProcess()
+    p.PublishManager.stopPublish('stopped')
+    await p.openDb()
+
+    await vi.waitFor(async () => expect(await p.status('stopped')).toBe('interrupted'), WAIT)
+    expect(await p.status('other')).toBe('in_progress')
+  }, 60_000)
+
+  it('sent before the database in such a process, marks the row before client.stop() ends', async () => {
+    await savedByAnEarlierProcess(['stopped'])
+    // No poll sees the database before the client stops.
+    vi.stubEnv('SEED_PUBLISH_RESTORE_POLL_MS', '600000')
+    const p = await startProcess()
+    p.PublishManager.stopPublish('stopped')
+    await p.openDb()
+    await p.sdk.client.stop()
+
+    const next = await startProcess()
+    await next.openDb()
+    expect(await next.status('stopped')).toBe('interrupted')
+  }, 60_000)
+
   it('sent once the manager is active and still waits for the database, is applied by the late restore', async () => {
     await savedByAnEarlierProcess(['stopped'], ['other'])
     vi.stubEnv('SEED_PUBLISH_RESTORE_WAIT_MS', '0')

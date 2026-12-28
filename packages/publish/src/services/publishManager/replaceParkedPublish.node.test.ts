@@ -14,12 +14,15 @@ type Attempt = { id: string; seedLocalId: string; status: string }
 let attempts: Attempt[] = []
 /** publish_attempts rows by the decimal nonce key they sent under. */
 let rowsByKey = new Map<string, Array<{ id: string; status: string; txHash: string | null }>>()
+/** Recorded multiPublish parts by the run that sent them. */
+let partsByRun = new Map<string, Array<{ id: string; createdAt: number }>>()
 /** Runs once as the replacement is about to start, after createPublish has seen the run parked. */
 let beforeReplacing: (() => void) | undefined
 mock.module('@seedprotocol/sdk', () => ({
   ...realSdk,
   findOpenPublishAttempts: async (ids: string[]) =>
     attempts.filter((a) => ids.includes(a.seedLocalId) && ['sending', 'sent', 'landed'].includes(a.status)),
+  findRecordedPublishParts: async (runId: string) => partsByRun.get(runId) ?? [],
   findPublishAttemptsByNonceKey: async (key: string) =>
     (rowsByKey.get(key) ?? []).map((r) => ({ seedLocalId: `seed-parked-${n}`, requests: '[]', ...r })),
 }))
@@ -34,7 +37,7 @@ const { publishMachine } = await import('../publish')
 const { PublishManager } = await import('./index')
 const { startPublish } = await import('../../helpers/ensureWalletThenPublish')
 const { TEST_TIMEOUT_MS } = await import('../../../test-utils/waitUntil')
-const { partsSentUnderNonceKey } = await import('../../helpers/nonceKeyParts')
+const { partsSentUnderNonceKey, recordedPublishParts } = await import('../../helpers/nonceKeyParts')
 const { publishNonceKey } = await import('../../helpers/pinnedNonce')
 
 const BASE_CONFIG = { uploadApiBaseUrl: 'http://127.0.0.1:9', rpcUrl: 'https://example.invalid/rpc' }
@@ -100,6 +103,7 @@ beforeAll(async () => {
 afterEach(() => {
   attempts = []
   rowsByKey = new Map()
+  partsByRun = new Map()
   beforeReplacing = undefined
   markInProgressPublishInterrupted.mockClear()
   PublishManager.stopAll()
@@ -134,6 +138,28 @@ describe('Publish on a parked seed', () => {
     expect(await partsSentUnderNonceKey(context)).toBe(1)
     expect(context.nonceKey).toBe('job-1')
     expect(context.reusableUploads).toEqual([{ ...parkedContext.publishUploads[0], txId: 'tx-image' }])
+  }, TEST_TIMEOUT_MS)
+
+  // Batch 20 item 11
+  test('without a nonceKey, the parts of every run it replaced count', async () => {
+    const item = makeItem()
+    runIn(item, 'attestationFailureRecoverable', { ...parkedContext, nonceKey: undefined, replacedRunIds: ['run-first'] })
+    const actor = await PublishManager.createPublish(item, ADDRESS, fromEthersWallet(ethers.Wallet.createRandom()))
+    const context = actor!.getSnapshot().context
+    partsByRun = new Map([
+      ['run-first', [{ id: 'part-1', createdAt: 1 }]],
+      ['run-parked', [{ id: 'part-2', createdAt: 2 }]],
+      [context.publishRunId!, [{ id: 'part-3', createdAt: 3 }]],
+    ])
+    expect((await recordedPublishParts(context)).map((part) => part.id)).toEqual(['part-1', 'part-2', 'part-3'])
+  }, TEST_TIMEOUT_MS)
+
+  // Batch 20 item 12
+  test('a Publish stopped before its run starts gives stopped', async () => {
+    const item = makeItem()
+    beforeReplacing = () => PublishManager.stopPublish(item.seedLocalId)
+    expect(await startPublish(item, ADDRESS, fromEthersWallet(ethers.Wallet.createRandom()))).toEqual({ outcome: 'stopped' })
+    expect(PublishManager.getPublish(item.seedLocalId)).toBeUndefined()
   }, TEST_TIMEOUT_MS)
 
   test("a host's own nonceKey wins over the parked run's and starts at part 1", async () => {
