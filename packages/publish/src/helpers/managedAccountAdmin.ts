@@ -3,8 +3,7 @@ import type { Account } from 'thirdweb/wallets'
 import { ManagedAccountPublishError } from '../errors'
 import { getPublishChainName } from './chainConfig'
 import { readIsAdmin } from './contracts'
-import { getClient, getModularAccountWallet, syncPublishInAppAuthToken } from './thirdweb'
-import { getPublishThirdwebChain } from './thirdwebChain'
+import { connectInApp } from './thirdweb'
 import { fromThirdwebAccount } from './adapters/thirdwebAccount'
 import type { PublishWallet } from './seedSigner'
 
@@ -18,10 +17,7 @@ import type { PublishWallet } from './seedSigner'
  * connected or is not an admin of `managedAddress`
  */
 export async function getManagedAccountAdmin(managedAddress: string): Promise<Account> {
-  syncPublishInAppAuthToken()
-  const wallet = getModularAccountWallet()
-  await wallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
-  const admin = wallet.getAccount()
+  const admin = await connectInApp('admin')
   if (!admin) {
     throw new ManagedAccountPublishError(
       `Could not connect the in-app wallet that administers your publishing account on ${getPublishChainName()}. Reconnect with the same sign-in method and try again.`,

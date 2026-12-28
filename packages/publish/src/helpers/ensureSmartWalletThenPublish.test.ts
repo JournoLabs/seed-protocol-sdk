@@ -5,30 +5,20 @@ const cfg = { useModularExecutor: true as boolean }
 const getConnectedManagedAccountAddressMock = mock(() =>
   Promise.resolve('0xmanaged0000000000000000000000000000000001'),
 )
-const getConnectedModularAccountMock = mock(() =>
+const getConnectedAccountMock = mock(() =>
   Promise.resolve({ address: '0xmodular0000000000000000000000000000000002' } as import('thirdweb/wallets').Account),
 )
 // createPublish resolves the spawned publish actor.
 const createPublishMock = mock(async () => ({ id: 'publish-actor' }))
 const resolveSmartWalletForPublishMock = mock(() => Promise.resolve({ needsDeploy: true as const }))
-const ensureEip7702ModularAccountReadyMock = mock(() => Promise.resolve())
 
 mock.module('../config', () => ({
   getConfigRef: () => null,
   getPublishConfig: () => cfg,
 }))
 
-mock.module('./ensureEip7702ModularAccountReady', () => ({
-  ensureEip7702ModularAccountReady: (...args: unknown[]) => ensureEip7702ModularAccountReadyMock(...args),
-}))
-
 mock.module('./thirdweb', () => ({
-  getClient: () => ({}),
-  getModularAccountWallet: () => ({
-    autoConnect: mock(() => Promise.resolve()),
-    getAccount: () => ({ address: '0x1234567890123456789012345678901234567890' }),
-  }),
-  getConnectedModularAccount: (...args: unknown[]) => getConnectedModularAccountMock(...args),
+  getConnectedAccount: (...args: unknown[]) => getConnectedAccountMock(...args),
   getConnectedManagedAccountAddress: (...args: unknown[]) => getConnectedManagedAccountAddressMock(...args),
   resolveSmartWalletForPublish: (...args: unknown[]) => resolveSmartWalletForPublishMock(...args),
 }))
@@ -53,10 +43,6 @@ mock.module('./adapters/thirdwebAccount', () => ({
   },
 }))
 
-mock.module('thirdweb/utils', () => ({
-  isContractDeployed: mock(async () => true),
-}))
-
 mock.module('../services/publishManager', () => ({
   PublishManager: {
     createPublish: (...args: unknown[]) => createPublishMock(...args),
@@ -67,17 +53,15 @@ mock.module('../services/publishManager', () => ({
 afterEach(() => {
   cfg.useModularExecutor = true
   getConnectedManagedAccountAddressMock.mockClear()
-  getConnectedModularAccountMock.mockClear()
+  getConnectedAccountMock.mockClear()
   createPublishMock.mockClear()
   resolveSmartWalletForPublishMock.mockClear()
-  ensureEip7702ModularAccountReadyMock.mockClear()
   getConnectedManagedAccountAddressMock.mockImplementation(() =>
     Promise.resolve('0xmanaged0000000000000000000000000000000001'),
   )
-  getConnectedModularAccountMock.mockImplementation(() =>
+  getConnectedAccountMock.mockImplementation(() =>
     Promise.resolve({ address: '0xmodular0000000000000000000000000000000002' } as import('thirdweb/wallets').Account),
   )
-  ensureEip7702ModularAccountReadyMock.mockImplementation(() => Promise.resolve())
 })
 
 const itemStub = {
@@ -88,7 +72,7 @@ const itemStub = {
 
 describe('ensureSmartWalletThenPublish (useModularExecutor)', () => {
   test('returns managed_not_ready when modular account is not connected', async () => {
-    getConnectedModularAccountMock.mockImplementationOnce(() => Promise.resolve(null))
+    getConnectedAccountMock.mockImplementationOnce(() => Promise.resolve(null))
     const { ensureSmartWalletThenPublish } = await import('./ensureSmartWalletThenPublish')
     const result = await ensureSmartWalletThenPublish(itemStub, null, async () => '0xany')
     expect(result).toEqual({
@@ -100,10 +84,22 @@ describe('ensureSmartWalletThenPublish (useModularExecutor)', () => {
     expect(createPublishMock).not.toHaveBeenCalled()
   })
 
+  test('a config that cannot connect the in-app wallet is reported with its own message', async () => {
+    const cause = new Error("Set PublishConfig.thirdweb.modularWalletMode to 'EOA'")
+    getConnectedAccountMock.mockImplementationOnce(() => Promise.reject(cause))
+    const { ensureSmartWalletThenPublish } = await import('./ensureSmartWalletThenPublish')
+    const result = await ensureSmartWalletThenPublish(itemStub, null, async () => '0xany')
+    if (result.outcome !== 'managed_not_ready') throw new Error(`unexpected outcome ${result.outcome}`)
+    expect(result.error.code).toBe('MANAGED_ACCOUNT_UNAVAILABLE')
+    expect(result.error.message).toBe(`The publish config cannot connect the in-app wallet. (${cause.message})`)
+    expect(result.error.underlyingCause).toBe(cause)
+    expect(createPublishMock).not.toHaveBeenCalled()
+  })
+
   test('calls createPublish with managed address and PublishWallet without blocking on prep', async () => {
     const { ensureSmartWalletThenPublish } = await import('./ensureSmartWalletThenPublish')
     const modular = { address: '0xmodular0000000000000000000000000000000002' } as import('thirdweb/wallets').Account
-    getConnectedModularAccountMock.mockImplementationOnce(() => Promise.resolve(modular))
+    getConnectedAccountMock.mockImplementationOnce(() => Promise.resolve(modular))
 
     const result = await ensureSmartWalletThenPublish(itemStub, null, async () => '0xany')
 
@@ -123,20 +119,6 @@ describe('ensureSmartWalletThenPublish (useModularExecutor)', () => {
     // (the session's, else this EOA's), so none is fixed here.
     expect(account.kind).toBe('modular')
     expect(opts?.dataItemSigner).toBeUndefined()
-    expect(ensureEip7702ModularAccountReadyMock).not.toHaveBeenCalled()
-  })
-
-  test('spawns publish immediately; EIP-7702 readiness is owned by the publish actor', async () => {
-    ensureEip7702ModularAccountReadyMock.mockImplementationOnce(() =>
-      Promise.reject(new Error('readiness failed')),
-    )
-    const { ensureSmartWalletThenPublish } = await import('./ensureSmartWalletThenPublish')
-
-    const result = await ensureSmartWalletThenPublish(itemStub, null, async () => '0xany')
-
-    expect(result.outcome).toBe('started')
-    expect(createPublishMock).toHaveBeenCalledTimes(1)
-    expect(ensureEip7702ModularAccountReadyMock).not.toHaveBeenCalled()
   })
 
   test('returns managed_not_ready when managed account address is unavailable', async () => {

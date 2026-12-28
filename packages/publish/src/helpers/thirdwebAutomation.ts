@@ -18,8 +18,7 @@ import {
 } from './enrollPublishAutomation'
 import { getManagedAccountAdminWallet } from './managedAccountAdmin'
 import type { PublishWallet } from './seedSigner'
-import { getClient, getManagedAccountWallet } from './thirdweb'
-import { getPublishThirdwebChain } from './thirdwebChain'
+import { connectInApp } from './thirdweb'
 
 /**
  * The connected managed in-app wallet as a `PublishWallet`. Its signer signs a session-key grant
@@ -28,10 +27,8 @@ import { getPublishThirdwebChain } from './thirdwebChain'
  *
  * @throws ManagedAccountPublishError `MANAGED_ACCOUNT_UNAVAILABLE` when no wallet is connected
  */
-export async function connectManagedAccountWallet(managedAddress: string): Promise<PublishWallet> {
-  const managedWallet = getManagedAccountWallet()
-  await managedWallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
-  const account = managedWallet.getAccount()
+async function connectManagedAccountWallet(managedAddress: string): Promise<PublishWallet> {
+  const account = await connectInApp('managed')
   if (!account) {
     throw new ManagedAccountPublishError(
       'Could not connect the managed publishing account. Reconnect and try again.',

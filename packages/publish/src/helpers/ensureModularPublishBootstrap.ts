@@ -4,8 +4,7 @@ import { fromThirdwebAccount } from './adapters/thirdwebAccount'
 import { getPublishChainName } from './chainConfig'
 import { ensureManagedAccountEasConfigured } from './ensureManagedAccountEasConfigured'
 import { getManagedAccountAdmin } from './managedAccountAdmin'
-import { getClient, getManagedAccountWallet, syncPublishInAppAuthToken } from './thirdweb'
-import { getPublishThirdwebChain } from './thirdwebChain'
+import { connectInApp } from './thirdweb'
 
 /**
  * Returns the account that sends interactive `multiPublish`: the user's managed (EIP-4337) smart
@@ -16,10 +15,7 @@ import { getPublishThirdwebChain } from './thirdwebChain'
  * `setEas`, sent by the admin EOA.
  */
 export async function ensureModularPublishBootstrap(managedAddress: string): Promise<Account> {
-  syncPublishInAppAuthToken()
-  const managedWallet = getManagedAccountWallet()
-  await managedWallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
-  const managedAccount = managedWallet.getAccount()
+  const managedAccount = await connectInApp('managed')
   if (!managedAccount) {
     throw new ManagedAccountPublishError(
       `Could not connect the managed publishing account on ${getPublishChainName()}. Reconnect with the same sign-in method and try again.`,

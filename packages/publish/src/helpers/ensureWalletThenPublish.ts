@@ -10,9 +10,6 @@ import { permissionlessSenderOptions } from './adapters/permissionlessSenderOpti
 import { resolvePublishPayment } from '../payment'
 import type { ManagedAccountPublishError } from '../errors'
 
-/** @deprecated Already resolved: use the result's `publish`. */
-export type PublishStarted = Promise<import('xstate').ActorRef<any, any> | undefined>
-
 /**
  * `started`: the publish was spawned; `publish` is its actor. It hasn't finished: use
  * {@link publishItem} (or `item.publish()`) to wait for that. A run of the seed in this tab parked
@@ -29,8 +26,6 @@ export type EnsureWalletThenPublishResult =
   | {
       outcome: 'started'
       publish: import('xstate').ActorRef<any, any>
-      /** @deprecated Already resolved with `publish`. */
-      started: PublishStarted
     }
   | { outcome: 'already_publishing' }
   | { outcome: 'parked_in_other_tab' }
@@ -44,7 +39,7 @@ export type EnsureWalletThenPublishResult =
 export async function startPublish(
   ...args: Parameters<typeof PublishManager.createPublish>
 ): Promise<
-  | { outcome: 'started'; publish: import('xstate').ActorRef<any, any>; started: PublishStarted }
+  | { outcome: 'started'; publish: import('xstate').ActorRef<any, any> }
   | { outcome: 'already_publishing' }
   | { outcome: 'parked_in_other_tab' }
   | { outcome: 'attempt_open' }
@@ -54,7 +49,7 @@ export async function startPublish(
   if (blocker === 'parked_in_other_tab') return { outcome: 'parked_in_other_tab' }
   const publish = await PublishManager.createPublish(...args)
   if (!publish) return { outcome: 'already_publishing' }
-  return { outcome: 'started', publish, started: Promise.resolve(publish) }
+  return { outcome: 'started', publish }
 }
 
 /**

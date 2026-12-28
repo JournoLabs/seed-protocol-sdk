@@ -54,6 +54,36 @@ await setPublishWallet({
 })
 ```
 
+### Your own Thirdweb connect button
+
+`ConnectButton` from `@seedprotocol/publish/thirdweb` registers the wallet it connects. An app that renders its own button gets the same session, with the `kind`, data item signer and publisher filled in, from `publishSessionFromThirdwebWallet`:
+
+```ts
+import {
+  disconnectPublishWallet,
+  markPublishWalletConnected,
+  publishSessionFromThirdwebWallet,
+} from '@seedprotocol/publish/thirdweb'
+
+let latest = 0
+
+async function onConnect(wallet: Wallet) {
+  markPublishWalletConnected()
+  const run = ++latest
+  const session = await publishSessionFromThirdwebWallet(wallet, publishConfig)
+  if (session && run === latest) await setPublishWallet(session)
+}
+
+async function onDisconnect() {
+  latest++
+  await disconnectPublishWallet()
+}
+```
+
+With `useModularExecutor` the function looks up the ManagedAccount, which takes time. The counter keeps a wallet the user disconnected or replaced meanwhile from being registered.
+
+Thirdweb's auto-connect restores a wallet without calling `onConnect`, so register it from `useActiveWallet()` too, without `markPublishWalletConnected`. Skip your own auto-connect while `userChosePublishWalletDisconnect()` is true. Call `syncPublishInAppAuthToken()` before connecting an in-app wallet yourself: it copies the auth token from thirdweb's default localStorage key to the one the publish wallets read.
+
 ## Who sends
 
 `initPublish` selects the sender:

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { BARE_KEY, CLIENT_ID, memoryStorage } from '../../test-utils/fakeInAppWallet'
 import { setConfigRef } from '../config'
 import { getPublishWallet, setPublishWallet, type PublishWalletSession } from './publishWalletRegistry'
 import {
@@ -8,23 +9,6 @@ import {
   syncPublishInAppAuthToken,
 } from './thirdweb'
 
-/** In-memory Web Storage; bun has no localStorage or sessionStorage. */
-function memoryStorage(): Storage {
-  const data = new Map<string, string>()
-  return {
-    get length() {
-      return data.size
-    },
-    clear: () => data.clear(),
-    getItem: (key) => data.get(key) ?? null,
-    key: (index) => [...data.keys()][index] ?? null,
-    removeItem: (key) => void data.delete(key),
-    setItem: (key, value) => void data.set(key, String(value)),
-  }
-}
-
-const CLIENT_ID = 'test-client'
-const BARE_KEY = `walletToken-${CLIENT_ID}`
 const PREFIXED_KEY = `seedProtocol:inAppPublish:${BARE_KEY}`
 const g = globalThis as Record<string, unknown>
 

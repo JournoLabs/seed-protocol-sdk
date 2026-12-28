@@ -79,28 +79,41 @@ async function resolveRevokeWallet(attester: string | null): Promise<PublishWall
   if (registered && (!attester || sameAddress(registered.txSender.address, attester))) {
     return registered
   }
+  let thirdwebWallet: PublishWallet | null
+  try {
+    thirdwebWallet = await connectedThirdwebWallet(attester)
+  } catch (err) {
+    if (registered) return registered
+    throw err
+  }
+  if (!registered) {
+    if (!thirdwebWallet) throw new Error('No wallet connected. Connect a wallet to revoke attestations.')
+    return thirdwebWallet
+  }
+  return thirdwebWallet && sameAddress(thirdwebWallet.txSender.address, attester) ? thirdwebWallet : registered
+}
+
+/**
+ * The connected Thirdweb account, or the ManagedAccount it administers when that is the attester.
+ * Null when none is connected.
+ */
+async function connectedThirdwebWallet(attester: string | null): Promise<PublishWallet | null> {
+  let helpers
   try {
     const { getConnectedAccount } = await import('~/helpers/thirdweb')
     const { resolveRevokeAccount } = await import('~/helpers/resolveRevokeAccount')
     const { fromThirdwebAccount } = await import('~/helpers/adapters/thirdwebAccount')
-    const account = await getConnectedAccount()
-    if (!account) {
-      throw new Error('No wallet connected. Connect a wallet to revoke attestations.')
-    }
-    const revokeAccount = await resolveRevokeAccount({ account, attester })
-    if (!registered || sameAddress(revokeAccount.address, attester)) {
-      return fromThirdwebAccount(revokeAccount)
-    }
-  } catch (err) {
-    if (registered) return registered
-    if (err instanceof Error && err.message.includes('No wallet connected')) throw err
-    if (err instanceof Error && err.message.includes('Revocation not supported')) throw err
+    helpers = { getConnectedAccount, resolveRevokeAccount, fromThirdwebAccount }
+  } catch (cause) {
+    // thirdweb is an optional peer and isn't installed.
     throw new Error(
       'No wallet connected. Use useSeedWallet / setPublishWallet, or @seedprotocol/publish/thirdweb ConnectButton.',
-      { cause: err },
+      { cause },
     )
   }
-  return registered
+  const account = await helpers.getConnectedAccount()
+  if (!account) return null
+  return helpers.fromThirdwebAccount(await helpers.resolveRevokeAccount({ account, attester }))
 }
 
 /**

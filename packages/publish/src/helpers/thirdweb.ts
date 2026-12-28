@@ -1,10 +1,7 @@
 import { seedAccountNonce } from './thirdwebNonceSlot'
 import { deploySmartAccount, getContract, } from 'thirdweb'
 import { getClient } from './publishThirdwebClient'
-import { createWallet, Account, inAppWallet, type Wallet, } from 'thirdweb/wallets'
-import { useActiveAccount } from 'thirdweb/react'
-import { ThirdwebContract, } from 'thirdweb/contract'
-import { useEffect, useState, } from 'react'
+import { inAppWallet, type Account, type Wallet } from 'thirdweb/wallets'
 import type { Chain } from 'thirdweb/chains'
 import { type Address, type Hex } from 'viem'
 import debug from 'debug'
@@ -159,6 +156,8 @@ export async function clearInAppPublishSession(): Promise<void> {
  * overwrite a valid JWT with an old bare token. After {@link disconnectPublishWallet}, and until
  * {@link markPublishWalletConnected}, it doesn't copy bare → prefixed, so a leftover bare token
  * can't sign the user back in.
+ *
+ * @throws when publish isn't configured yet (`initPublish` or `PublishProvider`)
  */
 export function syncPublishInAppAuthToken(): {
   syncedBareToPrefixed: boolean
@@ -200,48 +199,25 @@ export function syncPublishInAppAuthToken(): {
   }
 }
 
-async function connectManagedAccountWallet(chain: Chain = getPublishThirdwebChain()) {
+/**
+ * Restores the session of an in-app wallet and returns its account, or null when it has none:
+ * `'managed'` is {@link getManagedAccountWallet}, `'admin'` is {@link getModularAccountWallet}.
+ * Syncs the auth token first, since the wallets read only the prefixed key.
+ *
+ * @throws thirdweb's error when there is no session, and the wallet getters' errors for a local
+ * chain they can't work on. Callers wrap them in their own error type.
+ */
+export async function connectInApp(
+  role: 'managed' | 'admin',
+  chain: Chain = getPublishThirdwebChain(),
+): Promise<Account | null> {
   syncPublishInAppAuthToken()
-  const managedAccountWallet = getManagedAccountWallet()
-  await managedAccountWallet.autoConnect({ client: getClient(), chain })
-  return managedAccountWallet
+  const wallet = role === 'managed' ? getManagedAccountWallet() : getModularAccountWallet()
+  await wallet.autoConnect({ client: getClient(), chain })
+  return wallet.getAccount() ?? null
 }
 
 export { getClient } from './publishThirdwebClient'
-
-export const wallets = [
-  // embeddedWallet(),
-  createWallet('io.metamask',),
-  // createWallet("com.coinbase.wallet"),
-  // createWallet("me.rainbow"),
-]
-
-/**
- * @deprecated Always returns null: its implementation was never finished. Use thirdweb's
- * `useActiveAccount()`, or `useSeedWallet()` from @seedprotocol/publish. Will be removed.
- */
-export const useLocalWalletAccount = (): Account | null => null
-
-export const useActiveSmartWalletContract = () => {
-  const account = useActiveAccount()
-
-  const [ contract, setContract, ] = useState<ThirdwebContract | null>(null,)
-
-  useEffect(() => {
-    if ( !account || !account.address ) {
-      return
-    }
-
-    setContract(getContract({
-      client: getClient(),
-      chain   : getPublishThirdwebChain(),
-      address : account.address,
-    },),)
-
-  }, [ account, ],)
-
-  return contract
-}
 
 /**
  * Returns the deterministic smart wallet address for an admin signer and optional data.
@@ -297,12 +273,6 @@ export async function resolveSmartWalletForPublish (
   return { needsDeploy: true }
 }
 
-/** External wallets (MetaMask, Rainbow) for the deploy flow only; no account abstraction. */
-export const ExternalWalletsForDeploy = [
-  createWallet('io.metamask',),
-  createWallet('me.rainbow',),
-]
-
 export const deploySmartWalletContract = async ( localAccount: Account, ) => {
   const accountContract = getContract({
     client: getClient(),
@@ -338,12 +308,6 @@ export async function deployManagedAccountViaFactory(params: {
   await wallet.txSender.sendTransaction(tx)
 }
 
-export const appMetadata = {
-  name: "Seed Protocol",
-  description: "Seed Protocol",
-  url: "https://seedprotocol.io",
-}
-
 /**
  * Connects the managed account wallet (EIP4337 in-app wallet) and returns its address.
  * Use this when you need the connected managed account address for publish flows.
@@ -355,8 +319,7 @@ export const appMetadata = {
 export async function getConnectedManagedAccountAddress(
   chain: Chain = getPublishThirdwebChain()
 ): Promise<string> {
-  const managedAccountWallet = await connectManagedAccountWallet(chain)
-  const managedAccount = managedAccountWallet.getAccount()
+  const managedAccount = await connectInApp('managed', chain)
   if (!managedAccount) {
     throw new Error('Failed to get managed account')
   }
@@ -364,26 +327,19 @@ export async function getConnectedManagedAccountAddress(
 }
 
 /**
- * Returns the connected account for transaction signing (e.g. revoke).
- * Uses the modular account wallet. Returns null if not connected.
+ * The user's in-app EOA ({@link getModularAccountWallet}), connected on the publish chain, or null
+ * when it can't be connected.
+ *
+ * @throws for EIP-7702 on a local chain, as {@link getModularAccountWallet} does: signing in again
+ * wouldn't help.
  */
 export async function getConnectedAccount(): Promise<Account | null> {
+  getModularAccountWallet() // outside the try, for its error
   try {
-    const wallet = getModularAccountWallet()
-    await wallet.autoConnect({ client: getClient(), chain: getPublishThirdwebChain() })
-    const account = wallet.getAccount()
-    return account ?? null
+    return await connectInApp('admin')
   } catch {
     return null
   }
-}
-
-/**
- * Same as {@link getConnectedAccount}: the in-app modular wallet (EIP-7702) on the publish chain.
- * Prefer this name at modular publish entry points for clarity.
- */
-export async function getConnectedModularAccount(): Promise<Account | null> {
-  return getConnectedAccount()
 }
 
 function managedAccountFactoryFor(config: PublishConfig): string {
