@@ -256,7 +256,9 @@ describe('storage entries', () => {
 
     expect(await storedBodySha256s([ids[0]!])).toEqual(new Map([[ids[0]!, sha]]))
     expect(network.tagRequests).toEqual([[ids[0]]])
-  })
+    // Filling the real limit sends 10,001 ids through the fake gateway's chunked tag queries: about
+    // 1 s alone, past 5 s when the suite runs in parallel.
+  }, 30_000)
 
   it('keys images shown in reverse by their attested position', async () => {
     const first = upload(utf8('png one'), [], 'image/png')
