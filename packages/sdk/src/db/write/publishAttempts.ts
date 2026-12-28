@@ -16,7 +16,7 @@ export type PublishAttemptStatus =
   | 'reverted'
   | 'abandoned'
 
-const OPEN_STATUSES: PublishAttemptStatus[] = ['sending', 'sent', 'landed']
+export const OPEN_STATUSES: PublishAttemptStatus[] = ['sending', 'sent', 'landed']
 
 export type NewPublishAttempt = Omit<
   PublishAttemptType,

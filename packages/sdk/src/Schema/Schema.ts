@@ -3,7 +3,7 @@ import { schemaMachine, SchemaMachineContext } from './service/schemaMachine'
 import { loadAllSchemasFromDb } from '@/helpers/schema'
 import { assertSchemaFileCanApply, mergeSchemaFiles, writeNextSchemaVersion } from '@/helpers/schemaApply'
 import { Model } from '@/Model/Model'
-import { getDraftSaveError, queueDraftSave, trackDraftSave } from '@/helpers/entity/draftSaveErrors'
+import { draftSaveSettled, getDraftSaveError, queueDraftSave, trackDraftSave } from '@/helpers/entity/draftSaveErrors'
 import { SchemaFileFormat } from '@/types/import'
 import type { CreateWaitOptions } from '@/types'
 import { BaseDb } from '@/db/Db/BaseDb'
@@ -880,7 +880,9 @@ export class Schema {
 
     // Build current schema state from context
     // CRITICAL: Read models from Model instances, not from Schema context
-    // Model instances are the source of truth for model data
+    // Model instances are the source of truth for model data. A model whose rename is refused goes
+    // back to its old name when that save settles; read before then, the version would hold the new one.
+    await Promise.all(this.models.map((model) => draftSaveSettled(model.getService())))
     const modelsFromInstances = await this._buildModelsFromInstances()
     
     const currentSchema: SchemaFileFormat = {

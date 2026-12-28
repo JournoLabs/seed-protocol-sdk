@@ -37,7 +37,7 @@ import { getModelsData } from '@/db/read/getModelsData'
 import { localNamesInBestMatchTier } from '@seedprotocol/eas'
 import { currentNameMatchLevels } from '@/db/read/nameMatchLevels'
 import { eq, or } from 'drizzle-orm'
-import { AmbiguousModelError } from './errors'
+import { AmbiguousModelError, ModelRenameError } from './errors'
 import { getDraftSaveError, queueDraftSave, trackDraftSave } from '@/helpers/entity/draftSaveErrors'
 import debug from 'debug'
 
@@ -150,6 +150,9 @@ function assertNewModelCanPublish(modelName: string, properties?: { [propertyNam
     })
   }
 }
+
+/** A refused rename with another queued behind it: the row's name, and the name it was refused. */
+const refusedRenames = new WeakMap<object, { from: string; to: string }>()
 
 export class Model {
   /**
@@ -1170,7 +1173,26 @@ export class Model {
 
       if (oldName && newName && oldName !== newName) {
         saveDraftLogger(`Renaming model from "${oldName}" to "${newName}"`)
-        await renameModelInDb(oldName, newName, context.schemaName)
+        // This rename may have been queued behind a refused one, so the row still has the name before it.
+        const refused = refusedRenames.get(this._service)
+        const storedName = refused?.to === oldName ? refused.from : oldName
+        refusedRenames.delete(this._service)
+        try {
+          if (storedName !== newName) await renameModelInDb(storedName, newName, context.schemaName)
+        } catch (error) {
+          if (error instanceof ModelRenameError) {
+            refusedRenames.set(this._service, { from: storedName, to: newName })
+            // Back to the row's name, unless a later rename is queued: saveNewVersion writes
+            // instances' names to the schema file, which would make the refused rename.
+            if (this._getSnapshotContext().modelName === newName) {
+              refusedRenames.delete(this._service)
+              Model.cache.setKeys(this, [context.id, modelKey(context.schemaName, storedName)])
+              this._service.send({ type: 'updateContext', modelName: storedName })
+            }
+          }
+          throw error
+        }
+        if (context.id) Item.setModelNameForCachedItems(context.id, newName)
       } else {
         // Only modelName is saved immediately
         saveDraftLogger(`No name change detected, skipping save (modelName: "${modelName}")`)

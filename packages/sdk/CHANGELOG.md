@@ -2,6 +2,19 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** Renaming a model in code (`model.modelName = 'Writer'`) is refused when the model has published items, synced ones and ones being published included. The model keeps its name and `lastSaveError` is a `ModelRenameError` (`modelName`, `newName`, `publishedItems`). The rename used to go through and the items dropped out of the model's lists. A published Seed's EAS schema can't change; add the new name as a new model instead.
+- **Breaking:** The `includeAllVersions` option of `Schema.all` is removed. It returned the same instances as without it. `listSchemas` lists the stored version files.
+
+#### Fixes
+
+- Renaming a model, in code or in a schema file, moves its drafts to the new name, items still being created included. They kept the old type, so `Item.all` and `useItems` didn't list them under either name. Drafts and the model also drop the old name's EAS schema uid, so the next publish looks up the new one.
+- A schema file that renames a model with published items logs a warning. Those items stay under the old name.
+- `saveNewVersion` waits for model renames that are still being saved.
+
 ## 0.8.6 (2026-12-27)
 
 #### Breaking

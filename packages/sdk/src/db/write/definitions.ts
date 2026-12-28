@@ -21,6 +21,7 @@ import { AmbiguousModelError } from '@/Model/errors'
 import { normalizeDataType } from '@/helpers/property'
 import { propertyDefinitionColumn } from '@/helpers/propertyDefinition'
 import { clearNameMatchLevels } from '@/db/read/nameMatchLevels'
+import { moveDraftsToRenamedModel } from '@/db/write/renameModelItems'
 import { assertModelNameCanPublish, assertPropertyNameCanPublish } from '@/helpers/metadataPropertyNames'
 
 const logger = debug('seedSdk:db:write:definitions')
@@ -185,7 +186,8 @@ export async function upsertSchemaRow(
 
 /**
  * Writes the models row with `schemaFileId`, or inserts a name-only row without one. An existing
- * row takes `name`; `isEdited` is set on insert only.
+ * row takes `name`, which throws ModelRenameError when the model has published items; `isEdited` is
+ * set on insert only.
  */
 export async function upsertModelRow(
   db: DefinitionsDb,
@@ -197,6 +199,8 @@ export async function upsertModelRow(
     const [row] = await db.insert(modelsTable).values(values).returning()
     return row
   }
+  const [stored] = await db.select().from(modelsTable).where(eq(modelsTable.schemaFileId, values.schemaFileId))
+  if (stored && stored.name !== input.name) await setModelName(db, stored, input.name, 'refuse')
   const [row] = await db
     .insert(modelsTable)
     .values(values)
@@ -232,6 +236,18 @@ const isLinkedTo = async (db: DefinitionsDb, modelId: number, schemaId?: number)
   }
 }
 
+/** Writes a model row's new name and moves its drafts to it ({@link moveDraftsToRenamedModel}). */
+async function setModelName(
+  db: DefinitionsDb,
+  model: { id: number; name: string; schemaFileId: string | null },
+  newName: string,
+  onPublished: 'refuse' | 'warn',
+): Promise<void> {
+  const sameName = await db.select({ id: modelsTable.id }).from(modelsTable).where(eq(modelsTable.name, model.name))
+  await moveDraftsToRenamedModel(db, { model, newName, nameIsShared: sameName.length > 1, onPublished })
+  await db.update(modelsTable).set({ name: newName }).where(eq(modelsTable.id, model.id))
+}
+
 /**
  * Finds or creates the models row for `modelName` in a schema, by `modelFileId` (preferred) or
  * name. Model names are only unique per schema, so a same-name row is reused only when no other
@@ -250,7 +266,7 @@ export async function findOrCreateModelRow(
     if (byFileId) {
       if (byFileId.name === modelName) return byFileId
       assertModelNameCanPublish(modelName)
-      await db.update(modelsTable).set({ name: modelName }).where(eq(modelsTable.id, byFileId.id))
+      await setModelName(db, byFileId, modelName, 'warn')
       return { ...byFileId, name: modelName }
     }
   }
@@ -321,7 +337,7 @@ export async function findOrCreateRefModelRow(
  * Renames a model. With `schemaNameOrId` only that schema's model is renamed; without it the name
  * alone is used, which throws AmbiguousModelError when several schemas define it. When the new
  * name already exists in the scope that row is returned unchanged. Unscoped, a missing model is
- * inserted under the new name.
+ * inserted under the new name. Throws ModelRenameError when the model has published items.
  */
 export async function renameModelRow(
   db: DefinitionsDb,
@@ -344,7 +360,7 @@ export async function renameModelRow(
   const existingWithNewName = await resolveModelRecord(newName, scope, db)
   if (existingWithNewName) return existingWithNewName as NewModelRecord
   assertModelNameCanPublish(newName)
-  await db.update(modelsTable).set({ name: newName }).where(eq(modelsTable.id, model.id))
+  await setModelName(db, model, newName, 'refuse')
   return { ...model, name: newName } as NewModelRecord
 }
 
