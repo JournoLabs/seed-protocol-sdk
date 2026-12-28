@@ -28,14 +28,14 @@ export const ARWEAVE_GRAPHQL_TIMEOUT_MS = 30_000
 
 type FetchInit = Parameters<typeof fetch>[1]
 
-/** `fetch` that aborts after `timeoutMs`, or when the caller's signal does. */
-function fetchWithTimeout(timeoutMs: number) {
+/** `fetch` that aborts when no response arrives within `timeoutMs`, or when the caller's signal does. */
+function fetchWithTimeout(timeoutMs: number, label: string) {
   return (input: Parameters<typeof fetch>[0], init?: FetchInit): Promise<Response> => {
     if (typeof AbortController === 'undefined') return fetch(input, init)
     const controller = new AbortController()
     const callerSignal = init?.signal ?? undefined
     const timer = setTimeout(
-      () => controller.abort(new Error(`Arweave GraphQL request timed out after ${timeoutMs} ms`)),
+      () => controller.abort(new Error(`${label} timed out after ${timeoutMs} ms`)),
       timeoutMs,
     )
     const onCallerAbort = () => controller.abort(callerSignal?.reason)
@@ -47,6 +47,8 @@ function fetchWithTimeout(timeoutMs: number) {
     })
   }
 }
+
+const fetchRawData = fetchWithTimeout(DEFAULT_ARWEAVE_RAW_READ_TIMEOUT_MS, 'Arweave data request')
 
 /** The response's body in the form the caller asked for. Rejects when the gateway stalls partway. */
 async function readData(response: Response, options?: GetDataOptions): Promise<Uint8Array | string> {
@@ -88,7 +90,7 @@ const getArweaveInstance = async (): Promise<Arweave> => {
 export class DefaultArweaveClient implements IArweaveClient {
   getArweaveClient(): GraphQLClient {
     return new GraphQLClient(BaseArweaveClient.getEndpoint(), {
-      fetch: fetchWithTimeout(ARWEAVE_GRAPHQL_TIMEOUT_MS),
+      fetch: fetchWithTimeout(ARWEAVE_GRAPHQL_TIMEOUT_MS, 'Arweave GraphQL request'),
     })
   }
 
@@ -115,7 +117,7 @@ export class DefaultArweaveClient implements IArweaveClient {
     // Path-prefixed proxies (app-server Hyper proxy) are not supported by arweave.init host;
     // fetch via getRawUrl so /api/seed-gateway/... works.
     if (BaseArweaveClient.getGatewayPath()) {
-      const response = await fetch(BaseArweaveClient.getRawUrl(transactionId))
+      const response = await fetchRawData(BaseArweaveClient.getRawUrl(transactionId))
       if (!response.ok) {
         throw new Error(`Failed to fetch transaction data: HTTP ${response.status}`)
       }
@@ -201,7 +203,7 @@ export class DefaultArweaveClient implements IArweaveClient {
 
       try {
         const url = `${baseUrl}/raw/${transactionId}`
-        const response = await fetch(url)
+        const response = await fetchRawData(url)
 
         if (!response.ok) {
           results.push({
