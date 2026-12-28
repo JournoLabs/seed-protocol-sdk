@@ -296,6 +296,10 @@ export default defineConfig({
             'arweave/bundles/web.bundle.js',
             'js-yaml',
             'parse5',
+            // SeedReceipt's server-rendering test and verify's data-item check, in the receipt tests;
+            // @noble/curves is a root devDependency for this.
+            'react-dom/server',
+            '@noble/curves/secp256k1.js',
           ],
         },
         test: {
