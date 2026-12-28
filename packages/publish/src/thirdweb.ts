@@ -3,6 +3,7 @@
  * Import from here when using ConnectButton / in-app wallets / ModularCore bootstrap.
  */
 export { fromThirdwebAccount, asThirdwebPublishWallet } from './helpers/adapters/thirdwebAccount'
+export { publishSessionFromThirdwebWallet } from './helpers/publishSessionFromThirdwebWallet'
 export { seedAccountNonce } from './helpers/thirdwebNonceSlot'
 
 export {
@@ -21,6 +22,8 @@ export {
   getSharedPublishInAppWalletStorage,
   disconnectPublishWallet,
   markPublishWalletConnected,
+  userChosePublishWalletDisconnect,
+  syncPublishInAppAuthToken,
   clearInAppPublishSession,
 } from './helpers/thirdweb'
 

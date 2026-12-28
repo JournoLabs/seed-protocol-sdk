@@ -146,6 +146,7 @@ export const TEST_GROUPS = [
   ['src/helpers/thirdwebPaymaster.live.test.ts'],
   ['src/helpers/thirdweb.disconnect.test.ts'],
   ['src/helpers/thirdweb.connectInApp.test.ts'],
+  ['src/helpers/publishSessionFromThirdwebWallet.test.ts'],
   ['src/react/ConnectButton.test.tsx'],
   ['src/react/ConnectButton.reload.test.tsx'],
   ['src/react/endPublishSession.test.ts'],

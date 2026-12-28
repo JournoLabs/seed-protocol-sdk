@@ -9,16 +9,12 @@ import {
 } from "thirdweb/react"
 import {
   connectInApp,
-  deploySmartWalletContract,
   getClient,
-  getConnectedManagedAccountAddress,
-  getSmartWalletAddressForAdmin,
   getWalletsForConnectButton,
-  syncPublishInAppAuthToken,
   markPublishWalletConnected,
   userChosePublishWalletDisconnect,
 } from "../helpers/thirdweb"
-import { fromThirdwebAccount } from "../helpers/adapters/thirdwebAccount"
+import { publishSessionFromThirdwebWallet } from "../helpers/publishSessionFromThirdwebWallet"
 import { setPublishWallet, waitUntilSeedInitialized } from "../helpers/publishWalletRegistry"
 import { usePublishConfig } from "./PublishConfigContext"
 import { getPublishConfig } from "../config"
@@ -131,80 +127,29 @@ const ConnectButton: FC = () => {
       }
       const run = ++syncRun.current
       await waitUntilSeedInitialized()
-      const owned = new Set<string>([account.address.toLowerCase()])
       let managedAddress: string | undefined
-      if (config.useModularExecutor) {
-        syncPublishInAppAuthToken()
-        const adminAddress =
-          activeWallet.getAdminAccount?.()?.address ?? account.address
-        const tryManaged = async () => {
-          try {
-            return await getConnectedManagedAccountAddress(thirdwebChain)
-          } catch {
-            try {
-              return await getSmartWalletAddressForAdmin(adminAddress)
-            } catch {
-              return undefined
-            }
-          }
-        }
-        // The managed wallet may still be connecting: look twice before registering without it.
-        managedAddress = (await tryManaged()) || (await tryManaged())
-        if (managedAddress) {
-          owned.add(managedAddress.toLowerCase())
-        }
-      }
-      // Disconnected, or replaced by a later sync, while the lookups ran. Unmounting doesn't count: an
-      // app may drop the button once a wallet connects, so ask the wallet too.
-      if (run !== syncRun.current || activeWallet.getAccount()?.address !== account.address) {
-        return
-      }
-      const ownedKey = [...owned].sort().join(",")
-      if (lastSyncedOwnedKey.current === ownedKey) {
-        return
-      }
-      // Another wallet took over: publishes started for the previous one stop (their rows stay
-      // for it to resume). Not on the first sync, where publishes restored from the DB need this
-      // wallet, nor on a re-sync of the same wallet.
-      if (lastSyncedOwnedKey.current !== null) {
-        PublishManager.stopAll()
-      }
-      lastSyncedOwnedKey.current = ownedKey
       try {
-        const adminAddress = activeWallet.getAdminAccount?.()?.address
-        // With the modular executor the connected account is an in-app EOA publishing as the
-        // ManagedAccount. A wallet with a separate admin account is a smart account; otherwise the
-        // connected account is a plain key (in-app or injected).
-        const isSmart =
-          !!managedAddress ||
-          (!!adminAddress && adminAddress.toLowerCase() !== account.address.toLowerCase())
-        const publishWallet = fromThirdwebAccount(account, {
-          kind: managedAddress ? "modular" : isSmart ? "smart" : "eoa",
-        })
-        // Data items need an ECDSA signer. With the modular executor the connected account is an
-        // EOA (or EIP-7702 on one) acting for the ManagedAccount; otherwise a smart wallet's admin
-        // EOA signs them.
-        const adminAccount = activeWallet.getAdminAccount?.()
-        const dataItemSigner = managedAddress
-          ? publishWallet.signer
-          : isSmart && adminAccount && adminAccount.address.toLowerCase() !== account.address.toLowerCase()
-            ? fromThirdwebAccount(adminAccount, { kind: "eoa" }).signer
-            : undefined
-        await setPublishWallet({
-          ...publishWallet,
-          ownedAddresses: [...owned],
-          publisherAddress: managedAddress ?? account.address,
-          ...(dataItemSigner ? { dataItemSigner } : {}),
-          // A new user's smart wallet has no code until its first transaction: publish deploys it.
-          ...(isSmart && !managedAddress
-            ? { deploy: async () => { await deploySmartWalletContract(account) } }
-            : {}),
-          ...(adminAddress && adminAddress.toLowerCase() !== account.address.toLowerCase()
-            ? { adminAddress }
-            : {}),
-        })
+        const session = await publishSessionFromThirdwebWallet(activeWallet, config)
+        // Disconnected, or replaced by a later sync, while the lookups ran. Unmounting doesn't count:
+        // an app may drop the button once a wallet connects, so ask the wallet too.
+        if (!session || run !== syncRun.current || activeWallet.getAccount()?.address !== account.address) {
+          return
+        }
+        const ownedKey = [...(session.ownedAddresses ?? [])].sort().join(",")
+        if (lastSyncedOwnedKey.current === ownedKey) {
+          return
+        }
+        // Another wallet took over: publishes started for the previous one stop (their rows stay
+        // for it to resume). Not on the first sync, where publishes restored from the DB need this
+        // wallet, nor on a re-sync of the same wallet.
+        if (lastSyncedOwnedKey.current !== null) {
+          PublishManager.stopAll()
+        }
+        lastSyncedOwnedKey.current = ownedKey
+        managedAddress = session.kind === "modular" ? session.publisherAddress : undefined
+        await setPublishWallet(session)
       } catch (err) {
-        // setPublishWallet only warns when saving the addresses fails, so this is building the wallet.
+        // setPublishWallet only warns when saving the addresses fails, so this is building the session.
         // Let the next sync try again.
         lastSyncedOwnedKey.current = null
         console.warn("[ConnectButton] Failed to register the publish wallet:", err)
