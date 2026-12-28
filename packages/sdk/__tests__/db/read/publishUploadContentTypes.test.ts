@@ -10,9 +10,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   ensureModelUidsForGetPublishPayloadTest,
   ensurePropertySchemaUidsForGetPublishPayloadTest,
-  waitForPropertyInstances,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../test-utils/waitForIdle'
 import { WAIT_TIMEOUT_MS } from '../../test-utils/timeouts'
 
 /**

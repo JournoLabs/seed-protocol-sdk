@@ -38,7 +38,7 @@
     "test": "cd ../.. && vitest run --reporter=default --config vite.config.js --project=browser-react",
     "test:watch": "cd ../.. && vitest --config vite.config.js --project=browser-react",
     "test:browser": "cd ../.. && vitest --config vite.config.js --project=browser",
-    "prepublishOnly": "node ../../scripts/check-publish-manifest.js"
+    "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "peerDependencies": {
     "@seedprotocol/sdk": "workspace:*",

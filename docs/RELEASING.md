@@ -45,7 +45,9 @@ GITHUB_REF=refs/heads/$(git branch --show-current) GITHUB_SHA=$(git rev-parse HE
 3. **publish**, only after both pass:
    1. Stamps the version.
    2. Runs `bun run build:all`. Tests are skipped here because the test job already
-      ran them on this SHA.
+      ran them on this SHA. Every package builds again when it publishes, but those builds need this
+      one: `vite` and `next` inline the private `bundler-core`, which is never published, and a re-run
+      skips the packages already on npm without building them.
    3. Publishes every package under the staging tag `ci-g{sha7}` with `--provenance`.
 4. **promote**, only after every package published:
    [`promote-dist-tag.js`](../scripts/promote-dist-tag.js) points the real tag at the

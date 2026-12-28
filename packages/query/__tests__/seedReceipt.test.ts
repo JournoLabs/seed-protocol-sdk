@@ -210,6 +210,9 @@ describe('seedReceipt', () => {
     const shown = { ...record, data: { ...record.data, payee: AUTHOR.toLowerCase() } }
     const result = await seedReceipt(shown, { asOf: NOW })
     expect(result.receipt!.properties.map((p) => p.key)).toContain('payee')
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
   })
 
   describe('a record read before a patch', () => {
@@ -288,6 +291,34 @@ describe('seedReceipt', () => {
     ])
     expect(result.receipt!.properties.map((p) => p.key)).toEqual(['title', 'slug', 'is_pinned', 'published_at', 'payee'])
     expect(result.receipt!.related).toEqual([])
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.attestations.status).toBe('passed')
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
+  })
+
+  it('leaves out a relation whose target the indexer has no Seed for, and the rest verifies', async () => {
+    const missing = `0x${'ab'.repeat(32)}`
+    const orphan = seedRow({ time: T + 300 })
+    const orphanVersion = versionRow(orphan, { time: T + 301 })
+    const orphanTitle = propertyRow(orphanVersion, { values: ['Orphan'], time: T + 302 })
+    publish(
+      orphan,
+      orphanVersion,
+      orphanTitle,
+      propertyRow(orphanVersion, { definition: 'bytes32 author_id', values: [missing], time: T + 302 }),
+    )
+
+    const result = await seedReceipt(await read(orphan.id), { asOf: NOW })
+    expect('leftOut' in result && result.leftOut).toEqual([
+      { key: 'author', reason: `the EAS indexer has no Seed ${missing} at ${NOW}` },
+    ])
+    expect(result.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(orphanTitle.id) }])
+    expect(result.receipt!.related).toEqual([])
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.attestations.status).toBe('passed')
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
   })
 
   it("gives a reason for a Version that wasn't the Seed's at asOf", async () => {
@@ -320,6 +351,9 @@ describe('seedReceipt', () => {
       'authors[0]',
       'authors[1]',
     ])
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
   })
 
   it('leaves out a related seed the attestation does not name', async () => {
@@ -331,6 +365,9 @@ describe('seedReceipt', () => {
       storageLeftOut,
     ])
     expect(result.receipt!.related.map((r) => r.key)).toEqual(['author'])
+    const { result: checked, state } = await verify(result.receipt!)
+    expect(checked.values.status).toBe('passed')
+    expect(state).toBe('verified')
   })
 
   it('keeps the matched entries of a list when one names a seed the attestation does not', async () => {
@@ -365,6 +402,33 @@ describe('seedReceipt', () => {
     expect(checked.values.status).toBe('passed')
     expect(state).toBe('verified')
   })
+
+  it.each(['winner first', 'winner last'])(
+    'shows and claims the attestation with the lesser time when timeCreated ties, indexer order %s',
+    async (order) => {
+      const tied = seedRow({ time: T + 400 })
+      const tiedVersion = versionRow(tied, { time: T + 401 })
+      const made = T + 410
+      // The attestation with the lesser `time` has the greater uid, so uid order alone picks the other.
+      const first = propertyRow(tiedVersion, { values: ['First'], time: T + 402, timeCreated: made })
+      let second = first
+      for (let later = T + 403; lower(first.id) <= lower(second.id); later++) {
+        // The same key under another schema: assembly keeps one attestation per schema.
+        second = propertyRow(tiedVersion, { definition: 'uint256 title', values: [7n], time: later, timeCreated: made })
+      }
+      // The fake indexer returns properties in the order they were published.
+      publish(tied, tiedVersion, ...(order === 'winner first' ? [first, second] : [second, first]))
+
+      const record = await read(tied.id)
+      expect(record.data.title).toBe('First')
+      const result = await seedReceipt(record, { asOf: NOW })
+      expect(result.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(first.id) }])
+      expect('leftOut' in result && result.leftOut).toEqual([])
+      const { result: checked, state } = await verify(result.receipt!)
+      expect(checked.values.status).toBe('passed')
+      expect(state).toBe('verified')
+    },
+  )
 
   it('leaves out an expanded related seed that shows another Version', async () => {
     const record = await read(post.id, 'expand')

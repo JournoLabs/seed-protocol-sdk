@@ -52,6 +52,22 @@ export const waitForItemPropertyIdle = (property: HasService, timeout?: number) 
 export const waitForModelPropertyIdle = (property: HasService, timeout?: number) =>
   waitForIdle(property, 'ModelProperty', timeout)
 
+/** Waits until an Item has at least `minCount` ItemProperty instances. Item.create resolves before they are attached. */
+export async function waitForPropertyInstances(item: HasService, minCount = 1, timeout = WAIT_TIMEOUT_MS): Promise<void> {
+  const service = item.getService()
+  const count = (snapshot: { context?: { propertyInstances?: Map<string, unknown> } }) =>
+    snapshot.context?.propertyInstances?.size ?? 0
+  try {
+    await waitFor(service, (snapshot) => count(snapshot) >= minCount, { timeout })
+  } catch (error) {
+    // A timeout, or the actor stopped first
+    throw new Error(
+      `Item had ${count(service.getSnapshot())} property instances, expected at least ${minCount} within ${timeout}ms: ` +
+        (error instanceof Error ? error.message : String(error)),
+    )
+  }
+}
+
 /**
  * Waits for a Model to finish everything Model.create started: its write, and the properties passed
  * to it (kept in _pendingPropertyDefinitions until they exist).

@@ -16,9 +16,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   ensureModelUidsForGetPublishPayloadTest,
   ensurePropertySchemaUidsForGetPublishPayloadTest,
-  waitForPropertyInstances,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * What the local item layer holds after a publish whose relation / list-of-relation values named

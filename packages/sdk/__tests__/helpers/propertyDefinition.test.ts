@@ -14,8 +14,7 @@ import { BaseDb } from '@/db/Db/BaseDb'
 import { models, properties } from '@/seedSchema'
 import { htmlEmbeddedImageCoPublish } from '@/seedSchema/HtmlEmbeddedImageCoPublishSchema'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { embeddedImageDataUri } from '../test-utils/embeddedImage'
 
 /**

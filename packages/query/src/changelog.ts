@@ -8,6 +8,7 @@ import {
 } from '@seedprotocol/eas/lite'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
 import { newestOfEachList } from './newestOfEachList.js'
+import { holdsBefore } from './seedAttestations.js'
 import { modelListRelationKey } from './queryModels.js'
 import type {
   AttestationLike,
@@ -73,14 +74,18 @@ export function flattenPropertyAttestations(
   modelName?: string,
 ): { data: Record<string, unknown>; aliases: string[] } {
   const data: Record<string, unknown> = {}
-  const decodedAll: DecodedProperty[] = []
+  // By property name: where two schemas hold one name, the attestation SPEC.md picks.
+  const held = new Map<string, { property: AttestationLike; decoded: DecodedProperty }>()
   for (const property of newestOfEachList(properties, () => modelName)) {
     const decoded = decodePropertyAttestation(property, modelName)
     // A removed property is absent, so it diffs as removed
     if (!decoded || decoded.removed) continue
-    decodedAll.push(decoded)
+    const holder = held.get(decoded.propertyName)
+    if (holder && !holdsBefore(property, holder.property)) continue
+    held.set(decoded.propertyName, { property, decoded })
     data[decoded.propertyName] = decoded.value
   }
+  const decodedAll = [...held.values()].map((h) => h.decoded)
   const real = new Set(decodedAll.map((d) => d.propertyName))
   const aliases = new Set<string>()
   for (const decoded of decodedAll) {

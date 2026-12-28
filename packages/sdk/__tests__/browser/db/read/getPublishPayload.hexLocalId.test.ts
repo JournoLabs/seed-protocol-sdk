@@ -6,8 +6,8 @@ import {
   createGetPublishPayloadTestSchema,
   createItemWithList,
   createItemWithRelation,
-  waitForPropertyInstances,
 } from '../../../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../../test-utils/waitForIdle'
 
 // Local ids are 10 random alphanumerics, so ~1 in 3,844 starts with "0x" (CI run 38092037319 drew
 // "0xYVM3w1mf"). Such an id is still a local id, not an EAS uid.

@@ -3,6 +3,7 @@
   "version": "0.8.6",
   "author": "Keith Axline <keith@journodao.xyz>",
   "devDependencies": {
+    "@noble/curves": "^2.4.0",
     "@seedprotocol/vite": "workspace:*",
     "@tanstack/query-core": "^5.104.1",
     "@tanstack/react-query": "^5.104.1",

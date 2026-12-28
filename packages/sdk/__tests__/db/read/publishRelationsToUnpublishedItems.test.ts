@@ -17,9 +17,8 @@ import {
   createGetPublishPayloadTestSchema,
   createImageItemWithMissingStorageTxMetadata,
   createPublishedTestAuthor,
-  waitForPropertyInstances,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * A relation, list or image property pointing at an unpublished (revoked) seed can't be published:

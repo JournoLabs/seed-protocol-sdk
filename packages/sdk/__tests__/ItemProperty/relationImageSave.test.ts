@@ -9,7 +9,7 @@ import { importJsonSchema } from '@/imports/json'
 import { updateModelProperties } from '@/helpers/updateSchema'
 import { waitForEntityReady } from '@/helpers/entity/entityLifecycle'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../test-utils/client-init'
-import { waitForPropertyInstances } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../test-utils/waitForIdle'
 import { embeddedImageBytes, embeddedImageDataUri } from '../test-utils/embeddedImage'
 import { WAIT_TIMEOUT_MS } from '../test-utils/timeouts'
 

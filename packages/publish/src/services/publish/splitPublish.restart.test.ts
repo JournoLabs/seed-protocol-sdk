@@ -13,6 +13,7 @@ import {
   type Hex,
 } from 'viem'
 import { entryPoint06Address } from 'viem/account-abstraction'
+import { waitForPropertyInstances } from '../../../../sdk/__tests__/test-utils/waitForIdle'
 
 /**
  * A split publish under a host `nonceKey` (ADR 0036) resumed by a new client on the same Seed
@@ -256,7 +257,7 @@ async function startProcess(project: string) {
 type Process = Awaited<ReturnType<typeof startProcess>>
 
 /** A Post whose author, tags and Html body are drafts: five units, so three parts. */
-async function createDraftPost({ sdk, helpers }: Process) {
+async function createDraftPost({ sdk }: Process) {
   sdk.setGetPublisherForNewSeeds(async () => MANAGED)
   const author = await sdk.Item.create({ modelName: 'Author', schemaName: SCHEMA_NAME, name: 'Ada' })
   const tags = []
@@ -270,7 +271,7 @@ async function createDraftPost({ sdk, helpers }: Process) {
     author: author.seedLocalId,
     tagIds: tags.map((t) => t.seedLocalId),
   })
-  await helpers.waitForPropertyInstances(post)
+  await waitForPropertyInstances(post)
   const body = post.allProperties['bodyHtml']!
   body.value = '<p>Body</p>'
   await body.save()
@@ -542,7 +543,7 @@ describe('the bytes a publish uploaded', () => {
     world.estimatePerRequest = ESTIMATE_PER_REQUEST / 10n
     const proc = await startReadyProcess()
     const post = await createPost(proc, { files: false })
-    await proc.helpers.waitForPropertyInstances(post)
+    await waitForPropertyInstances(post)
     const body = post.allProperties['bodyHtml']!
     body.value = '<p>Body</p>'
     await body.save()

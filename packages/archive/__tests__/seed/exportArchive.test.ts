@@ -25,9 +25,8 @@ import {
   ensurePropertySchemaUidsForGetPublishPayloadTest,
   markPublished,
   UNPUBLISH_TEST_PUBLISHER,
-  waitForPropertyInstances,
 } from '../../../sdk/__tests__/test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../../sdk/__tests__/test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../../sdk/__tests__/test-utils/waitForIdle'
 import { bagitPyRequired, findBagitPy, runBagitPy } from '../bagitPy'
 
 const testDescribe = describe

@@ -10,8 +10,8 @@ import {
 import {
   createGetPublishPayloadTestSchema,
   createItemWithDanglingRelation,
-  waitForPropertyInstances,
 } from '../../../../../sdk/__tests__/test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../../../../sdk/__tests__/test-utils/waitForIdle'
 
 /**
  * A server publishing on someone's behalf only holds the uids of their other seeds (no local rows).

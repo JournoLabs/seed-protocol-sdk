@@ -5,6 +5,8 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
+import { waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * ADR 0010 and ADR 0008's type rule: sync decodes numeric values as the indexer returns them
@@ -106,10 +108,9 @@ testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
     const { Item } = await import('@/Item/Item')
     const { waitForEntityReady } = await import('@/helpers/entity/entityLifecycle')
     const { WAIT_TIMEOUT_MS } = await import('../../test-utils/timeouts')
-    const helpers = await import('../../test-utils/getPublishPayloadIntegrationHelpers')
     const created = await Item.create({ modelName: 'ValueReport', publishedAt: PUBLISHED_AT } as any)
     await waitForEntityReady(created, { timeout: WAIT_TIMEOUT_MS })
-    await helpers.waitForPropertyInstances(created)
+    await waitForPropertyInstances(created)
     const payload: any[] = await created.getPublishPayload([])
     const att = payload.flatMap((p) => p.listOfAttestations ?? []).find((a: any) => a._propertyName === 'publishedAt')
     const [field] = decodeEasData('uint256 published_at', att.data[0].data)
@@ -138,12 +139,10 @@ testDescribe('runSyncFromEas: value types (ADR 0010)', () => {
     await importJsonSchema({ contents: JSON.stringify(schema) })
 
     const { Model } = await import('@/Model/Model')
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
+    await waitUntilOrThrow(() => {
       const names = Model.findByModelType('value_report')?.properties?.map((p) => p.name) ?? []
-      if (['title', 'wordCount', 'publishedAt'].every((n) => names.includes(n))) break
-      await new Promise((r) => setTimeout(r, 100))
-    }
+      return ['title', 'wordCount', 'publishedAt'].every((n) => names.includes(n))
+    }, "value_report's properties")
 
     const helpers = await import('../../test-utils/getPublishPayloadIntegrationHelpers')
     await helpers.ensureModelUidsForGetPublishPayloadTest(['ValueReport'], SCHEMA_NAME)

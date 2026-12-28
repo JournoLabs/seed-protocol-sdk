@@ -66,6 +66,14 @@ describe('public packages', () => {
       assert.match(hook, /node \.\.\/\.\.\/scripts\/check-publish-manifest\.js$/, `prepublishOnly: ${hook || '(none)'}`)
     })
 
+    // publish-package.js builds the SDK itself, with build:publish (ADR 0007).
+    if (name !== 'sdk') {
+      it(`${name} builds first in prepublishOnly, so a publish never ships a stale dist`, () => {
+        const manifest = JSON.parse(readFileSync(join(rootDir, 'packages', name, 'package.json'), 'utf-8'))
+        assert.match(manifest.scripts?.prepublishOnly ?? '', /^(bun|npm) run build && /)
+      })
+    }
+
     it(`${name} has no workspace: specifier once its publish manifest is pinned`, () => {
       const manifest = JSON.parse(readFileSync(join(rootDir, 'packages', name, 'package.json'), 'utf-8'))
       assert.deepEqual(workspaceSpecifiers(publishableManifest(manifest, rootDir)), [])

@@ -15,8 +15,8 @@ import {
   createGetPublishPayloadTestSchema,
   createItemWithBasicPropertiesOnly,
   createItemWithRelation,
-  waitForPropertyInstances,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /** Sets fields on a seed's row of a property (stored under one of `names`), as a save or sync would. */
 const setRow = async (seedLocalId: string, names: string[], fields: Record<string, unknown>) => {

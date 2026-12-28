@@ -5,6 +5,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../test-utils/client-init'
+import { waitUntilOrThrow } from '../../test-utils/waitUntil'
 
 /**
  * ADR 0009: a schema's nameMatch sets how loosely EAS names match its models and properties.
@@ -134,12 +135,10 @@ describe('runSyncFromEas: nameMatch levels (ADR 0009)', () => {
     })
 
     const { Model } = await import('@/Model/Model')
-    const deadline = Date.now() + 15_000
-    while (Date.now() < deadline) {
+    await waitUntilOrThrow(() => {
       const names = Model.findByModelType('nm_fuzzy_page')?.properties?.map((p) => p.name) ?? []
-      if (['title', 'subtitle', 'tag'].every((n) => names.includes(n))) break
-      await new Promise((r) => setTimeout(r, 100))
-    }
+      return ['title', 'subtitle', 'tag'].every((n) => names.includes(n))
+    }, "nm_fuzzy_page's properties")
 
     fakeEas.modelSchemas = [
       { id: schemaUid.exact, schema: 'bytes32 nm_exact_page' },

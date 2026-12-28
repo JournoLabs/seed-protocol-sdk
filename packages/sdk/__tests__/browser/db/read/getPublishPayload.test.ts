@@ -17,8 +17,8 @@ import {
   createItemWithImageAndUploadedTx,
   createImageItemWithMissingStorageTxMetadata,
   createPublishedTestAuthor,
-  waitForPropertyInstances,
 } from '../../../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForPropertyInstances } from '../../../test-utils/waitForIdle'
 
 describe('getPublishPayload integration (browser)', () => {
   beforeAll(async () => {

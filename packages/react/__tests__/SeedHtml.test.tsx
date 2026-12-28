@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react'
 import React from 'react'
 import { getArweaveReadBaseUrls } from '@seedprotocol/sdk'
 import { SeedHtml } from '../src/SeedHtml'
+import type { SeedReceiptData } from '../src/SeedReceipt'
+import vector from '../../verify/__tests__/vectors/related.json'
 
 describe('SeedHtml', () => {
   it('invokes sanitize and renders sanitized HTML in a div', () => {
@@ -38,6 +40,26 @@ describe('SeedHtml', () => {
     const { container } = render(<SeedHtml html={onlyWhitespace} sanitize={sanitize} />)
     expect(container.firstChild).toBeNull()
     expect(sanitize).not.toHaveBeenCalled()
+  })
+
+  it('keeps the content container as receipt is turned off, on and off', () => {
+    const sanitize = (s: string) => s
+    const html = (receipt?: SeedReceiptData) => (
+      <SeedHtml html="<p>x</p>" sanitize={sanitize} receipt={receipt} data-testid="wrap" />
+    )
+    const { rerender, container } = render(html())
+    const wrap = screen.getByTestId('wrap')
+    const blocks = () => container.querySelectorAll('script[type="application/seed-receipt+json"]')
+    expect(blocks()).toHaveLength(0)
+
+    rerender(html(vector.receipt as SeedReceiptData))
+    expect(screen.getByTestId('wrap')).toBe(wrap)
+    expect(blocks()).toHaveLength(1)
+
+    rerender(html())
+    expect(screen.getByTestId('wrap')).toBe(wrap)
+    expect(blocks()).toHaveLength(0)
+    expect(wrap.innerHTML).toBe('<p>x</p>')
   })
 
   it('passes sanitized html to render prop for custom containers', () => {

@@ -13,8 +13,7 @@ import {
   teardownTestEnvironment,
   SETUP_HOOK_TIMEOUT_MS,
 } from '../../../../../sdk/__tests__/test-utils/client-init'
-import { waitForPropertyInstances } from '../../../../../sdk/__tests__/test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../../../../sdk/__tests__/test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../../../../sdk/__tests__/test-utils/waitForIdle'
 import type { PublishMachineContext } from '../../../types'
 
 /**

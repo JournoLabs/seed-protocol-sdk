@@ -7,8 +7,7 @@ import { BaseFileManager } from '@/helpers/FileManager/BaseFileManager'
 import { setEntityUnloadGraceMs } from '@/helpers/entity/entityCache'
 import { prepareHtmlEmbeddedImagesForPublish } from '@/helpers/htmlEmbeddedDataUriPublish'
 import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } from '../../test-utils/client-init'
-import { waitForPropertyInstances } from '../../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * ADR 0025: an Html value shows its Arweave links on this reader's gateways, the stored file keeps

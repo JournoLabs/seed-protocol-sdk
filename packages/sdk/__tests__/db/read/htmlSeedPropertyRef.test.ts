@@ -24,9 +24,8 @@ import { setupTestEnvironment, teardownTestEnvironment, SETUP_HOOK_TIMEOUT_MS } 
 import {
   ensureModelUidsForGetPublishPayloadTest,
   ensurePropertySchemaUidsForGetPublishPayloadTest,
-  waitForPropertyInstances,
 } from '../../test-utils/getPublishPayloadIntegrationHelpers'
-import { waitForIdle } from '../../test-utils/waitForIdle'
+import { waitForIdle, waitForPropertyInstances } from '../../test-utils/waitForIdle'
 
 /**
  * `seed:property/<name>` in an item's Html stands for the Arweave URL of the item's <name> storage

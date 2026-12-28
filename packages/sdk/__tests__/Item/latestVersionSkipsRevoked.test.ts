@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { waitFor } from 'xstate'
 import { BaseDb } from '@/db/Db/BaseDb'
 import { seeds, versions } from '@/seedSchema'
 import { eq } from 'drizzle-orm'
@@ -20,6 +19,7 @@ import {
   createPublishedItemForUnpublish,
   UNPUBLISH_TEST_PUBLISHER,
 } from '../test-utils/getPublishPayloadIntegrationHelpers'
+import { waitForItemIdle } from '../test-utils/waitForIdle'
 
 /**
  * "Latest version" and "latest published version" never pick a version whose attestation was
@@ -34,17 +34,6 @@ const nextUid = (): string => {
   uidCounter += 1
   const tail = `${Date.now().toString(16)}${uidCounter.toString(16).padStart(4, '0')}`
   return '0x' + ('1a7e5e' + tail).padEnd(64, 'c')
-}
-
-async function waitForItemIdle(item: Item<any>, timeout = 15000): Promise<void> {
-  await waitFor(
-    item.getService(),
-    (snapshot) => {
-      if (snapshot.value === 'error') throw new Error('Item failed to load')
-      return snapshot.value === 'idle'
-    },
-    { timeout },
-  )
 }
 
 /** Cold reload: a fresh Item instance built from the DB, not the cached one. */

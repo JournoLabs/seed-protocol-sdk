@@ -16,6 +16,10 @@ All notable changes to this package are documented in this file.
 - Records cached on disk by an earlier version are read again.
 - When a Version has two Lists that share a key, the newest is read. It was whichever came last. A List is attested under a second name when its related model is renamed.
 
+#### Fixes
+
+- Two attestations of one Version that fill the same record key (one field name under two schemas, or two fields sharing a key, Lists aside) now give the key the value `@seedprotocol/verify`'s SPEC.md picks: the least `timeCreated`, then EAS `time`, then uid. Before, the indexer's order decided. Version changelog snapshots follow the same rule.
+
 ## 0.8.6 (2026-12-27)
 
 #### Features
