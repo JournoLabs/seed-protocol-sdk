@@ -43,8 +43,7 @@ run, so `packages/publish/scripts/run-tests.js` (the package's `test` script) ru
 core count. The `*.stack.test.ts` files start first because they take the longest. Every group runs
 even after one fails; the failed groups' full output is printed at the end, and the script exits 1.
 
-Add a new bun:test file to `TEST_GROUPS` in its own group. `scripts/check-tests-wired.js` fails when
-a file is in no group. To run one file:
+Add a new bun:test file to `TEST_GROUPS` in its own group. To run one file:
 
 ```bash
 cd packages/publish
@@ -52,6 +51,17 @@ bun test src/helpers/arweave.test.ts
 ```
 
 Groups compete for cores, so don't assert tight wall-clock bounds in these tests.
+
+### Every test file must be run
+
+`scripts/check-tests-wired.js` fails when `bun run test` never runs a `packages/**/*.test.ts(x)` file.
+A file counts as run when one of these includes it and doesn't exclude it:
+
+- a project of the root `vite.config.js`, whose globs are in `scripts/root-test-projects.js`
+- `TEST_GROUPS`
+- the `vitest.config.ts` of a package in `PACKAGE_TESTS` (`scripts/test-all.js`)
+
+A file excluded from the browser project therefore has to match the NodeJS project, and the reverse.
 
 ## Test defaults match production
 

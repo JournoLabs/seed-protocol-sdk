@@ -1,83 +1,94 @@
 #!/usr/bin/env node
 /**
- * Fails if tests exist that `bun run test` (what CI runs) never runs.
+ * Fails if `bun run test` (what CI runs) never runs some test file under packages/.
  *
- * - Every workspace package with a `test` script must be in PACKAGE_TESTS in
- *   scripts/test-all.js (the root `test` script), unless the root
- *   vite.config.js already includes its __tests__ or the script runs that
- *   config. arweave, feed-hyper, gateway-hyper, publish and webpack went
- *   unrun this way.
- * - publish tests use two runners: bun:test files are listed in TEST_GROUPS in
- *   packages/publish/scripts/run-tests.js (separate `bun test` runs, because bun's
- *   mock.module leaks across files in one run), and a few vitest files are
- *   listed in the root vite.config.js. A new file in neither list is silently
- *   never run, which is how savePublish.test.ts went unrun.
+ * Each `*.test.ts(x)` file must match a run: a project of the root vite.config.js
+ * (scripts/root-test-projects.js), publish's TEST_GROUPS (packages/publish/scripts/run-tests.js), or
+ * the vitest.config.ts of a package whose `test` script scripts/test-all.js runs (PACKAGE_TESTS).
+ * A run's `exclude` counts, so a file that one run excludes needs another that includes it.
  *
- * Exits 0 if everything is wired; exits 1 and prints each gap otherwise.
+ * Exits 0 if every file is run; exits 1 and prints each one that isn't.
  */
 
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createFilter, loadConfigFromFile } from 'vite'
+import { configDefaults } from 'vitest/config'
 import { TEST_GROUPS } from '../packages/publish/scripts/run-tests.js'
+import { ROOT_TEST_PROJECTS } from './root-test-projects.js'
 import { PACKAGE_TESTS } from './test-all.js'
 
-const rootDir = path.join(fileURLToPath(new URL('.', import.meta.url)), '..')
-const publishDir = path.join(rootDir, 'packages', 'publish')
+const rootDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+/** The `test` script of a package with its own vitest config: every file the config includes. */
+const WHOLE_VITEST_RUN = /^vitest run(?: --[\w-]+(?:=\S+)?)*$/
+
+/**
+ * @typedef {{ dir: string, include: string[], exclude?: string[] }} TestRun
+ *   `dir` is relative to the repo root, the globs to `dir`, as in vitest's config.
+ */
+
+/**
+ * The files that no run includes.
+ * @param {string[]} files paths relative to the repo root, with `/` separators
+ * @param {TestRun[]} runs
+ */
+export function unwiredTestFiles(files, runs) {
+  const matchers = runs.map(({ dir, include, exclude = [] }) => {
+    const matches = createFilter(include, exclude, { resolve: false })
+    return (file) => {
+      const fromDir = path.posix.relative(path.posix.normalize(dir), file)
+      return !fromDir.startsWith('../') && matches(fromDir)
+    }
+  })
+  return files.filter((file) => !matchers.some((matches) => matches(file)))
+}
+
+/** The run behind the `test` script of `packages/<name>`, for a package with its own vitest config. */
+async function packageRun(name) {
+  const dir = `packages/${name}`
+  const { scripts } = JSON.parse(readFileSync(path.join(rootDir, dir, 'package.json'), 'utf8'))
+  if (!WHOLE_VITEST_RUN.test(scripts?.test ?? '')) {
+    throw new Error(`${dir}'s test script isn't a whole \`vitest run\`, so this check can't tell which files it runs: ${scripts?.test}`)
+  }
+  const configFile = path.join(rootDir, dir, 'vitest.config.ts')
+  const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, configFile, path.join(rootDir, dir), 'error')
+  const { include = configDefaults.include, exclude = configDefaults.exclude } = loaded.config.test ?? {}
+  return { dir, include, exclude }
+}
+
+/** Every run of `bun run test` that runs test files under packages/. */
+export async function testRuns() {
+  const packages = PACKAGE_TESTS.map((name) => name.replace('@seedprotocol/', '')).filter((name) => name !== 'publish')
+  return [
+    ...Object.values(ROOT_TEST_PROJECTS),
+    { dir: 'packages/publish', include: TEST_GROUPS.flat() },
+    ...(await Promise.all(packages.map(packageRun))),
+  ]
+}
 
 function* walkTestFiles(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name)
+  for (const entry of readdirSync(path.join(rootDir, dir), { withFileTypes: true })) {
+    const file = `${dir}/${entry.name}`
     if (entry.isDirectory()) {
-      if (entry.name === 'node_modules' || entry.name === 'dist') continue
-      yield* walkTestFiles(full)
+      if (entry.name !== 'node_modules' && entry.name !== 'dist') yield* walkTestFiles(file)
     } else if (/\.test\.tsx?$/.test(entry.name)) {
-      yield full
+      yield file
     }
   }
 }
 
-const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'))
-const bunListed = new Set(TEST_GROUPS.flat())
-const viteConfig = readFileSync(path.join(rootDir, 'vite.config.js'), 'utf8')
-
-let hadViolation = false
-
-const packagesDir = path.join(rootDir, 'packages')
-for (const dir of readdirSync(packagesDir)) {
-  let pkg
-  try {
-    pkg = readJson(path.join(packagesDir, dir, 'package.json'))
-  } catch {
-    continue
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const files = [...walkTestFiles('packages')]
+  const unwired = unwiredTestFiles(files, await testRuns())
+  for (const file of unwired) console.error(`[check-tests-wired] \`bun run test\` never runs ${file}`)
+  if (unwired.length > 0) {
+    console.error(
+      'Add a bun:test file to TEST_GROUPS (packages/publish/scripts/run-tests.js). For a vitest file, change ' +
+        'scripts/root-test-projects.js, or add its package to PACKAGE_TESTS (scripts/test-all.js).',
+    )
+    process.exit(1)
   }
-  const script = pkg.scripts?.test
-  if (!script) continue
-  const runByRoot = PACKAGE_TESTS.includes(pkg.name)
-  const inRootVitest = viteConfig.includes(`'packages/${dir}/__tests__/`)
-  const runsRootVitest = script.includes('--config vite.config.js')
-  if (!runByRoot && !inRootVitest && !runsRootVitest) {
-    console.error(`[check-tests-wired] ${pkg.name} has a test script that scripts/test-all.js never runs`)
-    hadViolation = true
-  }
+  console.log(`[check-tests-wired] OK — ${files.length} test files`)
 }
-
-for (const file of walkTestFiles(path.join(publishDir, 'src'))) {
-  const fromPublish = path.relative(publishDir, file).split(path.sep).join('/')
-  const fromRoot = path.relative(rootDir, file).split(path.sep).join('/')
-  const source = readFileSync(file, 'utf8')
-  if (/from ['"]bun:test['"]/.test(source)) {
-    if (!bunListed.has(fromPublish)) {
-      console.error(`[check-tests-wired] ${fromRoot} uses bun:test but is not in TEST_GROUPS (packages/publish/scripts/run-tests.js)`)
-      hadViolation = true
-    }
-  } else if (!viteConfig.includes(`'${fromRoot}'`)) {
-    console.error(`[check-tests-wired] ${fromRoot} is not bun:test and not listed in vite.config.js`)
-    hadViolation = true
-  }
-}
-
-if (hadViolation) {
-  process.exit(1)
-}
-process.exit(0)

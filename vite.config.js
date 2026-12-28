@@ -8,6 +8,7 @@ import { playwright } from '@vitest/browser-playwright'
 import Inspect from 'vite-plugin-inspect'
 import { configDefaults } from 'vitest/config'
 import { seedVitePlugin } from '@seedprotocol/vite'
+import { ROOT_TEST_PROJECTS } from './scripts/root-test-projects.js'
 import { testWorkers } from './scripts/test-workers.js'
 import { ALLOWED_TEST_HOSTS } from './packages/sdk/__tests__/test-utils/allowedTestHosts.ts'
 
@@ -178,7 +179,7 @@ export default defineConfig({
         },
         test: {
           name: 'browser',
-          dir: './packages/sdk/__tests__',
+          dir: ROOT_TEST_PROJECTS.browser.dir,
           env: {
             DEBUG: debugNamespaces,
             // __tests__/bench/itemLatency.test.ts runs only when SEED_BENCH is set.
@@ -190,58 +191,8 @@ export default defineConfig({
           setupFiles: [
             './packages/sdk/__tests__/setup.browser.ts',
           ],
-          include: [
-            '**/*.test.{ts,tsx}',
-          ],
-          exclude: [
-            ...configDefaults.exclude,
-            'dist/**',
-            'packages/sdk/src/node/**',
-            'node/**',
-            'scripts/**',
-            'db/**',
-            'services/**',
-            'Schema/schema-models-integration.test.ts', // Node-only (reads/writes schema files with fs); runs in NodeJS
-            'imports/**',
-            'fromCallbackActors.test.ts',
-            'validation-timeout.test.ts',
-            'commonjs-compatibility.test.ts',
-            'client/schemaFileInit.test.ts',
-            'helpers/easDirect.test.ts',
-            'feed/**',
-            // Node-only: writes bags to disk and runs bagit.py; runs in NodeJS
-            'archive/**',
-            // Starts a local Arweave gateway (node:http); Node only
-            'helpers/ArweaveClient/ArweaveClient.local.test.ts',
-            'integration/ArweaveFlows.test.ts',
-            // Mocks global Worker; run as a Node unit test only
-            'browser/db/createSqlocalDrizzle.test.ts',
-            // Every test in these is skipped when `window` exists; they run in NodeJS
-            'Item/booleanPublishEncoding.test.ts',
-            'Item/exactSchemaDefinitionPublish.test.ts',
-            'Item/listRelationPublishName.test.ts',
-            'Item/numberPublishEncoding.test.ts',
-            'ItemProperty/currentPropertyRowPaths.test.ts',
-            'ItemProperty/encryptedFileValue.test.ts',
-            'ItemProperty/missingFileValue.test.ts',
-            'ItemProperty/nodeStorageSave.test.ts',
-            'ItemProperty/storageValueSaves.test.ts',
-            'Model/findByModelTypeNameMatch.test.ts',
-            'ModelProperty/setterRenameKeepsValues.test.ts',
-            'Schema/draftSaveConflictCheck.test.ts',
-            'Schema/schemaFileValidationRules.test.ts',
-            'events/item/runSyncFromEas.clears.test.ts',
-            'events/item/runSyncFromEas.unfilledReferences.test.ts',
-            'events/item/runSyncFromEas.valueTypes.test.ts',
-            'helpers/ArweaveClient/ArweaveClient.live.test.ts',
-            'helpers/ArweaveClient/ArweaveClient.test.ts',
-            'helpers/fileDownloader.test.ts',
-            'helpers/filesDownloadWorker.test.ts',
-            'helpers/imageResizeWorker.test.ts',
-            'helpers/localDbChain.test.ts',
-            'helpers/schemaApply.test.ts',
-            'integration/eas.live.test.ts',
-          ],
+          include: ROOT_TEST_PROJECTS.browser.include,
+          exclude: [...configDefaults.exclude, ...ROOT_TEST_PROJECTS.browser.exclude],
           hookTimeout: 30000, // keep in sync with SETUP_HOOK_TIMEOUT_MS in test-utils/client-init.ts
           testTimeout: 30000,
           maxWorkers: browserWorkers,
@@ -300,7 +251,7 @@ export default defineConfig({
         },
         test: {
           name: 'browser-react',
-          dir: './packages/react/__tests__',
+          dir: ROOT_TEST_PROJECTS.browserReact.dir,
           env: {
             DEBUG: debugNamespaces,
             SEED_LIVE_NETWORK_TESTS: process.env.SEED_LIVE_NETWORK_TESTS ?? '',
@@ -308,13 +259,8 @@ export default defineConfig({
           setupFiles: [
             './packages/react/__tests__/setup.browser.ts',
           ],
-          include: [
-            '**/*.test.{ts,tsx}',
-          ],
-          exclude: [
-            ...configDefaults.exclude,
-            'dist/**',
-          ],
+          include: ROOT_TEST_PROJECTS.browserReact.include,
+          exclude: [...configDefaults.exclude, ...ROOT_TEST_PROJECTS.browserReact.exclude],
           hookTimeout: 30000, // keep in sync with SETUP_HOOK_TIMEOUT_MS in test-utils/client-init.ts
           testTimeout: 30000,
           maxWorkers: browserWorkers,
@@ -355,7 +301,7 @@ export default defineConfig({
         test: {
           name: 'NodeJS',
           environment: 'node',
-          dir: '.',
+          dir: ROOT_TEST_PROJECTS.node.dir,
           // Creates the run dir that holds each file's temp project dir and removes it after the run.
           globalSetup: ['./packages/sdk/__tests__/globalSetup.node.ts'],
           env: {
@@ -365,65 +311,10 @@ export default defineConfig({
             './packages/sdk/__tests__/test-utils/noNetwork.node.ts',
             './packages/sdk/__tests__/test-utils/noUnloadGrace.ts',
           ],
-          include: [
-            'packages/sdk/__tests__/**/*.test.ts',
-            'packages/feed/__tests__/**/*.test.ts',
-            'packages/mapping/__tests__/**/*.test.ts',
-            // The archive tests that export from the SDK; the rest run in the archive package.
-            'packages/archive/__tests__/seed/**/*.test.ts',
-            // Other publish tests use bun:test and run via `bun run --filter @seedprotocol/publish test`.
-            'packages/publish/src/services/publish/actors/createArweaveDataItemsPhase2.test.ts',
-            'packages/publish/src/services/publish/actors/createArweaveDataItems.private.test.ts',
-            'packages/publish/src/services/publish/helpers/getPublishUploadData.test.ts',
-            'packages/publish/src/services/publish/helpers/ensureEasSchemas.savedRowSchemaUid.test.ts',
-            'packages/publish/src/services/publish/helpers/ensureEasSchemas.attestedOnly.test.ts',
-            'packages/publish/src/services/publish/helpers/ensureEasSchemas.forModels.test.ts',
-            'packages/publish/src/services/publish/splitPublish.restart.test.ts',
-            'packages/publish/src/services/arweaveL1Finalize/followClient.clientStop.test.ts',
-            'packages/publish/src/services/publishManager/actors/savePublish.clientStop.test.ts',
-            'packages/publish/src/services/publishManager/stopDuringRestore.test.ts',
-            'packages/react/__tests__/**/*.node.test.tsx',
-          ],
+          include: ROOT_TEST_PROJECTS.node.include,
           // Paths are relative to `dir: '.'` (the repo root). The old `node/**`-style patterns were written for
           // dir './packages/sdk/__tests__' and silently stopped matching when dir changed in v0.4.21.
-          exclude: [
-            ...configDefaults.exclude,
-            '**/node_modules/**',
-            'dist/**',
-
-            // Browser-only: SQL-tag liveQuery isn't supported by the Node stub. Runs in the `browser` project.
-            'packages/sdk/__tests__/browser/db/Db.test.ts',
-            // Browser-only: needs real OPFS and Workers. Runs in the `browser` project.
-            'packages/sdk/__tests__/browser/helpers/opfsLockedMount.test.ts',
-            'packages/sdk/__tests__/browser/helpers/opfsOverwrite.test.ts',
-            'packages/sdk/__tests__/browser/db/concurrentPrepareDb.test.ts',
-            'packages/sdk/__tests__/browser/db/firstOpen.test.ts',
-            'packages/sdk/__tests__/browser/db/minimumUpgradeVersion.test.ts',
-            'packages/sdk/__tests__/browser/db/notPersistent.test.ts',
-            'packages/sdk/__tests__/browser/db/nestedWorkerShim.test.ts',
-            'packages/sdk/__tests__/browser/db/opfsHandleHeld.test.ts',
-            'packages/sdk/__tests__/browser/helpers/tabCoordinator.test.ts',
-            'packages/sdk/__tests__/browser/helpers/publishLockMessages.test.ts',
-            // Browser-only: covers setupTestEnvironment's browser path (shared OPFS database).
-            'packages/sdk/__tests__/browser/setupTestEnvironment.test.ts',
-            'packages/sdk/__tests__/browser/helpers/tabEvents.test.ts',
-            'packages/sdk/__tests__/browser/multiTab.e2e.test.ts',
-            'packages/sdk/__tests__/browser/resetLocalData.test.ts',
-            // Browser-only: wraps the sqlite-proxy driver; Node's better-sqlite3 session has no async client.
-            'packages/sdk/__tests__/browser/db/insertConflicts.test.ts',
-            'packages/sdk/__tests__/browser/db/importSingleWrite.test.ts',
-            'packages/sdk/__tests__/browser/db/freshInitSingleWrite.test.ts',
-            'packages/sdk/__tests__/browser/db/loadNoPropertyRewrite.test.ts',
-            // The browser's copy of db/read/getPublishPayload.test.ts, which covers Node.
-            'packages/sdk/__tests__/browser/db/read/getPublishPayload.test.ts',
-            // Every test in these is skipped without `window`; they run in the `browser` project
-            'packages/sdk/__tests__/Item/liveQueryTeardown.test.ts',
-            'packages/sdk/__tests__/ItemProperty/liveQueryTeardown.test.ts',
-            'packages/sdk/__tests__/Model/liveQueryTeardown.test.ts',
-            'packages/sdk/__tests__/Schema/liveQueryTeardown.test.ts',
-            'packages/sdk/__tests__/browser/db/changeFeed.test.ts',
-            'packages/sdk/__tests__/browser/helpers/teardownRemovesTestData.test.ts',
-          ],
+          exclude: [...configDefaults.exclude, ...ROOT_TEST_PROJECTS.node.exclude],
           hookTimeout: 30000, // keep in sync with SETUP_HOOK_TIMEOUT_MS in test-utils/client-init.ts
           testTimeout: 30000,
           pool: 'forks',
