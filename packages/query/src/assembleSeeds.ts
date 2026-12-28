@@ -11,6 +11,7 @@ import { modelListRelationKey } from './queryModels.js'
 import { enrichImageSeedClone } from './imageRelationEnrichment.js'
 import { hydrateArweaveRichTextInItems } from './hydrateArweaveRichText.js'
 import { parseEasPropertyMetadata } from './parseEasPropertyMetadata.js'
+import { holdsBefore } from './seedAttestations.js'
 import {
   setFieldStorageModel,
   setListElementStorageModels,
@@ -50,6 +51,8 @@ type AssembleContext = {
   relationKeysBySeedUid: Map<string, Set<string>>
   /** `SeedRecord.readAt` of each requested seed; empty when the source isn't EAS. */
   readAtBySeedUid: Map<string, number>
+  /** The attestation each key of each seed's record was written from, for {@link holdsBefore}. */
+  keyHoldersBySeedUid: Map<string, Map<string, AttestationLike>>
 }
 
 function createAssembleContext(): AssembleContext {
@@ -66,6 +69,7 @@ function createAssembleContext(): AssembleContext {
     headPropertiesBySeedUid: new Map(),
     relationKeysBySeedUid: new Map(),
     readAtBySeedUid: new Map(),
+    keyHoldersBySeedUid: new Map(),
   }
 }
 
@@ -178,15 +182,20 @@ async function processItemProperty(
     isList ? modelListRelationKey(name, modelName || undefined) : undefined,
   )
   const existingItem = ctx.assembledItems.get(seedUidForProperty) || {}
-  existingItem[key] = propertyValue
-  if (alias) existingItem[alias] = propertyValue
-  ctx.assembledItems.set(seedUidForProperty, existingItem)
-  if (isRelation) {
-    const relationKeys = ctx.relationKeysBySeedUid.get(seedUidForProperty) ?? new Set<string>()
-    relationKeys.add(key)
-    if (alias) relationKeys.add(alias)
-    ctx.relationKeysBySeedUid.set(seedUidForProperty, relationKeys)
+  const holders = ctx.keyHoldersBySeedUid.get(seedUidForProperty) ?? new Map<string, AttestationLike>()
+  const relationKeys = ctx.relationKeysBySeedUid.get(seedUidForProperty) ?? new Set<string>()
+  for (const recordKey of alias ? [key, alias] : [key]) {
+    // Two attestations filling one key: it holds the one SPEC.md picks, whatever order they came in.
+    const holder = holders.get(recordKey)
+    if (holder && !holdsBefore(property, holder)) continue
+    holders.set(recordKey, property)
+    existingItem[recordKey] = propertyValue
+    if (isRelation) relationKeys.add(recordKey)
+    else relationKeys.delete(recordKey)
   }
+  ctx.assembledItems.set(seedUidForProperty, existingItem)
+  ctx.keyHoldersBySeedUid.set(seedUidForProperty, holders)
+  if (relationKeys.size > 0) ctx.relationKeysBySeedUid.set(seedUidForProperty, relationKeys)
 }
 
 /** Pins that name a version or a time, by lowercase seed UID. */

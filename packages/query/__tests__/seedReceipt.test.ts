@@ -403,28 +403,32 @@ describe('seedReceipt', () => {
     expect(state).toBe('verified')
   })
 
-  it('holds a key under the attestation with the lesser time when timeCreated ties, and verifies', async () => {
-    const tied = seedRow({ time: T + 400 })
-    const tiedVersion = versionRow(tied, { time: T + 401 })
-    const made = T + 410
-    // The attestation with the lesser `time` has the greater uid, so uid order alone picks the other.
-    const first = propertyRow(tiedVersion, { values: ['First'], time: T + 402, timeCreated: made })
-    let second = first
-    for (let later = T + 403; lower(first.id) <= lower(second.id); later++) {
-      // The same key under another schema: assembly keeps one attestation per schema.
-      second = propertyRow(tiedVersion, { definition: 'uint256 title', values: [7n], time: later, timeCreated: made })
-    }
-    publish(tied, tiedVersion, first, second)
+  it.each(['winner first', 'winner last'])(
+    'shows and claims the attestation with the lesser time when timeCreated ties, indexer order %s',
+    async (order) => {
+      const tied = seedRow({ time: T + 400 })
+      const tiedVersion = versionRow(tied, { time: T + 401 })
+      const made = T + 410
+      // The attestation with the lesser `time` has the greater uid, so uid order alone picks the other.
+      const first = propertyRow(tiedVersion, { values: ['First'], time: T + 402, timeCreated: made })
+      let second = first
+      for (let later = T + 403; lower(first.id) <= lower(second.id); later++) {
+        // The same key under another schema: assembly keeps one attestation per schema.
+        second = propertyRow(tiedVersion, { definition: 'uint256 title', values: [7n], time: later, timeCreated: made })
+      }
+      // The fake indexer returns properties in the order they were published.
+      publish(tied, tiedVersion, ...(order === 'winner first' ? [first, second] : [second, first]))
 
-    const record = await read(tied.id)
-    // The page shows the SPEC winner's value. Assembly breaks this tie by indexer order, so the
-    // record itself may show the other one; the receipt then leaves the key out.
-    const result = await seedReceipt({ ...record, data: { title: 'First' } }, { asOf: NOW })
-    expect(result.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(first.id) }])
-    const { result: checked, state } = await verify(result.receipt!)
-    expect(checked.values.status).toBe('passed')
-    expect(state).toBe('verified')
-  })
+      const record = await read(tied.id)
+      expect(record.data.title).toBe('First')
+      const result = await seedReceipt(record, { asOf: NOW })
+      expect(result.receipt!.properties).toEqual([{ key: 'title', easName: 'title', uid: lower(first.id) }])
+      expect('leftOut' in result && result.leftOut).toEqual([])
+      const { result: checked, state } = await verify(result.receipt!)
+      expect(checked.values.status).toBe('passed')
+      expect(state).toBe('verified')
+    },
+  )
 
   it('leaves out an expanded related seed that shows another Version', async () => {
     const record = await read(post.id, 'expand')

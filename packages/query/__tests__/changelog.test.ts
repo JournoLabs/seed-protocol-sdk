@@ -100,6 +100,19 @@ describe('decodePropertyAttestation / buildFlatSnapshotFromProperties', () => {
   })
 })
 
+describe('one name under two schemas', () => {
+  // SPEC.md "The attestation a key holds": the least timeCreated, then time, then uid.
+  const older = { ...propAttestation({ id: '0xbb', refUID: 'v1', schemaId: 's1', timeCreated: 10, name: 'title', value: 'Held' }), time: 5 }
+  const later = { ...propAttestation({ id: '0xaa', refUID: 'v1', schemaId: 's2', timeCreated: 10, name: 'title', value: '7', type: 'uint256' }), time: 6 }
+
+  it.each([
+    ['held first', [older, later]],
+    ['held last', [later, older]],
+  ])('shows the attestation with the lesser time on a timeCreated tie, %s', (_, properties) => {
+    expect(buildFlatSnapshotFromProperties(properties).title).toBe('Held')
+  })
+})
+
 describe('diffVersionSnapshots', () => {
   it('emits empty before for first version and all keys changed', () => {
     const entries = diffVersionSnapshots([

@@ -13,6 +13,10 @@ All notable changes to this package are documented in this file.
 
 - Records cached on disk by an earlier version are read again.
 
+#### Fixes
+
+- Two attestations of one Version that fill the same record key (one field name under two schemas, or two fields sharing a key) now give the key the value `@seedprotocol/verify`'s SPEC.md picks: the least `timeCreated`, then EAS `time`, then uid. Before, the indexer's order decided. Version changelog snapshots follow the same rule.
+
 ## 0.8.6 (2026-12-27)
 
 #### Features

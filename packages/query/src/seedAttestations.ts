@@ -32,7 +32,23 @@ export function byHoldOrder(a: SeedPropertyAttestation, b: SeedPropertyAttestati
   return (
     a.timeCreated - b.timeCreated ||
     (a.time ?? 0) - (b.time ?? 0) ||
-    a.attestationUid.localeCompare(b.attestationUid)
+    a.attestationUid.toLowerCase().localeCompare(b.attestationUid.toLowerCase())
+  )
+}
+
+/**
+ * Whether a record key holds `a` rather than `b` when both could fill it: the same field name under
+ * two schemas, or two fields sharing a key (SPEC.md "The attestation a key holds"). The least
+ * `timeCreated`, then `time`, then uid; a missing `time` counts as 0.
+ */
+export function holdsBefore(
+  a: Pick<AttestationLike, 'id' | 'timeCreated' | 'time'>,
+  b: Pick<AttestationLike, 'id' | 'timeCreated' | 'time'>,
+): boolean {
+  return (
+    (a.timeCreated - b.timeCreated ||
+      (a.time ?? 0) - (b.time ?? 0) ||
+      a.id.toLowerCase().localeCompare(b.id.toLowerCase())) < 0
   )
 }
 
