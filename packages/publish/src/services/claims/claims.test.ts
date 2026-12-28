@@ -1,5 +1,13 @@
-import { describe, expect, test } from 'bun:test'
-import { CLAIM_ASK_SCHEMA_DEF, CLAIM_SCHEMA_DEF, claimKeyDigest, decodeEasData } from '@seedprotocol/eas'
+import { beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test'
+import {
+  CLAIM_ASK_SCHEMA_DEF,
+  CLAIM_ASK_SCHEMA_UID,
+  CLAIM_SCHEMA_DEF,
+  CLAIM_SCHEMA_UID,
+  claimKeyDigest,
+  decodeEasData,
+  seedSchemaUid,
+} from '@seedprotocol/eas'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { recoverMessageAddress } from 'viem'
 import { claimKeySignature, encodeClaimAskData, encodeClaimData } from './index'
@@ -47,33 +55,129 @@ describe('claim data', () => {
   })
 })
 
-describe('attestClaim refusals', () => {
-  test('refuses an Ask that isn’t by the stand-in seed’s attester, before sending', async () => {
-    const { mock } = await import('bun:test')
-    const { CLAIM_ASK_SCHEMA_UID } = await import('@seedprotocol/eas')
-    const OWNER = '0x' + '1'.repeat(40)
-    const MALLORY = '0x' + '4'.repeat(40)
-    const askKey = generatePrivateKey()
-    const records: Record<string, { attester: string; schema: string; refUID: string; data: `0x${string}` }> = {
-      [uid(1)]: { attester: CONTRIBUTOR, schema: uid(9), refUID: uid(0), data: '0x' }, // identity
-      [uid(2)]: { attester: MALLORY, schema: CLAIM_ASK_SCHEMA_UID, refUID: uid(3), data: encodeClaimAskData(privateKeyToAccount(askKey).address) },
-      [uid(3)]: { attester: OWNER, schema: uid(9), refUID: uid(0), data: '0x' }, // stand-in
-    }
-    let sent = 0
-    const real = await import('../../helpers/easRecords')
+describe('attestClaim and attestClaimAsk before sending', () => {
+  const OWNER = '0x' + '1'.repeat(40)
+  const MALLORY = '0x' + '4'.repeat(40)
+  const SEED_SCHEMA = seedSchemaUid('bytes32 identity')
+  const NAMING_SCHEMA = seedSchemaUid('bytes32 schemaId,string name')
+  const IDENTITY = uid(1)
+  const ASK = uid(2)
+  const STAND_IN = uid(3)
+  const askKey = generatePrivateKey()
+  type Record_ = { attester: string; schema: string; refUID: string; data: `0x${string}` }
+  let records: Record<string, Record_>
+  let sender = CONTRIBUTOR
+  let sent = 0
+  /** Claims the indexer lists on the Ask; an Error when it can't be reached. */
+  let listed: unknown[] | Error = []
+  let claims: typeof import('./index')
+
+  beforeAll(async () => {
+    const realRecords = await import('../../helpers/easRecords')
     mock.module('../../helpers/easRecords', () => ({
-      ...real,
+      ...realRecords,
       readLive: async (id: string) => ({ uid: id, revocationTime: 0n, ...records[id]! }),
-      senderFor: () => ({ txSender: { address: CONTRIBUTOR } }),
+      senderFor: () => ({ txSender: { address: sender } }),
       requireSchema: async () => {},
       attestRecord: async () => {
         sent++
         return uid(7)
       },
     }))
-    // @ts-expect-error The query makes Bun load a fresh copy that sees the mock; tsc can't resolve it.
-    const { attestClaim } = await import('./index?refusal')
-    await expect(attestClaim({ identityUid: uid(1), askUid: uid(2), askKey })).rejects.toThrow(/not by the stand-in seed's attester/)
+    const definitions: Record<string, string> = { [SEED_SCHEMA]: 'bytes32 identity', [NAMING_SCHEMA]: 'bytes32 schemaId,string name' }
+    const realRegistry = await import('../../helpers/schemaRegistry')
+    mock.module('../../helpers/schemaRegistry', () => ({
+      ...realRegistry,
+      getSchemaRecord: async (id: string) => (definitions[id] ? { uid: id, schema: definitions[id] } : null),
+    }))
+    const realEas = await import('@seedprotocol/eas')
+    mock.module('@seedprotocol/eas', () => ({
+      ...realEas,
+      getAttestationsFromEas: async () => {
+        if (listed instanceof Error) throw listed
+        return listed
+      },
+    }))
+    // @ts-expect-error The query makes Bun load a fresh copy that sees the mocks; tsc can't resolve it.
+    claims = await import('./index?mocked')
+  })
+
+  beforeEach(() => {
+    const seed = { schema: SEED_SCHEMA, refUID: uid(0), data: '0x' as const }
+    records = {
+      [IDENTITY]: { ...seed, attester: CONTRIBUTOR },
+      [ASK]: { attester: OWNER, schema: CLAIM_ASK_SCHEMA_UID, refUID: STAND_IN, data: encodeClaimAskData(privateKeyToAccount(askKey).address) },
+      [STAND_IN]: { ...seed, attester: OWNER },
+    }
+    sender = CONTRIBUTOR
+    sent = 0
+    listed = []
+  })
+
+  const claim = () => claims.attestClaim({ identityUid: IDENTITY, askUid: ASK, askKey })
+  /** A Claim on the Ask as the indexer lists it, signed by `key`. */
+  const claimBy = async (key: `0x${string}`, revoked = false) => ({
+    id: uid(8),
+    schemaId: CLAIM_SCHEMA_UID,
+    attester: MALLORY,
+    refUID: ASK,
+    revoked,
+    decodedDataJson: JSON.stringify([
+      { name: 'identity', value: { value: uid(6) } },
+      { name: 'key_signature', value: { value: await claimKeySignature({ askKey: key, askUid: ASK, identityUid: uid(6), attester: MALLORY }) } },
+    ]),
+  })
+
+  test('sends a Claim between Seeds on an unanswered Ask', async () => {
+    expect(await claim()).toEqual({ uid: uid(7) })
+    expect(sent).toBe(1)
+  })
+
+  test('refuses an Ask that isn’t by the stand-in seed’s attester', async () => {
+    records[ASK]!.attester = MALLORY
+    await expect(claim()).rejects.toThrow(/not by the stand-in seed's attester/)
     expect(sent).toBe(0)
+  })
+
+  // Batch 20 item 8
+  test('refuses an identity or a stand-in that is a live attestation but not a Seed', async () => {
+    for (const change of [{ schema: NAMING_SCHEMA }, { schema: uid(9) }, { refUID: uid(5) }]) {
+      const seeds = records
+      records = { ...seeds, [IDENTITY]: { ...seeds[IDENTITY]!, ...change } }
+      await expect(claim()).rejects.toThrow(`The identity seed ${IDENTITY} is not a Seed`)
+      records = { ...seeds, [STAND_IN]: { ...seeds[STAND_IN]!, ...change } }
+      await expect(claim()).rejects.toThrow(`The stand-in seed ${STAND_IN} is not a Seed`)
+      sender = OWNER
+      await expect(claims.attestClaimAsk({ standInUid: STAND_IN })).rejects.toThrow('is not a Seed')
+      sender = CONTRIBUTOR
+      records = seeds
+    }
+    expect(sent).toBe(0)
+  })
+
+  test('refuses an Ask its key already signed a Claim on, revoked or not', async () => {
+    for (const revoked of [false, true]) {
+      listed = [await claimBy(askKey, revoked)]
+      await expect(claim()).rejects.toThrow(`already answered by Claim ${uid(8)}`)
+    }
+    expect(sent).toBe(0)
+  })
+
+  test("sends past a Claim that another key signed, which readers don't count", async () => {
+    listed = [await claimBy(generatePrivateKey())]
+    await claim()
+    expect(sent).toBe(1)
+  })
+
+  test('sends with a warning when the indexer can’t be read', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      listed = new Error('indexer down')
+      await claim()
+      expect(sent).toBe(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

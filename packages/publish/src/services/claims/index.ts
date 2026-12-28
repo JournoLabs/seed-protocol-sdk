@@ -6,8 +6,14 @@ import {
   CLAIM_SCHEMA_NAME,
   CLAIM_SCHEMA_UID,
   claimKeyDigest,
+  decodeClaim,
   encodeEasData,
+  ensureEasPlatform,
+  getAttestationsFromEas,
+  seedSchemaModelName,
+  ZERO_BYTES32,
 } from '@seedprotocol/eas'
+import { recoverMessageAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { ClaimSchemaNotRegisteredError } from '~/errors'
 import { ZERO_ADDRESS } from '~/helpers/easDirect'
@@ -22,7 +28,9 @@ import {
   senderFor,
   uidParam,
   type Hex,
+  type OnChainAttestation,
 } from '~/helpers/easRecords'
+import { getSchemaRecord } from '~/helpers/schemaRegistry'
 import type { PublishWallet, SeedTxSender } from '~/helpers/seedSigner'
 
 export {
@@ -89,17 +97,52 @@ export async function claimKeySignature(fields: { askKey: Hex; askUid: string; i
   return privateKeyToAccount(fields.askKey).signMessage({ message: { raw: digest } })
 }
 
+/** The live Seed `uid`, or an error naming `what`: readers count a claim only between Seeds. */
+async function readLiveSeed(uid: Hex, what: string): Promise<OnChainAttestation> {
+  const record = await readLive(uid, what)
+  const definition = record.refUID === ZERO_BYTES32 ? (await getSchemaRecord(record.schema))?.schema : undefined
+  if (!seedSchemaModelName(record.schema, definition)) {
+    throw new Error(`${what} ${uid} is not a Seed, so a claim naming it wouldn't count.`)
+  }
+  return record
+}
+
+/**
+ * The uid of a Claim on the Ask signed by `keyAddress`, revoked or not, as the EAS indexer lists it:
+ * readers count only the first, so another is paid for and ignored. Undefined when the indexer
+ * lists none, or can't be read (logged): the Claim is still valid if it is the first.
+ */
+async function signedClaimOn(askUid: Hex, keyAddress: string): Promise<string | undefined> {
+  ensureEasPlatform()
+  let listed: Awaited<ReturnType<typeof getAttestationsFromEas>>
+  try {
+    listed = await getAttestationsFromEas({ schemaUids: [CLAIM_SCHEMA_UID], refUIDs: [askUid] })
+  } catch (err) {
+    console.warn(`[@seedprotocol/publish] attestClaim: could not check whether Ask ${askUid} already has a Claim`, err)
+    return undefined
+  }
+  for (const claim of listed) {
+    const data = decodeClaim(claim)
+    // Readers take 65-byte signatures only.
+    if (data?.keySignature.length !== 2 + 65 * 2) continue
+    const digest = claimKeyDigest({ askUid, identityUid: data.identity, attester: claim.attester })
+    const signer = await recoverMessageAddress({ message: { raw: digest }, signature: data.keySignature as Hex }).catch(() => '')
+    if (sameAddress(signer, keyAddress)) return claim.id
+  }
+  return undefined
+}
+
 /**
  * Asks someone to claim a stand-in. Attested by the stand-in seed's attester, refUID the
  * stand-in, naming the address of a fresh one-off key; returns that key's private key for the
  * link. Revoke the Ask ({@link revokeClaimAsk}) to end a claim made from it, or to cancel it.
  *
- * Refuses before sending when the stand-in isn't live or the wallet isn't its attester. Throws
+ * Refuses before sending when the stand-in isn't a live Seed or the wallet isn't its attester. Throws
  * {@link ClaimSchemaNotRegisteredError} when the schema is missing.
  */
 export async function attestClaimAsk(params: AttestClaimAskParams): Promise<AttestClaimAskResult> {
   const standInUid = uidParam(params.standInUid, 'standInUid')
-  const standIn = await readLive(standInUid, 'The stand-in seed')
+  const standIn = await readLiveSeed(standInUid, 'The stand-in seed')
   const wallet = senderFor(params.wallet, standIn.attester, "an Ask is attested by the stand-in seed's attester")
   await requireSchema(CLAIM_ASK_SCHEMA_UID, () => new ClaimSchemaNotRegisteredError(CLAIM_ASK_SCHEMA_NAME))
   const askKey = generatePrivateKey()
@@ -119,13 +162,15 @@ export async function attestClaimAsk(params: AttestClaimAskParams): Promise<Atte
  * key's signature ({@link claimKeySignature}). With `standInUid`, the stand-in's own attester
  * claims it for an identity of theirs, with no Ask and an empty signature.
  *
- * Refuses before sending when the identity isn't live or the wallet isn't its attester; when the
- * Ask isn't a live Ask by the stand-in seed's attester, or `askKey` isn't its key; or, for a stand-in, when the wallet isn't its
- * attester. Throws {@link ClaimSchemaNotRegisteredError} when the schema is missing.
+ * Refuses before sending when the identity or the stand-in isn't a live Seed; when the wallet isn't
+ * the identity's attester; when the Ask isn't a live Ask by the stand-in seed's attester, `askKey`
+ * isn't its key, or the EAS indexer already lists a Claim signed with that key, revoked or not (a
+ * link works once); or, for a stand-in, when the wallet isn't its attester. With the indexer
+ * unreachable, that last Ask check is skipped with a warning. Throws {@link ClaimSchemaNotRegisteredError} when the schema is missing.
  */
 export async function attestClaim(params: AttestClaimParams): Promise<{ uid: Hex }> {
   const identityUid = uidParam(params.identityUid, 'identityUid')
-  const identity = await readLive(identityUid, 'The identity seed')
+  const identity = await readLiveSeed(identityUid, 'The identity seed')
   const wallet = senderFor(params.wallet, identity.attester, "a Claim is attested by the identity seed's attester")
   const attester = wallet.txSender.address
 
@@ -145,14 +190,18 @@ export async function attestClaim(params: AttestClaimParams): Promise<{ uid: Hex
     if (!sameAddress(decodeFields(CLAIM_ASK_SCHEMA_DEF, ask.data).key ?? '', keyAddress)) {
       throw new Error(`askKey is not the key of Ask ${refUid}. The link may be for another Ask.`)
     }
-    standInAttester = (await readLive(ask.refUID.toLowerCase() as Hex, 'The stand-in seed')).attester
+    standInAttester = (await readLiveSeed(ask.refUID.toLowerCase() as Hex, 'The stand-in seed')).attester
     if (!sameAddress(ask.attester, standInAttester)) {
       throw new Error(`Ask ${refUid} is not by the stand-in seed's attester, ${standInAttester}, so a Claim on it wouldn't count.`)
+    }
+    const earlier = await signedClaimOn(refUid, keyAddress)
+    if (earlier) {
+      throw new Error(`Ask ${refUid} was already answered by Claim ${earlier}, and a link works once. Ask for a new link.`)
     }
     keySignature = await claimKeySignature({ askKey: params.askKey, askUid: refUid, identityUid, attester })
   } else {
     refUid = uidParam(params.standInUid, 'standInUid')
-    const standIn = await readLive(refUid, 'The stand-in seed')
+    const standIn = await readLiveSeed(refUid, 'The stand-in seed')
     if (!sameAddress(standIn.attester, attester)) {
       throw new Error(
         `Without an Ask, only the stand-in seed's attester, ${standIn.attester}, can claim it for an identity of theirs. Claim through an Ask instead.`,

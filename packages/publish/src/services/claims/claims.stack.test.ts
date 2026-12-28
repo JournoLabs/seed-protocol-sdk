@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, mock, setSystemTime, test } from 'bun:test'
-import { CLAIM_ASK_SCHEMA_DEF, CLAIM_ASK_SCHEMA_UID, CLAIM_SCHEMA_DEF, CLAIM_SCHEMA_UID, claimKeyDigest, seedSchemaUid, decodeEasData } from '@seedprotocol/eas'
+import { BaseEasClient, CLAIM_ASK_SCHEMA_DEF, CLAIM_ASK_SCHEMA_UID, CLAIM_SCHEMA_DEF, CLAIM_SCHEMA_UID, claimKeyDigest, seedSchemaUid, decodeEasData } from '@seedprotocol/eas'
 import { JsonRpcProvider, Wallet } from 'ethers'
 import { createPublicClient, http, keccak256, parseAbi, parseEther, recoverMessageAddress, toHex, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
@@ -67,6 +67,8 @@ const uids = {} as Record<'standIn' | 'identity' | 'ownerIdentity' | 'standIn2',
 
 beforeAll(async () => {
   setSystemTime(new Date('2026-12-05T00:00:00Z'))
+  // The fork has no indexer: attestClaim's listing of earlier Claims on an Ask finds none.
+  BaseEasClient.configure({ getEasClient: () => ({ request: async () => ({ halves: [] }) }) as never })
   stack = await startAaStack({ bundler: false })
   initPublish({ chain: optimismSepolia, rpcUrl: stack.rpcUrl, uploadApiBaseUrl: 'http://127.0.0.1:9' })
   client = makeClient(stack.rpcUrl)
