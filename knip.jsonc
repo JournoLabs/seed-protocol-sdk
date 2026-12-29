@@ -130,7 +130,11 @@
         // Loaded by __tests__/react-app/index.html.
         "__tests__/react-app/src/main.tsx"
       ],
-      "project": ["src/**/*.{ts,tsx}", "__tests__/**/*.{ts,tsx}"]
+      "project": ["src/**/*.{ts,tsx}", "__tests__/**/*.{ts,tsx}"],
+      // The test scripts run `cd ../.. && vitest --config vite.config.js`. knip ignores the cd and
+      // reports the root config's setup files as unresolved under packages/react. The root workspace
+      // reads the same config.
+      "vitest": false
     },
     "packages/sdk": {
       "entry": [
