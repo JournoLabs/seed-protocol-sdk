@@ -1,5 +1,11 @@
 # @seedprotocol/vite
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** The `vite` peer range is `>=8.3.7`. It was `>=8.3.3`, which admitted Vite versions with the critical GHSA-p4f5-76q4-ffq7: remote code execution through a network-exposed dev server. Upgrade Vite to 8.3.7 or later.
+
 ## 0.8.6 (2026-12-27)
 
 ### Commits

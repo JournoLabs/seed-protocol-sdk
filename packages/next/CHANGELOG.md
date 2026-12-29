@@ -1,5 +1,11 @@
 # @seedprotocol/next
 
+## Unreleased
+
+#### Breaking
+
+- **Breaking:** The `next` peer range is `^15.5.31 || >=16.5.2`. It was `^15.5.29 || >=16.4.5`, which admitted Next.js versions with five high-severity advisories, among them GHSA-4f2j-f7g9-g3gf, GHSA-rq6j-fh97-5944 and GHSA-88fg-wmqf-r2vf. Upgrade Next.js to 15.5.31 on 15, or to 16.5.2 or later.
+
 ## 0.8.6 (2026-12-27)
 
 No user-facing changes; released at the same version as the other packages.
