@@ -140,7 +140,7 @@
     "rollup": "^4.53.0",
     "rollup-plugin-copy": "^3.5.0",
     "rollup-plugin-tsconfig-paths": "^1.5.2",
-    "typescript": "~5.9.3"
+    "typescript": "~6.0.3"
   },
   "_bundleHint": {
     "note": "If bundling this package, mark the following as external: fsevents, better-sqlite3, and other native Node.js modules."

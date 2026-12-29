@@ -3,7 +3,6 @@
   "compilerOptions": {
     "target": "ES2020",
     "lib": ["dom", "dom.iterable", "WebWorker", "es2022", "WebWorker.AsyncIterable"],
-    "baseUrl": ".",
     "rootDir": ".",
     "inlineSources": true,
     "allowJs": true,
@@ -28,8 +27,8 @@
     "types": ["node"],
     "outDir": "./dist",
     "paths": {
-      "@/*": ["src/*"],
-      "@/test/*": ["__tests__/*"]
+      "@/*": ["./src/*"],
+      "@/test/*": ["./__tests__/*"]
     }
   },
   "include": ["src/**/*", "__tests__/**/*"]
