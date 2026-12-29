@@ -45,7 +45,7 @@
     "prepublishOnly": "bun run build && node ../../scripts/sync-versions.js && node ../../scripts/check-publish-manifest.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@seedprotocol/feed": "workspace:*",
     "@seedprotocol/query": "workspace:*",
     "zod": "^4.6.7"

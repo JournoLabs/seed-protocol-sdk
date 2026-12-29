@@ -2,6 +2,10 @@
 
 All notable changes to this package are documented in this file.
 
+## Unreleased
+
+- `@modelcontextprotocol/sdk` is pinned to 1.32.3. It was 1.32.2. Its messages for protocol validation errors are shorter and may not list every invalid item.
+
 ## 0.8.6 (2026-12-27)
 
 ### Commits

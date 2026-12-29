@@ -6,6 +6,10 @@
 
 - **Breaking:** The `vite` peer range is `>=8.3.7`. It was `>=8.3.3`, which admitted Vite versions with the critical GHSA-p4f5-76q4-ffq7: remote code execution through a network-exposed dev server. Upgrade Vite to 8.3.7 or later.
 
+#### Fixes
+
+- `vite-plugin-node-polyfills` is `^0.28.0`. It was `^0.27.0`. The new version normalizes trailing slashes in polyfill imports, a fix for Vite 8.
+
 ## 0.8.6 (2026-12-27)
 
 ### Commits
