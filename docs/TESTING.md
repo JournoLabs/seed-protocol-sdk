@@ -347,16 +347,23 @@ shrinks when an upgrade or removal clears an advisory. Moderate and low advisori
 GitHub's dependency graph doesn't read `bun.lock`, so Dependabot alerts miss nearly everything
 installed here.
 
-`.github/workflows/audit.yml` runs the check on pull requests, on pushes to main that change a
+`scripts/check-range-floors.js` covers what consumers can install instead. It takes the lowest
+version admitted by each `dependencies`, `peerDependencies` and `optionalDependencies` range in the
+published packages, and fails when one has a high or critical advisory. Raise the range to fix it;
+there is no baseline. It doesn't check versions above the floor, and it fails on a range form it
+can't read, such as `*` or `>=1 <2`.
+
+`.github/workflows/audit.yml` runs both checks on pull requests, on pushes to main that change a
 `package.json` or `bun.lock`, and daily, because an advisory can be published with no change to
-the repo. It isn't part of `bun run test` or the Release workflow: `bun audit` queries the npm
+the repo. They aren't part of `bun run test` or the Release workflow: both query the npm
 registry, so a newly published advisory would otherwise fail a landing or hold up a publish that
-didn't touch dependencies. Run it after changing dependencies:
+didn't touch dependencies. Run them after changing dependencies:
 
 ```bash
 node scripts/check-audit.js
+node scripts/check-range-floors.js
 ```
 
-`--update` rewrites the baseline to every high and critical advisory reported now, which drops
+`check-audit.js --update` rewrites the baseline to every high and critical advisory reported now, which drops
 stale entries and accepts new ones. Read the check's output first, and give the reason for
 accepting an advisory in the commit message.

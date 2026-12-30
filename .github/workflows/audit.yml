@@ -1,4 +1,5 @@
-# Fails on a high or critical advisory that scripts/audit-baseline.json doesn't accept.
+# Fails on a high or critical advisory that scripts/audit-baseline.json doesn't accept, or on one
+# at the lowest version a published dependency range admits.
 # GitHub's dependency graph doesn't read bun.lock, so Dependabot alerts miss what this finds.
 # The schedule catches advisories published while the lockfile hasn't changed. Separate from
 # release.yml so an advisory never holds up a publish. See docs/TESTING.md.
@@ -13,6 +14,7 @@ on:
       - bun.lock
       - '**/package.json'
       - scripts/check-audit.js
+      - scripts/check-range-floors.js
       - scripts/audit-baseline.json
       - .github/workflows/audit.yml
   pull_request:
@@ -43,3 +45,7 @@ jobs:
 
       # bun audit reads bun.lock and needs no install
       - run: node scripts/check-audit.js
+
+      # Runs after a failed audit too, so one run reports both
+      - run: node scripts/check-range-floors.js
+        if: ${{ !cancelled() }}
