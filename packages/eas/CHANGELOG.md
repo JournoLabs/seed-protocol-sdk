@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Features
 
@@ -13,6 +13,22 @@ All notable changes to this package are documented in this file.
 - `fetchEasModelSchemas` and `matchEasModelSchemas` take `previousNames` on a model and also find the schemas of its earlier names. A match on one has `earlier: true`: its seeds are read, and new ones are never written under it.
 - `matchEasName` takes candidates marked `earlier`: in one tier, a current name wins over an earlier one.
 - `getSeedsBySchemaName` takes `earlierNames` and lists the seeds of all the names in one order. Each seed's schema name is the one it is attested under.
+
+### Commits
+
+#### Features
+
+- query, verify, rdf: read a renamed model under all its names (b6af2e1a)
+- sdk: a renamed model keeps its earlier names, and all its items follow it (5f5fa2f3)
+- receipt format and writer in eas/lite (d5c1a135)
+
+#### Fixes
+
+- query: receipt follow-ups from the receipts review (7dbea2ee)
+
+#### Other
+
+- name verify's SPEC.md in receipt comments (12caeca8)
 
 ## 0.8.6 (2026-12-27)
 

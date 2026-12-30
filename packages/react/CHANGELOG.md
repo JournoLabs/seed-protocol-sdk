@@ -2,10 +2,24 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 - **Breaking:** `useModelProperties` leaves out properties that the schema file dropped, as `model.properties` now does.
 - `SeedReceipt` embeds a verification receipt as a `<script type="application/seed-receipt+json">` block. `SeedHtml` takes a `receipt` prop that embeds one right after its container or `render`'s output, also when `html` is empty. A receipt with a missing or wrongly encoded field throws `ReceiptError` during render. The receipt's type is exported as `SeedReceiptData`.
+
+### Commits
+
+#### Features
+
+- SeedReceipt and SeedHtml receipt prop (bc805aca)
+
+#### Fixes
+
+- sdk: properties a schema file drops leave their model, and a rename beside an id-less property holds (1fde0031)
+
+#### Other
+
+- making and embedding receipts (af7076dc)
 
 ## 0.8.6 (2026-12-27)
 

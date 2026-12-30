@@ -1,6 +1,6 @@
 # @seedprotocol/vite
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Breaking
 
@@ -9,6 +9,12 @@
 #### Fixes
 
 - `vite-plugin-node-polyfills` is `^0.28.0`. It was `^0.27.0`. The new version normalizes trailing slashes in polyfill imports, a fix for Vite 8.
+
+### Commits
+
+#### Breaking
+
+- next: raise peer floors past the December advisories (199ec657)
 
 ## 0.8.6 (2026-12-27)
 

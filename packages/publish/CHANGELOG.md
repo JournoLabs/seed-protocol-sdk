@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Breaking
 
@@ -30,6 +30,35 @@ All notable changes to this project will be documented in this file.
 - `anchorArchive` refuses a wallet that attests as someone other than the Version's attester before it uploads anything. On the multiPublish route it uploaded first and then threw `ArchiveAnchorInterruptedError`.
 - Publishing an edit of an item whose model was renamed no longer requires the new name's model schema, so an automation key can publish it. The Version stays under the Seed's own schema.
 - `findPublishByNonceKey` with `modelName` also finds a Seed attested under an earlier name of the model, as when an item is unpublished and published again after a rename.
+
+### Commits
+
+#### Breaking
+
+- sdk: sync and publish follow a renamed model's earlier names (7171e6d1)
+- remove deprecated and unused /thirdweb exports (ebff9efe)
+- remove ensureEip7702ModularAccountReady and its config option (09f69a3a)
+
+#### Features
+
+- publishSessionFromThirdwebWallet for hosts with their own connect button (894cb83c)
+
+#### Fixes
+
+- honour stops sent while a Publish looks up its wallet, and keep early ones across client.stop (c43bcb7b)
+- count replaced runs' parts, report stopped starts, keep stops sent before the database (b7374d3f)
+- check the anchor's attester before uploading on the multiPublish route (d859a872)
+- read encryption keys in a script that ran only initPublish (19310e5b)
+- refuse Claims readers would ignore before sending them (f35e723a)
+- an EOA on the known Seed delegate moves back when the delegate is off (5760d3aa)
+- sdk: record the schema a Seed was attested under, keep a rename back (2c4d35d2)
+- sync the in-app token before every in-app wallet connect (de97bb11)
+
+#### Other
+
+- changelog for the batch 20 publish fixes; the deposit preflight prices the whole publish (4225197c)
+- changelog for the in-app wallet cleanup, and connect buttons of your own (551e146d)
+- drop revoke branches that could not be reached (6ca7d3f9)
 
 ## 0.8.6 (2026-12-27)
 

@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Features
 
@@ -19,6 +19,29 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - Two attestations of one Version that fill the same record key (one field name under two schemas, or two fields sharing a key, Lists aside) now give the key the value `@seedprotocol/verify`'s SPEC.md picks: the least `timeCreated`, then EAS `time`, then uid. Before, the indexer's order decided. Version changelog snapshots follow the same rule.
+
+### Commits
+
+#### Features
+
+- eas, verify, rdf: read a renamed model under all its names (b6af2e1a)
+- storage entries in receipts (462cb874)
+- seedReceipt for properties and related seeds (c74b7808)
+- readAt on SeedRecord (d3c9469a)
+
+#### Fixes
+
+- a key two attestations fill holds SPEC's pick (5242072c)
+- receipt follow-ups from the receipts review (7dbea2ee)
+- receipt claims by attester, Version and readAt; hashing limits (7b70cb99)
+- receipt storage claims only shown content (a409aca2)
+- match receipt list entries one by one (b3636a22)
+- no readAt on nested related seeds (562d786a)
+
+#### Other
+
+- renaming a model with published items; accept ADR 0043 (70882aaa)
+- making and embedding receipts (af7076dc)
 
 ## 0.8.6 (2026-12-27)
 

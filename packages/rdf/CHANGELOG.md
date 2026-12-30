@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Features
 
@@ -11,6 +11,21 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - A model or property without an `id` whose derived id another one in the file already has gets the id the SDK now gives it. Both used to get the same id, so terms for one applied to the other.
+
+### Commits
+
+#### Features
+
+- query, eas, verify: read a renamed model under all its names (b6af2e1a)
+
+#### Fixes
+
+- sdk: a new model without an id under a renamed one's old name gets its own (80af2164)
+- sdk: properties a schema file drops leave their model, and a rename beside an id-less property holds (1fde0031)
+
+#### Other
+
+- renaming a model with published items; accept ADR 0043 (70882aaa)
 
 ## 0.8.6 (2026-12-27)
 

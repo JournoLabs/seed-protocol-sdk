@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Breaking
 
@@ -11,6 +11,12 @@ All notable changes to this package are documented in this file.
 #### Fixes
 
 - `exportArchive` matches List relations attested under an earlier name of their related model.
+
+### Commits
+
+#### Features
+
+- sdk, publish: sync and publish follow a renamed model's earlier names (7171e6d1)
 
 ## 0.8.6 (2026-12-27)
 

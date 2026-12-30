@@ -2,7 +2,7 @@
 
 All notable changes to this package are documented in this file.
 
-## Unreleased
+## 0.8.7 (2026-12-30)
 
 #### Breaking
 
@@ -27,6 +27,26 @@ All notable changes to this package are documented in this file.
 - Renaming a model also renames items still being created. Drafts and the model drop the old name's EAS schema uid, so the next publish looks up the new one.
 - A published Seed's row and a published property's row record the EAS schema they were attested under. They kept what they had before: a draft whose model was renamed before its publish couldn't be unpublished, and revoking a property attestation could name the wrong schema.
 - The local query source names a seed whose stored attestation has no schema name after its EAS schema, also when its model was renamed since.
+
+### Commits
+
+#### Breaking
+
+- properties a schema file drops leave their model, and a rename beside an id-less property holds (1fde0031)
+- publish: sync and publish follow a renamed model's earlier names (7171e6d1)
+- a renamed model keeps its earlier names, and all its items follow it (5f5fa2f3)
+- remove Schema.all's includeAllVersions option (947093ca)
+- move drafts with a model rename, refuse it for published items (0ce1adb1)
+
+#### Features
+
+- query, eas, verify, rdf: read a renamed model under all its names (b6af2e1a)
+
+#### Fixes
+
+- a new model without an id under a renamed one's old name gets its own (80af2164)
+- dropped-property marking after review (4df8214b)
+- publish: record the schema a Seed was attested under, keep a rename back (2c4d35d2)
 
 ## 0.8.6 (2026-12-27)
 

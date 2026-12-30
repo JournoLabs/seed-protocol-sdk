@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "@seedprotocol/mcp@0.8.6"
+        "@seedprotocol/mcp@0.8.7"
       ],
       "env": {
         "SEED_MCP_ATTESTERS": "${user_config.attesters}",
