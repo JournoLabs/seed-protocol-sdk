@@ -4,13 +4,13 @@ All notable changes to this package are documented in this file.
 
 ## Unreleased
 
+#### Breaking
+
+- **Breaking:** `exportArchive` leaves out properties that the schema file dropped, because the SDK no longer lists them on the model. A bag of an item with such a value hashes differently from one 0.8.6 made. A device that only had the newest schema file already left them out.
+
 #### Fixes
 
 - `exportArchive` matches List relations attested under an earlier name of their related model.
-
-#### Other
-
-- `exportArchive` leaves out properties that the schema file dropped, because the SDK no longer lists them on the model. A device that only had the newest schema file already left them out.
 
 ## 0.8.6 (2026-12-27)
 

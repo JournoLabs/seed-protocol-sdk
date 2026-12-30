@@ -12,10 +12,11 @@ All notable changes to this package are documented in this file.
 
 #### Features
 
-- A renamed model keeps its earlier names, and its items follow it, published and synced ones included ([ADR 0043](../../docs/adr/0043-a-renamed-model-keeps-its-earlier-names.md)). They used to drop out of the model's lists. A published item stays under its Seed's EAS schema when it is edited and published again; new items publish under the new name.
+- A renamed model keeps its earlier names, and its items follow it, published and synced ones included ([ADR 0043](../../docs/adr/0043-a-renamed-model-keeps-its-earlier-names.md)). They used to drop out of the model's lists. A published item stays under its Seed's EAS schema when it is edited and published again; new items publish under the new name. `0.8.7-next` builds before this refused to rename a model with published items, with a `ModelRenameError`; that error is gone.
 - Schema files have `previousNames` on a model, the names it had before. `saveNewVersion` writes them. A file that renames a model by `id` without it is applied, with a warning that gives the line to add.
 - EAS sync finds and stores items published under a model's earlier names, and List relations whose EAS name holds one.
 - New `withEasMatching(definitions, levels, modelName)`: property definitions with what `matchEasPropertyName` needs to match their EAS names, earlier names of related models included.
+- `models` has a `previous_names` column (migration 0036) and `properties` an `is_dropped` column (migration 0037).
 
 #### Fixes
 

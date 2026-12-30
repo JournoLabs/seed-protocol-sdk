@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 - **Breaking:** `@seedprotocol/publish/thirdweb` no longer exports `useLocalWalletAccount`, which always returned null, or `useActiveSmartWalletContract`, `ExternalWalletsForDeploy`, `wallets` and `appMetadata`, which nothing in the package used.
 - **Breaking:** A `started` result of `ensureWalletThenPublish` and `ensureSmartWalletThenPublish` has no `started` promise, and the `PublishStarted` type is removed. Use the result's `publish`. The outcome is still `'started'`.
 - **Breaking:** `ensureWalletThenPublish` and `ensureSmartWalletThenPublish` return a new outcome, `{ outcome: 'stopped' }`, when `stopPublish` or `stopAll` was called before the run started, and `item.publish` rejects with "was stopped before it started". Both used to report `already_publishing`. Add the case to an exhaustive switch.
+- **Breaking:** `attestClaimAsk` and `attestClaim` refuse a stand-in or identity that is a live attestation but not a Seed, and `attestClaim` refuses an Ask that its key has already signed a Claim on, revoked or not. Readers ignore such Claims, so they were paid for and never counted. When the EAS indexer can't be read, the second check is skipped with a `console.warn`.
+- **Breaking:** `getConnectedAccount` throws with EIP-7702 in-app wallets on a local chain, with an error that says to set `thirdweb.modularWalletMode` to `'EOA'`. It returned null, as if no wallet were connected.
 
 #### Features
 
@@ -20,9 +22,8 @@ All notable changes to this project will be documented in this file.
 #### Fixes
 
 - `getConnectedAccount`, the automation helpers on `/thirdweb` and `ConnectButton`'s retry after a reload find an in-app session whose token is only under thirdweb's default localStorage key. Called before anything had copied the token, they found no wallet.
-- With EIP-7702 in-app wallets on a local chain, `ensureSmartWalletThenPublish` and a revoke with no registered wallet say to set `thirdweb.modularWalletMode` to `'EOA'`. They asked the user to connect a wallet. `getConnectedAccount` throws that error instead of returning null.
+- With EIP-7702 in-app wallets on a local chain, `ensureSmartWalletThenPublish` and a revoke with no registered wallet say to set `thirdweb.modularWalletMode` to `'EOA'`. They asked the user to connect a wallet.
 - With `seedDelegateAddress: false`, an EOA on the chain's known Seed delegate moves back to `Simple7702Account` on its next send. It was refused with `EIP7702_DELEGATED_ELSEWHERE`, so switching the delegate off locked out every EOA that had published through it. An EOA on any other delegate is still refused.
-- `attestClaimAsk` and `attestClaim` refuse a stand-in or identity that is a live attestation but not a Seed, and `attestClaim` refuses an Ask that its key has already signed a Claim on, revoked or not. Readers ignore such Claims, so they were paid for and never counted. When the EAS indexer can't be read, the second check is skipped with a `console.warn`.
 - `getVerifiedEncryptionKey`, `registerEncryptionKey` and `openEncryptionIdentity` work in a script that ran only `initPublish`. They threw because no EAS client was configured.
 - `partsSent`, `expectedParts`, the "N of M parts are on chain" text and `onPublished` count the parts of a parked publish that a new one replaced. Without a `nonceKey` they counted only the new run's.
 - `stopPublish` called before the database is ready, in a process that never starts the publish manager, marks the row `interrupted` once the database is there. The stop was lost, so the next load resumed the publish.
